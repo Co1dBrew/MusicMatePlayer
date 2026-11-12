@@ -1,0 +1,344 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:musicmate:theme-manifest:1",
+  "title": "MusicMate 主题包 manifest.json（schemaVersion 1）",
+  "description": "MusicMate 主题包（.mtheme）根目录 manifest.json 的结构。权威规则见 docs/dev/theme-manifest-v1.md，作者文档见 ThemeSpec/README.md。本 Schema 只用于编辑器提示和初步检查：它表达不了包结构、图片、对比度、文件大小（≤ 256 KB）、重复键等规则，也无法区分 1 和 1.0；是否能导入以 tools/validate_theme.py 和 App 的判定为准。Schema 报错不一定导致拒绝导入：越界数值会被钳制、无效的可选值会被忽略，只给警告（详见各字段说明）。未知字段允许出现，但 App 会忽略并给出 unknownField 警告（兼容风险）。不要在 manifest 里写 $schema 字段（它也算未知字段），请在编辑器设置里关联本文件。",
+  "type": "object",
+  "required": ["schemaVersion", "id", "name", "version", "tokens"],
+  "properties": {
+    "schemaVersion": {
+      "description": "manifest 格式主版本。v1 主题写整数 1（不要写 1.0 或 \"1\"）。大于 App 支持的版本 → 拒绝导入（unsupportedSchemaVersion）；类型错误 → manifestInvalid。",
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "description": "主题唯一 ID，反向域名：小写字母、数字、- 和 .，至少三段，≤ 100 字符，例如 com.yourname.theme.noir。前缀 app.musicmate. 保留给内置主题（reservedId，不区分大小写）；格式错误 → manifestInvalid。同一 ID 再次导入视为同一主题的新版本。",
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+){2,}$",
+      "not": { "pattern": "^app\\.musicmate\\." },
+      "examples": ["com.yourname.theme.noir"]
+    },
+    "name": {
+      "description": "主题名称，1–40 个字符（按 Unicode 标量计数），不能全是空白。错误 → manifestInvalid。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "\\S"
+    },
+    "author": {
+      "description": "作者名，≤ 60 字符。类型错误或超长：App 忽略该字段并警告（invalidOptionalValue）。不能写网址、邮箱链接等 URL。",
+      "type": "string",
+      "maxLength": 60
+    },
+    "description": {
+      "description": "一句话介绍，≤ 200 字符。类型错误或超长：App 忽略该字段并警告（invalidOptionalValue）。不能包含 URL。",
+      "type": "string",
+      "maxLength": 200
+    },
+    "version": {
+      "description": "主题自身的版本号：主版本.次版本.修订号（只用数字），例如 1.0.0。错误 → manifestInvalid。",
+      "$ref": "#/$defs/semver",
+      "examples": ["1.0.0"]
+    },
+    "minAppVersion": {
+      "description": "要求的最低 App 版本，格式同 version，例如 1.0.0。高于当前 App 版本 → 拒绝导入（appVersionTooLow）；格式错误 → manifestInvalid。",
+      "$ref": "#/$defs/semver"
+    },
+    "layoutId": {
+      "description": "“正在播放”页的布局，只影响这一页。1.0 提供 classic（默认）和 vinyl。未知值不拒绝：回退 classic 并警告（unknownLayoutId）。",
+      "enum": ["classic", "vinyl"],
+      "default": "classic"
+    },
+    "appearance": {
+      "description": "主题声明的外观：light 只有浅色、dark 只有深色、auto 浅深都有（深色用 darkTokens 覆盖颜色）。默认 auto；无效值被忽略并警告（invalidOptionalValue）。",
+      "enum": ["light", "dark", "auto"],
+      "default": "auto"
+    },
+    "tokens": {
+      "description": "颜色、字体、形状 Token（扁平键）。appearance 为 auto 时这是浅色模式的颜色，深色模式未覆盖的颜色也沿用这里；字体与形状两种模式共用。未知键被忽略并警告（unknownField）。",
+      "type": "object",
+      "required": ["background", "surface", "textPrimary", "textSecondary", "accent"],
+      "properties": {
+        "background": { "$ref": "#/$defs/colorTokens/properties/background" },
+        "surface": { "$ref": "#/$defs/colorTokens/properties/surface" },
+        "surfaceSecondary": { "$ref": "#/$defs/colorTokens/properties/surfaceSecondary" },
+        "textPrimary": { "$ref": "#/$defs/colorTokens/properties/textPrimary" },
+        "textSecondary": { "$ref": "#/$defs/colorTokens/properties/textSecondary" },
+        "accent": { "$ref": "#/$defs/colorTokens/properties/accent" },
+        "progress": { "$ref": "#/$defs/colorTokens/properties/progress" },
+        "separator": { "$ref": "#/$defs/colorTokens/properties/separator" },
+        "danger": { "$ref": "#/$defs/colorTokens/properties/danger" },
+        "onAccent": { "$ref": "#/$defs/colorTokens/properties/onAccent" },
+        "fontDesign": {
+          "description": "系统字体样式（不接受字体文件）。默认 default。",
+          "enum": ["default", "serif", "rounded", "monospaced"],
+          "default": "default"
+        },
+        "fontScale": {
+          "description": "字号倍数，叠加在系统“动态字体”之上。0.85–1.25，默认 1.0；越界会被钳制并警告（valueClamped）。",
+          "type": "number", "minimum": 0.85, "maximum": 1.25, "default": 1.0
+        },
+        "titleWeight": {
+          "description": "标题字重。省略时使用 App 默认样式。",
+          "$ref": "#/$defs/fontWeight"
+        },
+        "bodyWeight": {
+          "description": "正文字重。省略时使用 App 默认样式。",
+          "$ref": "#/$defs/fontWeight"
+        },
+        "letterSpacing": {
+          "description": "字间距（pt），-0.5–2.0，默认 0；越界会被钳制并警告。",
+          "type": "number", "minimum": -0.5, "maximum": 2.0, "default": 0
+        },
+        "cornerRadius": {
+          "description": "卡片、按钮等的圆角（pt），0–32，默认 14；越界会被钳制并警告。",
+          "type": "number", "minimum": 0, "maximum": 32, "default": 14
+        },
+        "artworkRadius": {
+          "description": "封面圆角（pt），0–40，默认 12；越界会被钳制并警告。",
+          "type": "number", "minimum": 0, "maximum": 40, "default": 12
+        },
+        "borderWidth": {
+          "description": "描边宽度（pt），0–4，默认 0；越界会被钳制并警告。",
+          "type": "number", "minimum": 0, "maximum": 4, "default": 0
+        },
+        "shadowRadius": {
+          "description": "阴影模糊半径（pt），0–30，默认 10；越界会被钳制并警告。",
+          "type": "number", "minimum": 0, "maximum": 30, "default": 10
+        },
+        "shadowOpacity": {
+          "description": "阴影不透明度，0–0.6，默认 0.25；越界会被钳制并警告。",
+          "type": "number", "minimum": 0, "maximum": 0.6, "default": 0.25
+        },
+        "spacing": {
+          "description": "基础间距（pt），8–24，默认 16；越界会被钳制并警告。",
+          "type": "number", "minimum": 8, "maximum": 24, "default": 16
+        },
+        "artworkScale": {
+          "description": "“正在播放”页封面占可用宽度的比例，0.6–1.0，默认 0.85；越界会被钳制并警告。",
+          "type": "number", "minimum": 0.6, "maximum": 1.0, "default": 0.85
+        },
+        "miniPlayerStyle": {
+          "description": "迷你播放器样式：floating 悬浮（默认）/ docked 贴底。",
+          "enum": ["floating", "docked"],
+          "default": "floating"
+        }
+      },
+      "additionalProperties": { "description": "未知 Token：App 忽略并警告（unknownField）。" }
+    },
+    "darkTokens": {
+      "description": "深色模式的颜色覆盖值，只在 appearance 为 auto（或省略）时生效；只接受颜色键，字体与形状 Token 只能写在 tokens 里（写在这里会被忽略并警告）。没写的颜色沿用 tokens，tokens 也没写的取默认主题深色值。",
+      "type": "object",
+      "properties": {
+        "background": { "$ref": "#/$defs/colorTokens/properties/background" },
+        "surface": { "$ref": "#/$defs/colorTokens/properties/surface" },
+        "surfaceSecondary": { "$ref": "#/$defs/colorTokens/properties/surfaceSecondary" },
+        "textPrimary": { "$ref": "#/$defs/colorTokens/properties/textPrimary" },
+        "textSecondary": { "$ref": "#/$defs/colorTokens/properties/textSecondary" },
+        "accent": { "$ref": "#/$defs/colorTokens/properties/accent" },
+        "progress": { "$ref": "#/$defs/colorTokens/properties/progress" },
+        "separator": { "$ref": "#/$defs/colorTokens/properties/separator" },
+        "danger": { "$ref": "#/$defs/colorTokens/properties/danger" },
+        "onAccent": { "$ref": "#/$defs/colorTokens/properties/onAccent" }
+      },
+      "propertyNames": {
+        "not": {
+          "enum": ["fontDesign", "fontScale", "titleWeight", "bodyWeight", "letterSpacing", "cornerRadius",
+                   "artworkRadius", "borderWidth", "shadowRadius", "shadowOpacity", "spacing", "artworkScale",
+                   "miniPlayerStyle"]
+        }
+      },
+      "additionalProperties": { "description": "未知键：App 忽略并警告（unknownField）。" }
+    },
+    "assets": {
+      "description": "图片资源。路径都是包内相对路径，必须在 assets/ 下且文件必须存在（区分大小写）。格式 PNG / JPEG / WebP / HEIC，按文件头识别；单张 ≤ 4096×4096 像素。路径不安全 → unsafePath；文件不存在 → assetMissing。",
+      "type": "object",
+      "properties": {
+        "background": {
+          "description": "全屏背景图，按 cover 铺满并以 focus 为裁切中心。",
+          "type": "object",
+          "required": ["path"],
+          "properties": {
+            "path": { "$ref": "#/$defs/assetPath" },
+            "focus": {
+              "description": "主体中心 [x, y]，以图片宽高归一化（左上角为 [0, 0]），各 0–1，默认 [0.5, 0.5]。格式错误时使用默认值并警告，越界会被钳制。",
+              "type": "array",
+              "prefixItems": [{ "$ref": "#/$defs/unitInterval" }, { "$ref": "#/$defs/unitInterval" }],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2,
+              "default": [0.5, 0.5]
+            },
+            "opacity": {
+              "description": "不透明度 0–1，默认 1.0；越界会被钳制并警告。",
+              "$ref": "#/$defs/unitInterval",
+              "default": 1.0
+            }
+          },
+          "additionalProperties": { "description": "background 只支持 path / focus / opacity，其他键被忽略并警告（unknownField）。" }
+        },
+        "texture": {
+          "description": "叠加在背景上的纹理图（建议无缝可平铺）。",
+          "type": "object",
+          "required": ["path"],
+          "properties": {
+            "path": { "$ref": "#/$defs/assetPath" },
+            "opacity": {
+              "description": "不透明度 0–1，默认 1.0；越界会被钳制并警告。纹理一般用 0.1–0.3。",
+              "$ref": "#/$defs/unitInterval",
+              "default": 1.0
+            }
+          },
+          "additionalProperties": { "description": "texture 只支持 path / opacity，其他键被忽略并警告（unknownField）。" }
+        },
+        "decoration": {
+          "description": "装饰图（透明 PNG / WebP），只作点缀，不承载信息。",
+          "type": "object",
+          "required": ["path"],
+          "properties": { "path": { "$ref": "#/$defs/assetPath" } },
+          "additionalProperties": { "description": "decoration 只支持 path，其他键被忽略并警告（unknownField）。" }
+        },
+        "vinylDisc": {
+          "description": "唱片组件图，只在 vinyl 布局使用：正方形、圆形以外透明。只替换图形，触控区和无障碍标签由 App 固定。",
+          "type": "object",
+          "required": ["path"],
+          "properties": { "path": { "$ref": "#/$defs/assetPath" } },
+          "additionalProperties": { "description": "vinylDisc 只支持 path，其他键被忽略并警告（unknownField）。" }
+        },
+        "preview": {
+          "description": "主题列表与导入确认页用的预览图（字符串路径，不是对象）。建议约 640×1386 的竖图，不得使用真实专辑封面。",
+          "$ref": "#/$defs/assetPath"
+        }
+      },
+      "additionalProperties": { "description": "未知资源槽位：App 忽略并警告（unknownField）。" }
+    },
+    "motionPreset": {
+      "description": "动效预设：none / subtle（默认）/ lively。系统“减弱动态效果”开启时 App 一律按 none。无效值被忽略并警告。",
+      "enum": ["none", "subtle", "lively"],
+      "default": "subtle"
+    },
+    "motion": {
+      "description": "动效参数。",
+      "type": "object",
+      "properties": {
+        "intensity": {
+          "description": "动效强度 0–1，默认 0.5；越界会被钳制并警告。",
+          "$ref": "#/$defs/unitInterval",
+          "default": 0.5
+        },
+        "duration": {
+          "description": "动画时长（秒），0.1–1.0，默认 0.35；越界会被钳制并警告。",
+          "type": "number", "minimum": 0.1, "maximum": 1.0, "default": 0.35
+        }
+      },
+      "additionalProperties": { "description": "未知键：App 忽略并警告（unknownField）。" }
+    },
+    "dynamicArtworkColors": {
+      "description": "是否允许用当前歌曲封面的主色调整强调色。默认 false；不是布尔值时按 false 处理并警告。",
+      "type": "boolean",
+      "default": false
+    },
+    "suggestedAppIconId": {
+      "description": "建议的主屏图标，只能引用 App 预置图标：default / noir / vinyl / neon。主题包里的图片永远不会成为主屏图标。不在列表内不拒绝：只警告（unknownAppIconId），App 不切换图标。",
+      "enum": ["default", "noir", "vinyl", "neon"]
+    }
+  },
+  "additionalProperties": { "description": "未知根字段：App 忽略并警告（unknownField，兼容风险）。" },
+  "allOf": [
+    { "$ref": "#/$defs/noEmbeddedUrl" },
+    {
+      "$comment": "darkTokens 只在 appearance 为 auto（或省略）时生效；其他情况下写了也会被忽略（darkTokensIgnored 警告）。",
+      "if": {
+        "required": ["appearance"],
+        "properties": { "appearance": { "enum": ["light", "dark"] } }
+      },
+      "then": { "not": { "required": ["darkTokens"] } }
+    }
+  ],
+  "$defs": {
+    "color": {
+      "description": "sRGB 颜色：#RRGGBB 或 #RRGGBBAA（AA 为不透明度，00 全透明、FF 不透明），大小写均可。",
+      "type": "string",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "examples": ["#1D1B18", "#FFFFFFCC"]
+    },
+    "colorTokens": {
+      "$comment": "10 个颜色 Token 的定义；tokens 与 darkTokens 用 JSON 指针逐个引用。",
+      "type": "object",
+      "properties": {
+        "background": {
+          "description": "页面背景色。tokens 中必填；缺失 → missingRequiredToken，格式错误 → invalidToken。",
+          "$ref": "#/$defs/color"
+        },
+        "surface": {
+          "description": "卡片、列表、迷你播放器等表面色。tokens 中必填。",
+          "$ref": "#/$defs/color"
+        },
+        "surfaceSecondary": {
+          "description": "次级表面（分组、输入框等）。可选，缺省取默认主题同模式的值。",
+          "$ref": "#/$defs/color"
+        },
+        "textPrimary": {
+          "description": "正文与标题。tokens 中必填；与 background、surface 的对比度须 ≥ 4.5:1，否则回退。",
+          "$ref": "#/$defs/color"
+        },
+        "textSecondary": {
+          "description": "次级文字。tokens 中必填；与 background、surface 的对比度须 ≥ 3:1，否则回退。",
+          "$ref": "#/$defs/color"
+        },
+        "accent": {
+          "description": "强调色（按钮、选中态、播放控件）。tokens 中必填；与 background 的对比度须 ≥ 3:1，否则回退。",
+          "$ref": "#/$defs/color"
+        },
+        "progress": {
+          "description": "进度条。可选，缺省取默认主题同模式的值；与 background 的对比度须 ≥ 3:1，否则回退。",
+          "$ref": "#/$defs/color"
+        },
+        "separator": {
+          "description": "分隔线。可选，缺省取默认主题同模式的值；不做对比度检查。",
+          "$ref": "#/$defs/color"
+        },
+        "danger": {
+          "description": "危险操作（删除等）。可选，缺省取默认主题同模式的值；与 background 的对比度须 ≥ 3:1，否则回退。",
+          "$ref": "#/$defs/color"
+        },
+        "onAccent": {
+          "description": "accent 上的文字与图标。可选，缺省取黑 / 白中与 accent 对比度更高者；与 accent 的对比度须 ≥ 4.5:1，否则回退。",
+          "$ref": "#/$defs/color"
+        }
+      }
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "fontWeight": {
+      "enum": ["regular", "medium", "semibold", "bold", "heavy"]
+    },
+    "unitInterval": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "assetPath": {
+      "description": "包内相对路径，必须以 assets/ 开头；不能有 .. 或 . 段、空段（//）、反斜杠、控制字符，不能以 / 结尾。区分大小写，建议只用小写字母、数字、- 和 _。",
+      "type": "string",
+      "pattern": "^assets/[^\\\\\\u0000-\\u001f\\u007f]*[^/\\\\\\u0000-\\u001f\\u007f]$",
+      "not": { "pattern": "(^|/)\\.{1,2}(/|$)|//" },
+      "examples": ["assets/background.webp"]
+    },
+    "noEmbeddedUrl": {
+      "$comment": "manifest 任何位置（字符串值和键名）都不能出现 URL：任意 scheme://，以及 data: / javascript: / vbscript:（不区分大小写）→ embeddedURL，拒绝导入。",
+      "if": { "type": "string" },
+      "then": {
+        "not": {
+          "pattern": "[a-zA-Z][a-zA-Z0-9+.-]*://|(^|[^a-zA-Z0-9])([dD][aA][tT][aA]:([a-zA-Z]+/[a-zA-Z0-9.+-]+)?[;,]|[jJ][aA][vV][aA][sS][cC][rR][iI][pP][tT]:|[vV][bB][sS][cC][rR][iI][pP][tT]:)"
+        }
+      },
+      "propertyNames": { "$ref": "#/$defs/noEmbeddedUrl" },
+      "additionalProperties": { "$ref": "#/$defs/noEmbeddedUrl" },
+      "items": { "$ref": "#/$defs/noEmbeddedUrl" }
+    }
+  }
+}

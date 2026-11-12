@@ -1,0 +1,428 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		4D4D00000000000000000042 /* MusicMateCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4D4D00000000000000000041 /* MusicMateCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		4D4D00000000000000000028 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4D4D00000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 4D4D00000000000000000010;
+			remoteInfo = MusicMate;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		4D4D00000000000000000005 /* MusicMate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MusicMate.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D4D00000000000000000006 /* MusicMateTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MusicMateTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D4D00000000000000000009 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
+		4D4D0000000000000000000A /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+		4D4D0000000000000000000B /* Beta.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Beta.xcconfig; sourceTree = "<group>"; };
+		4D4D0000000000000000000C /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+		4D4D0000000000000000000D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		4D4D00000000000000000007 /* MusicMate */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MusicMate;
+			sourceTree = "<group>";
+		};
+		4D4D00000000000000000008 /* MusicMateTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MusicMateTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4D4D00000000000000000012 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4D4D00000000000000000042 /* MusicMateCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4D4D00000000000000000022 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		4D4D00000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				4D4D00000000000000000004 /* Config */,
+				4D4D00000000000000000007 /* MusicMate */,
+				4D4D00000000000000000008 /* MusicMateTests */,
+				4D4D00000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		4D4D00000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				4D4D00000000000000000005 /* MusicMate.app */,
+				4D4D00000000000000000006 /* MusicMateTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4D4D00000000000000000004 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				4D4D00000000000000000009 /* Shared.xcconfig */,
+				4D4D0000000000000000000A /* Debug.xcconfig */,
+				4D4D0000000000000000000B /* Beta.xcconfig */,
+				4D4D0000000000000000000C /* Release.xcconfig */,
+				4D4D0000000000000000000D /* Info.plist */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4D4D00000000000000000010 /* MusicMate */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4D4D00000000000000000014 /* Build configuration list for PBXNativeTarget "MusicMate" */;
+			buildPhases = (
+				4D4D00000000000000000011 /* Sources */,
+				4D4D00000000000000000012 /* Frameworks */,
+				4D4D00000000000000000013 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4D4D00000000000000000007 /* MusicMate */,
+			);
+			name = MusicMate;
+			packageProductDependencies = (
+				4D4D00000000000000000041 /* MusicMateCore */,
+			);
+			productName = MusicMate;
+			productReference = 4D4D00000000000000000005 /* MusicMate.app */;
+			productType = "com.apple.product-type.application";
+		};
+		4D4D00000000000000000020 /* MusicMateTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4D4D00000000000000000024 /* Build configuration list for PBXNativeTarget "MusicMateTests" */;
+			buildPhases = (
+				4D4D00000000000000000021 /* Sources */,
+				4D4D00000000000000000022 /* Frameworks */,
+				4D4D00000000000000000023 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4D4D00000000000000000029 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				4D4D00000000000000000008 /* MusicMateTests */,
+			);
+			name = MusicMateTests;
+			packageProductDependencies = (
+			);
+			productName = MusicMateTests;
+			productReference = 4D4D00000000000000000006 /* MusicMateTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4D4D00000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					4D4D00000000000000000010 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					4D4D00000000000000000020 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = 4D4D00000000000000000010;
+					};
+				};
+			};
+			buildConfigurationList = 4D4D00000000000000000030 /* Build configuration list for PBXProject "MusicMate" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hans",
+				en,
+				Base,
+			);
+			mainGroup = 4D4D00000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				4D4D00000000000000000040 /* XCLocalSwiftPackageReference "Packages/MusicMateCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4D4D00000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4D4D00000000000000000010 /* MusicMate */,
+				4D4D00000000000000000020 /* MusicMateTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4D4D00000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4D4D00000000000000000023 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4D4D00000000000000000011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4D4D00000000000000000021 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		4D4D00000000000000000029 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 4D4D00000000000000000010 /* MusicMate */;
+			targetProxy = 4D4D00000000000000000028 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		4D4D00000000000000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D4D0000000000000000000A /* Debug.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = MusicMate;
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "MusicMate 需要访问 Apple Music，用于搜索和播放曲目、浏览你的资料库。资料库内容只在本机处理，不会上传或出售。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).musicmate";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		4D4D00000000000000000016 /* Beta */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D4D0000000000000000000B /* Beta.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = MusicMate;
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "MusicMate 需要访问 Apple Music，用于搜索和播放曲目、浏览你的资料库。资料库内容只在本机处理，不会上传或出售。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).musicmate";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Beta;
+		};
+		4D4D00000000000000000017 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D4D0000000000000000000C /* Release.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = MusicMate;
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "MusicMate 需要访问 Apple Music，用于搜索和播放曲目、浏览你的资料库。资料库内容只在本机处理，不会上传或出售。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).musicmate";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		4D4D00000000000000000025 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D4D0000000000000000000A /* Debug.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).musicmate.tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MusicMate.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MusicMate";
+			};
+			name = Debug;
+		};
+		4D4D00000000000000000026 /* Beta */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D4D0000000000000000000B /* Beta.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).musicmate.tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MusicMate.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MusicMate";
+			};
+			name = Beta;
+		};
+		4D4D00000000000000000027 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D4D0000000000000000000C /* Release.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).musicmate.tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MusicMate.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MusicMate";
+			};
+			name = Release;
+		};
+		4D4D00000000000000000031 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D4D0000000000000000000A /* Debug.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		4D4D00000000000000000032 /* Beta */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D4D0000000000000000000B /* Beta.xcconfig */;
+			buildSettings = {
+			};
+			name = Beta;
+		};
+		4D4D00000000000000000033 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D4D0000000000000000000C /* Release.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4D4D00000000000000000014 /* Build configuration list for PBXNativeTarget "MusicMate" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4D4D00000000000000000015 /* Debug */,
+				4D4D00000000000000000016 /* Beta */,
+				4D4D00000000000000000017 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4D4D00000000000000000024 /* Build configuration list for PBXNativeTarget "MusicMateTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4D4D00000000000000000025 /* Debug */,
+				4D4D00000000000000000026 /* Beta */,
+				4D4D00000000000000000027 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4D4D00000000000000000030 /* Build configuration list for PBXProject "MusicMate" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4D4D00000000000000000031 /* Debug */,
+				4D4D00000000000000000032 /* Beta */,
+				4D4D00000000000000000033 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		4D4D00000000000000000040 /* XCLocalSwiftPackageReference "Packages/MusicMateCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/MusicMateCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		4D4D00000000000000000041 /* MusicMateCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MusicMateCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 4D4D00000000000000000001 /* Project object */;
+}

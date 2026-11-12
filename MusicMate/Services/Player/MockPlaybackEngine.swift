@@ -1,0 +1,421 @@
+#if DEBUG_PANEL
+import Foundation
+import MusicMateCore
+
+/// 内存里的假播放引擎：模拟器、预览、单元测试与调试面板用（只在 DEBUG_PANEL 下编译）。
+///
+/// - 计时器按 `tickInterval` 推进进度；单元测试关掉计时器（`autoAdvance: false`），用 `advance(by:)` 手动推进。
+/// - 播完一首按重复规则处理：不重复时自动下一首、播完队尾停止；单曲循环从头再播；列表循环回到队首。
+/// - 可注入故障：打断、耳机拔出 / 蓝牙断开、远程控制命令、下一次播放或建队列失败、解析耗时。
+/// - 没有时长的歌曲按 `defaultTrackDuration` 计。不可播放的条目不进队列（与真实引擎一致）。
+@MainActor
+final class MockPlaybackEngine: PlaybackEngine {
+    /// 模拟的远程控制命令（锁屏、控制中心、耳机线控）。
+    nonisolated enum RemoteCommand: Hashable, Sendable {
+        case play
+        case pause
+        case togglePlayPause
+        case next
+        case previous
+    }
+
+    nonisolated static let defaultTrackDuration: TimeInterval = 180
+
+    private(set) var state = EngineState.empty
+    private(set) var playbackTime: TimeInterval = 0
+    var onStateChange: ((EngineState) -> Void)?
+
+    /// 计时器每次推进的秒数。
+    let tickInterval: TimeInterval
+    /// 计时器是否在播放时自动推进进度。
+    var isAutoAdvanceEnabled: Bool {
+        didSet { updateTimer() }
+    }
+    /// 模拟解析歌曲的耗时（`setQueue`、`insert`），用来测试取消与先后竞争。
+    var resolveDelay: Duration = .zero
+
+    private nonisolated struct Entry {
+        let id: String
+        let track: TrackItem
+    }
+
+    private var entries: [Entry] = []
+    /// 队列非空时一定有当前条目（当前条目不能删除，所以队列不会被删空）。
+    private var currentIndex: Int?
+    private var status = EngineStatus.stopped
+    private var repeatMode = RepeatMode.off
+    private var isShuffled = false
+    /// 打开随机播放前的顺序（条目 id），关闭时据此恢复；随机期间的插入、删除同步维护。
+    private var unshuffledOrder: [String]?
+    private var entrySerial = 0
+    private var queueGeneration = 0
+    private var random: SplitMix64
+    private var pendingPlayError: PlayerError?
+    private var pendingSetQueueError: PlayerError?
+    private var timer: Task<Void, Never>?
+
+    init(tickInterval: TimeInterval = 0.5, autoAdvance: Bool = true, shuffleSeed: UInt64 = 0x5EED_1234) {
+        self.tickInterval = tickInterval
+        self.isAutoAdvanceEnabled = autoAdvance
+        self.random = SplitMix64(seed: shuffleSeed)
+    }
+
+    // MARK: 播放命令
+
+    func setQueue(_ items: [TrackItem], startAt startIndex: Int, position: TimeInterval) async throws {
+        guard !items.isEmpty else { throw PlayerError.queueEmpty }
+        queueGeneration += 1
+        let generation = queueGeneration
+        let start = min(max(startIndex, 0), items.count - 1)
+        guard items[start].isPlayable else { throw PlayerError.notPlayable }
+        try await simulateResolve()
+        guard generation == queueGeneration else { throw CancellationError() }
+        if let error = pendingSetQueueError {
+            pendingSetQueueError = nil
+            throw error
+        }
+
+        var newEntries: [Entry] = []
+        var newCurrent = 0
+        for (index, item) in items.enumerated() where item.isPlayable {
+            if index == start { newCurrent = newEntries.count }
+            newEntries.append(makeEntry(item))
+        }
+        entries = newEntries
+        currentIndex = newCurrent
+        unshuffledOrder = nil
+        if isShuffled { shuffleEntries() }
+        playbackTime = clamped(position, to: entries[currentIndex ?? 0].track)
+        status = .paused
+        updateTimer()
+        publish()
+    }
+
+    func play() async throws {
+        try performPlay()
+    }
+
+    func pause() {
+        guard status == .playing || status == .interrupted || status == .seeking else { return }
+        status = .paused
+        updateTimer()
+        publish()
+    }
+
+    func skipToNext() async throws {
+        try performSkipToNext()
+    }
+
+    func skipToPrevious() async throws {
+        try performSkipToPrevious()
+    }
+
+    func restartCurrentEntry() {
+        guard currentIndex != nil else { return }
+        playbackTime = 0
+        publish()
+    }
+
+    func seek(to time: TimeInterval) {
+        guard let currentIndex else { return }
+        playbackTime = clamped(time, to: entries[currentIndex].track)
+        publish()
+    }
+
+    func setRepeatMode(_ mode: RepeatMode) {
+        repeatMode = mode
+        publish()
+    }
+
+    func setShuffle(_ enabled: Bool) {
+        guard enabled != isShuffled else { return }
+        isShuffled = enabled
+        if enabled {
+            shuffleEntries()
+        } else {
+            restoreUnshuffledOrder()
+        }
+        publish()
+    }
+
+    // MARK: 队列编辑
+
+    func insert(_ items: [TrackItem], at position: EngineInsertPosition) async throws {
+        guard !items.isEmpty else { return }
+        let generation = queueGeneration
+        try await simulateResolve()
+        guard generation == queueGeneration else { throw CancellationError() }
+        let newEntries = items.filter(\.isPlayable).map { makeEntry($0) }
+        guard !newEntries.isEmpty else { throw PlayerError.notPlayable }
+        let newIDs = newEntries.map(\.id)
+
+        guard let current = currentIndex else {
+            // 队列为空：直接建立新队列（仍然只准备、不播放）。
+            entries = newEntries
+            currentIndex = 0
+            playbackTime = 0
+            status = .paused
+            unshuffledOrder = isShuffled ? newIDs : nil
+            publish()
+            return
+        }
+        switch position {
+        case .next:
+            let currentID = entries[current].id
+            entries.insert(contentsOf: newEntries, at: current + 1)
+            if var order = unshuffledOrder {
+                let at = order.firstIndex(of: currentID).map { $0 + 1 } ?? order.count
+                order.insert(contentsOf: newIDs, at: at)
+                unshuffledOrder = order
+            }
+        case .last:
+            entries.append(contentsOf: newEntries)
+            unshuffledOrder?.append(contentsOf: newIDs)
+        }
+        publish()
+    }
+
+    func removeEntry(id: String) throws {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { throw QueueEditError.entryNotFound }
+        guard index != currentIndex else { throw QueueEditError.cannotRemoveCurrentEntry }
+        entries.remove(at: index)
+        if let current = currentIndex, index < current {
+            currentIndex = current - 1
+        }
+        unshuffledOrder?.removeAll { $0 == id }
+        publish()
+    }
+
+    func moveEntry(id: String, toIndex index: Int) throws {
+        guard let from = entries.firstIndex(where: { $0.id == id }) else { throw QueueEditError.entryNotFound }
+        let to = min(max(index, 0), entries.count - 1)
+        guard to != from else { return }
+        let currentID = currentIndex.map { entries[$0].id }
+        let moved = entries.remove(at: from)
+        entries.insert(moved, at: to)
+        currentIndex = currentID.flatMap { id in entries.firstIndex { $0.id == id } }
+        publish()
+    }
+
+    func refreshState() {
+        publish()
+    }
+
+    // MARK: 模拟与故障注入
+
+    /// 推进播放进度（只在播放中生效）。播完一首按重复规则处理，可一次跨过多首。
+    func advance(by seconds: TimeInterval) {
+        guard status == .playing, var index = currentIndex, seconds > 0 else { return }
+        var time = playbackTime + seconds
+        while time >= Self.duration(of: entries[index].track) {
+            time -= Self.duration(of: entries[index].track)
+            switch repeatMode {
+            case .one:
+                break
+            case .all:
+                index = (index + 1) % entries.count
+            case .off:
+                guard index + 1 < entries.count else {
+                    // 播完队尾：停止，停在最后一首的开头。
+                    currentIndex = index
+                    playbackTime = 0
+                    status = .stopped
+                    updateTimer()
+                    publish()
+                    return
+                }
+                index += 1
+            }
+        }
+        currentIndex = index
+        playbackTime = time
+        publish()
+    }
+
+    /// 模拟来电、Siri、闹钟等打断。开始时播放中 → `interrupted`；
+    /// 结束时只有系统建议恢复（`shouldResume`）才继续播放，否则停在暂停（引擎不会自作主张续播）。
+    func simulateInterruption(began: Bool, shouldResume: Bool = false) {
+        if began {
+            guard status == .playing else { return }
+            status = .interrupted
+        } else {
+            guard status == .interrupted else { return }
+            status = shouldResume ? .playing : .paused
+        }
+        updateTimer()
+        publish()
+    }
+
+    /// 模拟拔出耳机或蓝牙断开：系统暂停播放。
+    func simulateRouteDisconnect() {
+        guard status == .playing || status == .interrupted else { return }
+        status = .paused
+        updateTimer()
+        publish()
+    }
+
+    /// 模拟锁屏、控制中心、耳机线控发来的命令。系统不会把命令失败告诉 App，这里同样忽略错误，只体现在状态上。
+    func simulateRemoteCommand(_ command: RemoteCommand) {
+        switch command {
+        case .play:
+            try? performPlay()
+        case .pause:
+            pause()
+        case .togglePlayPause:
+            if status == .playing {
+                pause()
+            } else {
+                try? performPlay()
+            }
+        case .next:
+            try? performSkipToNext()
+        case .previous:
+            try? performSkipToPrevious()
+        }
+    }
+
+    /// 下一次 `play()`（含远程"播放"命令）抛出 `error`，状态不变。
+    func failNextPlay(with error: PlayerError) {
+        pendingPlayError = error
+    }
+
+    /// 下一次 `setQueue` 在"解析"之后抛出 `error`，原队列不变。
+    func failNextSetQueue(with error: PlayerError) {
+        pendingSetQueueError = error
+    }
+
+    // MARK: 内部
+
+    private func performPlay() throws {
+        if let error = pendingPlayError {
+            pendingPlayError = nil
+            throw error
+        }
+        guard currentIndex != nil else { throw PlayerError.queueEmpty }
+        status = .playing
+        updateTimer()
+        publish()
+    }
+
+    private func performSkipToNext() throws {
+        guard let index = currentIndex else { throw PlayerError.queueEmpty }
+        if index + 1 < entries.count {
+            moveToEntry(at: index + 1)
+        } else if repeatMode == .all {
+            moveToEntry(at: 0)
+        } else {
+            // 队尾且不循环：停止，停在最后一首的开头。
+            playbackTime = 0
+            status = .stopped
+        }
+        updateTimer()
+        publish()
+    }
+
+    private func performSkipToPrevious() throws {
+        guard let index = currentIndex else { throw PlayerError.queueEmpty }
+        if index > 0 {
+            moveToEntry(at: index - 1)
+        } else if repeatMode == .all {
+            moveToEntry(at: entries.count - 1)
+        } else {
+            // 队首且不循环：从头播放当前这首。
+            moveToEntry(at: index)
+        }
+        updateTimer()
+        publish()
+    }
+
+    /// 切到某一条目的开头；从停止状态切换时变为暂停（有当前条目可播）。
+    private func moveToEntry(at index: Int) {
+        currentIndex = index
+        playbackTime = 0
+        if status == .stopped {
+            status = .paused
+        }
+    }
+
+    private func simulateResolve() async throws {
+        if resolveDelay > .zero {
+            try await Task.sleep(for: resolveDelay)
+        }
+        try Task.checkCancellation()
+    }
+
+    private func makeEntry(_ track: TrackItem) -> Entry {
+        entrySerial += 1
+        return Entry(id: "mock-entry-\(entrySerial)", track: track)
+    }
+
+    /// 打乱队列：当前条目移到最前，其余随机排列；记下原顺序以便恢复。
+    private func shuffleEntries() {
+        unshuffledOrder = entries.map(\.id)
+        guard let current = currentIndex else { return }
+        var rest = entries
+        let currentEntry = rest.remove(at: current)
+        entries = [currentEntry] + random.shuffled(rest)
+        currentIndex = 0
+    }
+
+    /// 按打乱前的顺序恢复，当前条目不变。
+    private func restoreUnshuffledOrder() {
+        guard let order = unshuffledOrder else { return }
+        unshuffledOrder = nil
+        let currentID = currentIndex.map { entries[$0].id }
+        var byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        var restored = order.compactMap { byID.removeValue(forKey: $0) }
+        // 理论上不会出现：没记录在原顺序里的条目放到最后。
+        restored += entries.filter { byID[$0.id] != nil }
+        entries = restored
+        currentIndex = currentID.flatMap { id in entries.firstIndex { $0.id == id } }
+    }
+
+    private func clamped(_ time: TimeInterval, to track: TrackItem) -> TimeInterval {
+        min(max(0, time), Self.duration(of: track))
+    }
+
+    nonisolated static func duration(of track: TrackItem) -> TimeInterval {
+        max(1, track.duration ?? defaultTrackDuration)
+    }
+
+    private func updateTimer() {
+        guard isAutoAdvanceEnabled, status == .playing else {
+            timer?.cancel()
+            timer = nil
+            return
+        }
+        guard timer == nil else { return }
+        let interval = tickInterval
+        timer = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(interval))
+                guard !Task.isCancelled, let self else { return }
+                advance(by: interval)
+            }
+        }
+    }
+
+    /// 状态有变化时更新 `state` 并回调；每条命令最后调用一次。
+    private func publish() {
+        let newState = EngineState(
+            status: status,
+            entries: entries.map { entry in
+                EngineQueueEntry(
+                    id: entry.id,
+                    trackID: entry.track.id,
+                    title: entry.track.title,
+                    subtitle: entry.track.artistName,
+                    artwork: entry.track.artwork,
+                    duration: Self.duration(of: entry.track)
+                )
+            },
+            currentEntryID: currentIndex.map { entries[$0].id },
+            repeatMode: repeatMode,
+            shuffle: isShuffled
+        )
+        guard newState != state else { return }
+        state = newState
+        onStateChange?(newState)
+    }
+}
+#endif

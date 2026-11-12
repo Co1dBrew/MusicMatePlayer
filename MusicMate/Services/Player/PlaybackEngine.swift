@@ -1,0 +1,147 @@
+import Foundation
+import MusicMateCore
+
+/// 播放引擎报告的播放状态（对应 MusicKit 的 `MusicPlayer.PlaybackStatus`）。
+nonisolated enum EngineStatus: Hashable, Sendable {
+    /// 没有在播：尚未开始，或队列已播完。
+    case stopped
+    case playing
+    case paused
+    /// 被来电、Siri、闹钟或其他 App 的音频打断。是否恢复由系统决定，引擎不会自动续播。
+    case interrupted
+    /// 正在快进或快退。
+    case seeking
+}
+
+/// 引擎队列里的一项。
+///
+/// `id` 在队列内唯一（同一首歌出现两次时 id 不同），删除、移动条目都用它；
+/// `trackID` 是对应的 `TrackItem.id`，引擎认不出来源时为 `nil`。
+nonisolated struct EngineQueueEntry: Identifiable, Hashable, Sendable {
+    let id: String
+    let trackID: String?
+    let title: String
+    let subtitle: String?
+    let artwork: ArtworkSource?
+    /// 时长（秒）；未知时为 `nil`。
+    let duration: TimeInterval?
+
+    init(
+        id: String,
+        trackID: String?,
+        title: String,
+        subtitle: String? = nil,
+        artwork: ArtworkSource? = nil,
+        duration: TimeInterval? = nil
+    ) {
+        self.id = id
+        self.trackID = trackID
+        self.title = title
+        self.subtitle = subtitle
+        self.artwork = artwork
+        self.duration = duration
+    }
+}
+
+/// 引擎状态快照。播放进度变化太频繁，不在快照里，需要时读 `PlaybackEngine.playbackTime`。
+nonisolated struct EngineState: Hashable, Sendable {
+    var status: EngineStatus
+    /// 当前播放顺序下的队列（随机播放打开时是打乱后的顺序）。
+    var entries: [EngineQueueEntry]
+    var currentEntryID: String?
+    var repeatMode: RepeatMode
+    var shuffle: Bool
+
+    init(
+        status: EngineStatus = .stopped,
+        entries: [EngineQueueEntry] = [],
+        currentEntryID: String? = nil,
+        repeatMode: RepeatMode = .off,
+        shuffle: Bool = false
+    ) {
+        self.status = status
+        self.entries = entries
+        self.currentEntryID = currentEntryID
+        self.repeatMode = repeatMode
+        self.shuffle = shuffle
+    }
+
+    static let empty = EngineState()
+
+    /// 当前条目在 `entries` 里的位置。
+    var currentIndex: Int? {
+        guard let currentEntryID else { return nil }
+        return entries.firstIndex { $0.id == currentEntryID }
+    }
+
+    var currentEntry: EngineQueueEntry? {
+        currentIndex.map { entries[$0] }
+    }
+}
+
+/// 插入队列的位置。
+nonisolated enum EngineInsertPosition: Hashable, Sendable {
+    /// 当前条目之后（"下一首播放"）。
+    case next
+    /// 队尾（"稍后播放"）。
+    case last
+}
+
+/// 队列编辑（删除、移动条目）失败的原因。
+nonisolated enum QueueEditError: Error, Hashable, Sendable, LocalizedError {
+    /// 队列里没有这个条目（可能刚被系统或其他操作改掉了）。
+    case entryNotFound
+    /// 不能删除正在播放的条目。
+    case cannotRemoveCurrentEntry
+
+    var errorDescription: String? {
+        switch self {
+        case .entryNotFound: String(localized: "这首歌已经不在播放队列里了")
+        case .cannotRemoveCurrentEntry: String(localized: "不能移除正在播放的歌曲")
+        }
+    }
+}
+
+/// 播放引擎：对底层播放器的最小封装。正式运行用 `MusicKitPlaybackEngine`，
+/// 模拟器、预览与测试用 `MockPlaybackEngine`（只在 DEBUG_PANEL 下编译）。
+///
+/// 约定：
+/// - 只有 `play()` 会开始播放；`setQueue`、`insert` 等只准备队列，绝不自动开播（冷启动保持暂停）。
+/// - 播放类方法只抛 `PlayerError`，队列编辑只抛 `QueueEditError`。调用方任务被取消、
+///   或 `setQueue` / `insert` 被更新的 `setQueue` 取代时抛 `CancellationError`，调用方应静默忽略。
+/// - 自己发起的命令和外部变化（锁屏、控制中心、耳机线控、来电打断、耳机拔出、播完自动下一首）
+///   都会让 `state` 更新，并在主线程调用 `onStateChange`；状态没变时不回调，一条命令最多回调一次。
+@MainActor
+protocol PlaybackEngine: AnyObject {
+    /// 最近一次读取到的状态。
+    var state: EngineState { get }
+    /// 当前条目的播放进度（秒）。
+    var playbackTime: TimeInterval { get }
+    /// 状态变化回调，总在主线程调用，参数与调用后的 `state` 相同。
+    var onStateChange: ((EngineState) -> Void)? { get set }
+
+    /// 用 `items` 替换整个队列，定位到 `startIndex`（越界时夹到有效范围）的 `position` 秒处，只准备、不播放。
+    /// 不可播放或解析不到的条目会被跳过；起始条目本身不可播放时抛 `PlayerError.notPlayable`，
+    /// `items` 为空时抛 `PlayerError.queueEmpty`。正在播放时会先暂停。
+    func setQueue(_ items: [TrackItem], startAt startIndex: Int, position: TimeInterval) async throws
+    /// 开始或继续播放当前条目。队列为空时抛 `PlayerError.queueEmpty`。
+    func play() async throws
+    func pause()
+    func skipToNext() async throws
+    func skipToPrevious() async throws
+    /// 从头播放当前条目（"上一首"在播放超过几秒时的行为由调用方决定）。
+    func restartCurrentEntry()
+    func seek(to time: TimeInterval)
+    func setRepeatMode(_ mode: RepeatMode)
+    /// 打开随机播放时当前条目保持不动，其余条目打乱；关闭时恢复原顺序。
+    func setShuffle(_ enabled: Bool)
+    /// 插入到当前条目之后或队尾；队列为空时直接建立新队列（仍不播放）。
+    /// 不可播放的条目会被跳过，一首都不可播放时抛 `PlayerError.notPlayable`。
+    func insert(_ items: [TrackItem], at position: EngineInsertPosition) async throws
+    /// 删除条目。不能删除当前条目（抛 `QueueEditError.cannotRemoveCurrentEntry`）。
+    func removeEntry(id: String) throws
+    /// 把条目移动到 `index`（移动后的位置，越界时夹到有效范围）。
+    func moveEntry(id: String, toIndex index: Int) throws
+    /// 重新读取底层播放器的状态，有变化时回调 `onStateChange`（例如回到前台时）。
+    func refreshState()
+}

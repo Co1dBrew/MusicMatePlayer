@@ -1,0 +1,280 @@
+{
+  "generator": "tools/make_theme_fixtures.py",
+  "validator": "tools/validate_theme.py",
+  "toolVersion": "1.0.0",
+  "manifestSchemaVersion": 1,
+  "appVersion": "1.0.0",
+  "fixtures": [
+    {
+      "file": "valid-noir.mtheme",
+      "result": "valid",
+      "exitCode": 0,
+      "errorCodes": [],
+      "warningCodes": [],
+      "e2e": "E2E-02",
+      "committed": true
+    },
+    {
+      "file": "valid-wrapped-folder.mtheme",
+      "result": "valid",
+      "exitCode": 0,
+      "errorCodes": [],
+      "warningCodes": [],
+      "e2e": "E2E-02",
+      "committed": true
+    },
+    {
+      "file": "warn-low-contrast.mtheme",
+      "result": "validWithWarnings",
+      "exitCode": 0,
+      "errorCodes": [],
+      "warningCodes": [
+        "contrastFallback"
+      ],
+      "e2e": "E2E-15",
+      "committed": true
+    },
+    {
+      "file": "warn-unknown-icon-id.mtheme",
+      "result": "validWithWarnings",
+      "exitCode": 0,
+      "errorCodes": [],
+      "warningCodes": [
+        "unknownAppIconId"
+      ],
+      "e2e": "E2E-05",
+      "committed": true
+    },
+    {
+      "file": "warn-unknown-layout.mtheme",
+      "result": "validWithWarnings",
+      "exitCode": 0,
+      "errorCodes": [],
+      "warningCodes": [
+        "unknownLayoutId"
+      ],
+      "e2e": "—（FR-TH-01：布局回退 classic）",
+      "committed": true
+    },
+    {
+      "file": "err-corrupt-truncated.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "corruptArchive"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（损坏包）",
+      "committed": true
+    },
+    {
+      "file": "err-schema-v2.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "unsupportedSchemaVersion"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（不兼容包）",
+      "committed": true
+    },
+    {
+      "file": "err-min-app-version.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "appVersionTooLow"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（不兼容包）",
+      "committed": true
+    },
+    {
+      "file": "err-path-traversal.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "unsafePath"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：安全）",
+      "committed": true
+    },
+    {
+      "file": "err-symlink.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "symlinkNotAllowed"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：安全）",
+      "committed": true
+    },
+    {
+      "file": "err-zip-bomb.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "zipBomb"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：安全）",
+      "committed": true
+    },
+    {
+      "file": "err-expanded-too-large.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "expandedTooLarge"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：安全）",
+      "committed": true
+    },
+    {
+      "file": "err-too-many-entries.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "tooManyEntries"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：安全）",
+      "committed": true
+    },
+    {
+      "file": "err-encrypted-entry.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "encryptedEntry"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：安全）",
+      "committed": true
+    },
+    {
+      "file": "err-script-file.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "disallowedFile"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：安全）",
+      "committed": true
+    },
+    {
+      "file": "err-embedded-url.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "embeddedURL"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：安全）",
+      "committed": true
+    },
+    {
+      "file": "err-reserved-id.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "reservedId"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：安全）",
+      "committed": true
+    },
+    {
+      "file": "err-manifest-missing.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "manifestMissing"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：内容）",
+      "committed": true
+    },
+    {
+      "file": "err-manifest-invalid.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "manifestInvalid"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：内容）",
+      "committed": true
+    },
+    {
+      "file": "err-missing-required-token.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "missingRequiredToken"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：内容）",
+      "committed": true
+    },
+    {
+      "file": "err-invalid-token.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "invalidToken"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：内容）",
+      "committed": true
+    },
+    {
+      "file": "err-missing-asset.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "assetMissing"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：内容）",
+      "committed": true
+    },
+    {
+      "file": "err-invalid-image.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "assetInvalidImage"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：内容）",
+      "committed": true
+    },
+    {
+      "file": "err-oversize-image.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "assetTooLarge"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（扩展：内容）",
+      "committed": true
+    },
+    {
+      "file": "err-archive-too-large.mtheme",
+      "result": "rejected",
+      "exitCode": 1,
+      "errorCodes": [
+        "archiveTooLarge"
+      ],
+      "warningCodes": [],
+      "e2e": "E2E-03（超大包）",
+      "committed": false
+    }
+  ]
+}
