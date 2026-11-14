@@ -51,19 +51,24 @@ nonisolated struct EngineState: Hashable, Sendable {
     var currentEntryID: String?
     var repeatMode: RepeatMode
     var shuffle: Bool
+    /// 队列是电台时为该电台（`setQueue(station:)` 建立；换成歌曲队列时为 nil）。电台的条目由 Apple Music 推送，
+    /// `trackID` 为 nil。
+    var station: StationItem?
 
     init(
         status: EngineStatus = .stopped,
         entries: [EngineQueueEntry] = [],
         currentEntryID: String? = nil,
         repeatMode: RepeatMode = .off,
-        shuffle: Bool = false
+        shuffle: Bool = false,
+        station: StationItem? = nil
     ) {
         self.status = status
         self.entries = entries
         self.currentEntryID = currentEntryID
         self.repeatMode = repeatMode
         self.shuffle = shuffle
+        self.station = station
     }
 
     static let empty = EngineState()
@@ -124,11 +129,17 @@ protocol PlaybackEngine: AnyObject {
     /// 不可播放或解析不到的条目会被跳过；起始条目本身不可播放时抛 `PlayerError.notPlayable`，
     /// `items` 为空时抛 `PlayerError.queueEmpty`。正在播放时会先暂停。
     func setQueue(_ items: [TrackItem], startAt startIndex: Int, position: TimeInterval) async throws
+    /// 用电台替换整个队列，只准备、不播放（正在播放时先暂停）；之后 `state.station` 为该电台。
+    /// 电台不可播放、或取不到时抛 `PlayerError.notPlayable`（网络等错误按 `PlayerError` 归类）。
+    func setQueue(station: StationItem) async throws
     /// 开始或继续播放当前条目。队列为空时抛 `PlayerError.queueEmpty`。
     func play() async throws
     func pause()
     func skipToNext() async throws
     func skipToPrevious() async throws
+    /// 跳到队列里的条目 `id`（从它的开头），队列的条目、顺序与 id 都不变；播放 / 暂停状态不变（暂停时仍暂停，
+    /// 开播仍只靠 `play()`；停止时变为暂停）。已是当前条目时不做事；条目不在队列里时抛 `QueueEditError.entryNotFound`。
+    func skipToEntry(id: String) throws
     /// 从头播放当前条目（"上一首"在播放超过几秒时的行为由调用方决定）。
     func restartCurrentEntry()
     func seek(to time: TimeInterval)

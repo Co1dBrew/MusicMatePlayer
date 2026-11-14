@@ -334,7 +334,7 @@ struct ThemeManifestTokenTests {
 
     @Test func darkTokensOverlayTokensOnlyForAuto() throws {
         let auto = S.diagnose(S.manifest([
-            "darkTokens": #"{"background": "#000000", "accent": "#9D9AFF"}"#,
+            "darkTokens": ##"{"background": "#000000", "accent": "#9D9AFF"}"##,
         ]))
         #expect(auto.errors.isEmpty)
         #expect(auto.warnings.isEmpty)
@@ -344,7 +344,7 @@ struct ThemeManifestTokenTests {
         #expect(manifest.darkColors?.accent == S.color("#9D9AFF"))
         #expect(manifest.darkColors?.textPrimary == S.color("#FFFFFF"))  // 没覆盖的沿用 tokens
 
-        let dark = S.diagnose(S.manifest(["appearance": S.quoted("dark"), "darkTokens": #"{"background": "#000000"}"#]))
+        let dark = S.diagnose(S.manifest(["appearance": S.quoted("dark"), "darkTokens": ##"{"background": "#000000"}"##]))
         #expect(dark.warnings == [
             ThemeWarning(
                 code: .darkTokensIgnored,

@@ -8,6 +8,8 @@ protocol MusicKitItemResolving: AnyObject {
     /// 按输入顺序返回能解析到的 `Song`，解析不到的条目跳过。
     /// 输入为空返回空数组；输入非空却一首都解析不到时抛 `MusicDataError.notFound`。
     func songs(for items: [TrackItem]) async throws -> [Song]
+    /// 把电台换回 MusicKit 的 `Station`（播放电台用）。找不到时抛 `MusicDataError.notFound`。
+    func station(for item: StationItem) async throws -> Station
 }
 
 /// `MusicRepository` 的 MusicKit 实现。
@@ -23,11 +25,15 @@ final class MusicKitRepository: MusicRepository, MusicKitItemResolving {
     static let librarySearchMaxLimit = 100
     static let recentlyPlayedMaxLimit = 30
     static let songCacheCapacity = 3000
+    static let stationCacheCapacity = 200
 
     private let log: AppLog
     private var songCache: [String: SongEntry] = [:]
     /// 缓存键的插入顺序，用于淘汰。
     private var cacheOrder: [String] = []
+    /// 取推荐、艺人 / 歌曲电台时拿到的 `Station`（电台 ID → 对象），播放时优先用它：
+    /// 个人电台等未必能按 ID 向曲库取回（待真机验证）。满了整个清空。
+    private var stationCache: [String: Station] = [:]
 
     init(log: AppLog) {
         self.log = log
@@ -163,7 +169,60 @@ final class MusicKitRepository: MusicRepository, MusicKitItemResolving {
         return results
     }
 
+    // MARK: 推荐与电台
+
+    func personalRecommendations() async throws -> [RecommendationShelf] {
+        try precheck("personalRecommendations")
+        let fetched = try await perform("personalRecommendations") {
+            try await MusicKitFetch.personalRecommendations()
+        }
+        cache(fetched.stations)
+        log.info(.music, "personalRecommendations: \(fetched.value.count) shelves")
+        return fetched.value
+    }
+
+    func similarArtists(_ artist: ArtistItem) async throws -> [ArtistItem] {
+        try precheck("similarArtists")
+        let id = artist.id
+        let source = artist.source
+        return try await perform("similarArtists") {
+            try await MusicKitFetch.similarArtists(id: id, source: source)
+        }
+    }
+
+    func artistStation(_ artist: ArtistItem) async throws -> StationItem? {
+        try precheck("artistStation")
+        let id = artist.id
+        let source = artist.source
+        let station = try await perform("artistStation") {
+            try await MusicKitFetch.artistStation(id: id, source: source)
+        }
+        return station.map(remember)
+    }
+
+    func trackStation(_ track: TrackItem) async throws -> StationItem? {
+        try precheck("trackStation")
+        let id = track.id
+        let ref = track.ref
+        let source = track.source
+        let station = try await perform("trackStation") {
+            try await MusicKitFetch.trackStation(id: id, ref: ref, source: source)
+        }
+        return station.map(remember)
+    }
+
     // MARK: - MusicKitItemResolving
+
+    func station(for item: StationItem) async throws -> Station {
+        try precheck("station")
+        if let cached = stationCache[item.id] { return cached }
+        let id = item.id
+        let station = try await perform("station") {
+            try await MusicKitFetch.catalogStation(id: id)
+        }
+        cache([station])
+        return station
+    }
 
     func songs(for items: [TrackItem]) async throws -> [Song] {
         guard !items.isEmpty else { return [] }
@@ -198,6 +257,20 @@ final class MusicKitRepository: MusicRepository, MusicKitItemResolving {
             log.info(.music, "songs: \(items.count - found.count)/\(items.count) unresolved")
         }
         return found
+    }
+
+    // MARK: - 资料库写入用
+
+    /// 资料库写入（`LiveLibraryWriteClient`）用：按引用解析 MusicKit `Song`，结果与输入一一对应，解析不到为 nil。
+    /// 解析顺序同 `resolveTracks`（libraryId → catalogId → isrc）；只抛 `MusicDataError`。
+    func resolveSongs(_ refs: [TrackRef]) async throws -> [Song?] {
+        guard !refs.isEmpty else { return [] }
+        try precheck("resolveSongs")
+        let keys = refs.map { ResolveKey(ref: $0) }
+        let resolved = try await perform("resolveSongs") {
+            try await MusicKitFetch.resolve(keys)
+        }
+        return resolved.map { $0?.song }
     }
 
     // MARK: - 错误映射
@@ -297,6 +370,21 @@ final class MusicKitRepository: MusicRepository, MusicKitItemResolving {
         }
     }
 
+    private func cache(_ stations: [Station]) {
+        for station in stations {
+            if stationCache.count >= Self.stationCacheCapacity, stationCache[station.id.rawValue] == nil {
+                stationCache.removeAll()
+            }
+            stationCache[station.id.rawValue] = station
+        }
+    }
+
+    /// 缓存电台并转换为领域模型。
+    private func remember(_ station: Station) -> StationItem {
+        cache([station])
+        return StationItem(station: station)
+    }
+
     private func cache(_ entry: SongEntry, forKey key: String) {
         if songCache.updateValue(entry, forKey: key) == nil {
             cacheOrder.append(key)
@@ -389,6 +477,40 @@ nonisolated extension PlaylistItem {
     }
 }
 
+nonisolated extension StationItem {
+    init(station: Station) {
+        self.init(
+            id: station.id.rawValue,
+            name: station.name,
+            artwork: station.artwork.map(ArtworkSource.musicKit),
+            isLive: station.isLive,
+            providerName: station.stationProviderName,
+            isPlayable: station.playParameters != nil
+        )
+    }
+}
+
+nonisolated extension RecommendationShelf {
+    /// 由 MusicKit 推荐生成（条目都按曲库来源；未知的条目类型跳过）。没有经过 `displayable(_:)` 整理。
+    init(recommendation: MusicPersonalRecommendation) {
+        let items: [RecommendedItem] = recommendation.items.compactMap { item in
+            switch item {
+            case .album(let album): .album(AlbumItem(album: album, source: .catalog))
+            case .playlist(let playlist): .playlist(PlaylistItem(playlist: playlist, source: .catalog))
+            case .station(let station): .station(StationItem(station: station))
+            @unknown default: nil
+            }
+        }
+        self.init(
+            id: recommendation.id.rawValue,
+            title: recommendation.title,
+            reason: recommendation.reason,
+            nextRefreshDate: recommendation.nextRefreshDate,
+            items: items
+        )
+    }
+}
+
 // MARK: - 后台请求
 
 /// 取到的歌曲与它的 MusicKit 对象，写入缓存用。
@@ -397,10 +519,11 @@ private nonisolated struct SongEntry: Sendable {
     let song: Song
 }
 
-/// 后台请求的结果：领域值，加上顺带取到的歌曲（写入缓存）。
+/// 后台请求的结果：领域值，加上顺带取到的歌曲、电台（写入缓存）。
 private nonisolated struct Fetched<Value: Sendable>: Sendable {
     var value: Value
     var entries: [SongEntry] = []
+    var stations: [Station] = []
 }
 
 /// 一个待解析条目的候选 ID（isrc 已规范化）。
@@ -655,6 +778,93 @@ private nonisolated enum MusicKitFetch {
             return TrackItem(song: song, source: source).map { SongEntry(item: $0, song: song) }
         }
         return Fetched(value: songs.map(\.item), entries: songs)
+    }
+
+    // MARK: 推荐与电台
+
+    static let similarArtistLimit = 30
+
+    /// 只取第一批货架（不跟随 nextBatch）；每个货架的条目也只取响应里带的那些。
+    @concurrent
+    static func personalRecommendations() async throws -> Fetched<[RecommendationShelf]> {
+        let response = try await MusicPersonalRecommendationsRequest().response()
+        let recommendations = Array(response.recommendations)
+        let shelves = recommendations.map(RecommendationShelf.init(recommendation:))
+        let stations = recommendations.flatMap { recommendation in
+            recommendation.items.compactMap { item -> Station? in
+                if case .station(let station) = item { return station }
+                return nil
+            }
+        }
+        return Fetched(value: RecommendationShelf.displayable(shelves), stations: stations)
+    }
+
+    @concurrent
+    static func similarArtists(id: String, source: ItemSource) async throws -> [ArtistItem] {
+        guard let artist = try await artist(id: id, source: source, loading: .similarArtists) else { return [] }
+        let similar = try await collect(artist.similarArtists, limit: similarArtistLimit)
+        return similar.map { ArtistItem(artist: $0, source: .catalog) }
+    }
+
+    @concurrent
+    static func artistStation(id: String, source: ItemSource) async throws -> Station? {
+        try await artist(id: id, source: source, loading: .station)?.station
+    }
+
+    @concurrent
+    static func trackStation(id: String, ref: TrackRef, source: ItemSource) async throws -> Station? {
+        guard let song = try await catalogSong(id: id, ref: ref, source: source) else { return nil }
+        return try await song.with([.station]).station
+    }
+
+    /// 按 ID 向曲库取电台（没有 StationsRequest，用资源请求）。
+    @concurrent
+    static func catalogStation(id: String) async throws -> Station {
+        let request = MusicCatalogResourceRequest<Station>(matching: \.id, equalTo: MusicItemID(id))
+        guard let station = try await request.response().items.first else { throw MusicDataError.notFound }
+        return station
+    }
+
+    /// 取艺人并加载一项曲库关系（相似艺人、电台）。曲库艺人按 ID 取，不存在抛 `.notFound`。
+    /// 资料库艺人先按 ID 取资料库对象（不存在抛 `.notFound`），再用 `with(_:preferredSource: .catalog)` 向曲库要这项关系；
+    /// 没有对应的曲库艺人时（MusicKit 报 404）返回 nil。资料库艺人能否这样取到关系未经真机验证（M0 C2）。
+    static func artist(id: String, source: ItemSource, loading property: PartialMusicAsyncProperty<Artist>) async throws -> Artist? {
+        let itemID = MusicItemID(id)
+        switch source {
+        case .catalog:
+            let request = MusicCatalogResourceRequest<Artist>(matching: \.id, equalTo: itemID)
+            guard let artist = try await request.response().items.first else { throw MusicDataError.notFound }
+            return try await artist.with([property])
+        case .library:
+            var request = MusicLibraryRequest<Artist>()
+            request.filter(matching: \.id, equalTo: itemID)
+            request.limit = 1
+            guard let artist = try await request.response().items.first else { throw MusicDataError.notFound }
+            do {
+                return try await artist.with([property], preferredSource: .catalog)
+            } catch let error where MusicKitRepository.mapError(error) == .notFound {
+                return nil
+            }
+        }
+    }
+
+    /// 歌曲的曲库版本。曲库歌曲按 ID 取，不存在抛 `.notFound`；资料库歌曲依次按 ref 的曲库 ID、ISRC 找，
+    /// 都找不到返回 nil（资料库歌曲的 ref 通常只有 libraryId + isrc；上传后没匹配到曲库的歌没有曲库版本）。
+    static func catalogSong(id: String, ref: TrackRef, source: ItemSource) async throws -> Song? {
+        if source == .catalog {
+            let request = MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID(ref.catalogId ?? id))
+            guard let song = try await request.response().items.first else { throw MusicDataError.notFound }
+            return song
+        }
+        if let catalogID = ref.catalogId {
+            let request = MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID(catalogID))
+            if let song = try await request.response().items.first { return song }
+        }
+        if let isrc = ref.isrc {
+            let request = MusicCatalogResourceRequest<Song>(matching: \.isrc, memberOf: [Optional(isrc)])
+            if let song = try await request.response().items.first { return song }
+        }
+        return nil
     }
 
     // MARK: 按引用解析

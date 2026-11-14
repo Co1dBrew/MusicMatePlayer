@@ -43,4 +43,22 @@ protocol MusicRepository: AnyObject {
     /// 按 `TrackRef` 批量解析（冷启动恢复队列用）。结果与输入一一对应、顺序相同，解析不到的位置为 nil。
     /// 每个引用依次尝试 libraryId → catalogId → isrc。
     func resolveTracks(_ refs: [TrackRef]) async throws -> [TrackItem?]
+
+    // MARK: 推荐与电台（1.2，FR-REC-02）
+
+    /// Apple Music 的个人推荐，按 Apple Music 给出的顺序；货架里只有专辑、歌单、电台（都来自曲库），
+    /// 经 `RecommendationShelf.displayable(_:)` 整理（去重、丢掉空货架）。没有推荐时返回空数组——
+    /// 响应不说明原因（新账户、未订阅、所在地区不提供等都可能）。
+    func personalRecommendations() async throws -> [RecommendationShelf]
+
+    /// 相似艺人（来自曲库，按 Apple Music 给出的顺序）。资料库艺人先换成对应的曲库艺人，换不到时返回空数组。
+    /// 艺人不存在时抛 `.notFound`。
+    func similarArtists(_ artist: ArtistItem) async throws -> [ArtistItem]
+
+    /// 艺人电台；没有电台、或资料库艺人换不到曲库艺人时返回 nil。艺人不存在时抛 `.notFound`。
+    func artistStation(_ artist: ArtistItem) async throws -> StationItem?
+
+    /// 以这首歌为起点的电台；没有电台、或资料库歌曲没有曲库版本（按曲库 ID、ISRC 都找不到）时返回 nil。
+    /// 曲库歌曲不存在时抛 `.notFound`。
+    func trackStation(_ track: TrackItem) async throws -> StationItem?
 }

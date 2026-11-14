@@ -1,0 +1,43 @@
+import Foundation
+import Testing
+@testable import MusicMate
+
+/// 隐私：App 包里带自己的隐私清单（`MusicMate/Resources/PrivacyInfo.xcprivacy`），隐私说明页不写编造的网址。
+@Suite("隐私清单与隐私说明")
+struct PrivacyManifestTests {
+    /// 不追踪、没有追踪域名、不收集数据；需声明理由的 API 只有文件时间戳（C617.1）与开机时间（35F9.1）。
+    @Test func appBundleContainsPrivacyManifest() throws {
+        let url = try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
+        let object = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
+        let plist = try #require(object as? [String: Any])
+        #expect(plist["NSPrivacyTracking"] as? Bool == false)
+        #expect((plist["NSPrivacyTrackingDomains"] as? [Any])?.isEmpty == true)
+        #expect((plist["NSPrivacyCollectedDataTypes"] as? [Any])?.isEmpty == true)
+
+        let entries = try #require(plist["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        var reasons: [String: [String]] = [:]
+        for entry in entries {
+            let type = try #require(entry["NSPrivacyAccessedAPIType"] as? String)
+            reasons[type] = entry["NSPrivacyAccessedAPITypeReasons"] as? [String]
+        }
+        #expect(reasons == [
+            "NSPrivacyAccessedAPICategoryFileTimestamp": ["C617.1"],
+            "NSPrivacyAccessedAPICategorySystemBootTime": ["35F9.1"],
+        ])
+    }
+
+    /// 隐私说明页覆盖约定的几项（访问的数据、本机处理、无广告与统计、诊断日志、收听日志、自然语言选曲、导入主题），且不含任何网址。
+    @Test func privacyStatementCoversRequiredTopicsWithoutURLs() {
+        let ids = Set(PrivacyStatementItem.all.map(\.id))
+        #expect(ids.isSuperset(of: ["access", "local", "ads", "diagnostics", "listeningLog", "naturalSelection", "themes"]))
+        let listeningLog = PrivacyStatementItem.all.first { $0.id == "listeningLog" }
+        #expect(listeningLog?.detail.contains("设置 > 收听日志与隐私 > 收听日志") == true)
+        let naturalSelection = PrivacyStatementItem.all.first { $0.id == "naturalSelection" }
+        #expect(naturalSelection?.detail.contains("端上模型") == true)
+        #expect(naturalSelection?.detail.contains("不会上传") == true)
+        for item in PrivacyStatementItem.all {
+            #expect(!item.title.isEmpty && !item.detail.isEmpty, "\(item.id)")
+            #expect(!item.detail.contains("http") && !item.detail.contains("www."), "\(item.id)")
+        }
+    }
+}

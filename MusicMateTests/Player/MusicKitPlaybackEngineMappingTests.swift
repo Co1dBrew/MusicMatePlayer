@@ -49,6 +49,10 @@ struct MusicKitPlaybackEngineMappingTests {
             if resolved.isEmpty, !items.isEmpty { throw MusicDataError.notFound }
             return resolved
         }
+
+        func station(for item: StationItem) async throws -> Station {
+            throw MusicDataError.notFound
+        }
     }
 
     // MARK: 状态与模式

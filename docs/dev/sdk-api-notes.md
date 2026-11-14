@@ -113,7 +113,9 @@ player.transition = .crossfade        // iOS 18+
 - `MusicLibrarySectionedRequest<Section, Item>`（如按 Album/Artist/Genre 分组）。
 - `MusicLibrarySearchRequest(term:types:)`：`limit`（无 offset）；types 可为 Song/Album/Artist/Playlist/MusicVideo。
 - `MusicRecentlyPlayedRequest<Song>` / `MusicRecentlyPlayedContainerRequest`（album/playlist/station）：`limit`、`offset`。
-- `MusicPersonalRecommendationsRequest()`：`recommendations` 每项 `title`、`reason`、`items`（album/playlist/station）。
+- `MusicPersonalRecommendationsRequest()`：`limit`、`offset`；`response().recommendations: MusicItemCollection<MusicPersonalRecommendation>`，每项 `id`、`title?`、`reason?`、`nextRefreshDate?`、`albums` / `playlists` / `stations`、`items`——元素是 enum `MusicPersonalRecommendation.Item`（`.album(Album)` / `.playlist(Playlist)` / `.station(Station)`，非 frozen，switch 要 `@unknown default`），不是 PlayableMusicItem，按 case 取具体类型。响应里没有“为什么为空”的字段（新账户、未订阅、地区都可能为空）。
+  - 相似艺人：`artist.with([.similarArtists])` → `similarArtists: MusicItemCollection<Artist>?`；电台：`Artist.station`、`Song.station`（`with([.station])`），Album / Playlist 没有 station。资料库艺人 / 歌曲要先换成曲库对象（App：艺人用 `with(_:preferredSource: .catalog)`，歌曲按曲库 ID / ISRC 找），行为待真机（M0 C2、C3）。
+  - `Station`：PlayableMusicItem、Sendable；`id`、`name`、`isLive`、`artwork?`、`playParameters?`、`stationProviderName?`、`url?`。没有 StationsRequest，按 ID 用 `MusicCatalogResourceRequest<Station>(matching: \.id, equalTo:)`；播放 `ApplicationMusicPlayer.Queue(for: [station])`。电台队列条目是否为歌曲、切歌限制待真机（M0 C4）。
 - `MusicCatalogChartsRequest(genre:kinds:types:)`：kinds `.mostPlayed/.cityTop/.dailyGlobalTop`。
 
 ### 2.4 模型字段
@@ -140,3 +142,44 @@ try await MusicLibrary.shared.edit(playlist, name:description:authorDisplayName:
 ### 2.6 iOS 27 新增
 - `MusicCatalogResourceResponse.item(for: MusicItemID)`（27.0）
 - `musicPicker(isPresented:title:selection:)`（27.0，_MusicKit_SwiftUI；selection 可为单个、数组或 MusicItemCollection，元素为 Song/MusicVideo/Track）
+
+## 3. FoundationModels（端上模型；1.2 自然语言选曲 FR-REC-04）
+
+所有用到的 API 都是 iOS 26.0 起（部署目标 26.0 可直接 `import FoundationModels`，不需要 entitlement）；27.0 新增的单独标注。App 实现见 `Services/NaturalLanguage/`。
+
+### 3.1 可用性
+```swift
+let model = SystemLanguageModel.default
+model.availability                 // @frozen：.available | .unavailable(UnavailableReason)
+// UnavailableReason（非 frozen，switch 要 @unknown default）：deviceNotEligible / appleIntelligenceNotEnabled / modelNotReady
+model.supportsLocale(Locale.current) -> Bool   // 同步；判断能否使用时优先用它，App 只在 available 时再查
+```
+- `SystemLanguageModel` 是 `Observable`（nonisolated 一致性）、`Sendable`：视图读 `availability` 会随系统状态刷新。
+- App 映射成 `NaturalSelectionAvailability`（纯函数 `from(_:supportsLocale:)`）。
+
+### 3.2 会话与结构化生成
+```swift
+let session = LanguageModelSession(model: .default, tools: [], instructions: String?)   // 另有 Instructions、构建器、transcript 版本
+let response = try await session.respond(to: String, generating: T.self, includeSchemaInPrompt: true,
+                                         options: GenerationOptions(samplingMode: .greedy, temperature: nil, maximumResponseTokens: 600))
+response.content                    // T（@Generable）
+session.prewarm(promptPrefix:)      // 预热（打开自然语言选曲输入界面时调用，见 FoundationModelsSelectionGenerator.prewarm()）
+```
+- `respond` 是 `nonisolated(nonsending)`：在调用方的隔离域上等待，MainActor 调用不会阻塞主线程（推理在系统进程里）。
+- 同一会话一次只能有一个请求（否则 concurrentRequests）；App 每次请求新建会话。
+- 27.0 另有 `respond(to:generating:options:contextOptions:metadata:)`（`ContextOptions(includeSchemaInPrompt:)`）；App 显式传 `includeSchemaInPrompt: true` 选 26.0 版本，避免重载歧义。
+- `GenerationOptions(sampling:…)` 已弃用，用 `samplingMode:`；27.0 另有带 `toolCallingMode:` 的 init。
+- 宏：`@Generable(description:)`（27.0 另有 `name:`、`representNilExplicitlyInGeneratedContent:`）、`@Guide(description:)`、`@Guide(description:, .anyOf([String]))`（参数可以是表达式，如 `ConditionDraft.Kind.allCases.map(\.rawValue)`）、数值 `.range(...)` / `.minimum` / `.maximum`、数组 `.maximumCount(n)` / `.count(...)`；可选属性可用（缺省即 nil）。宏在扩展里加 `init(_: GeneratedContent)`，不影响自写的 init。
+- **App target 默认 MainActor 隔离：`@Generable` 类型要写 `nonisolated`**（`Generable` 继承 `SendableMetatype`，需要非隔离的一致性）。
+- `GeneratedContent(json:)` 可从 JSON 构造（单测用）。
+
+### 3.3 错误（两套都要接）
+- iOS 26 运行时抛 `LanguageModelSession.GenerationError`（27.0 起弃用，非 frozen）：exceededContextWindowSize / assetsUnavailable / guardrailViolation / unsupportedGuide / unsupportedLanguageOrLocale / decodingFailure / rateLimited / concurrentRequests（都带 `Context(debugDescription:)`）、refusal(`Refusal(transcriptEntries:)`, Context)。
+- 用 27 SDK 编译、在 iOS 27 上运行时改抛：`LanguageModelError`（27.0，`@nonexhaustive`）：contextSizeExceeded / rateLimited / guardrailViolation / refusal / unsupportedCapability / unsupportedTranscriptContent / unsupportedGenerationGuide / unsupportedLanguageOrLocale / timeout（各带同名结构体，都有公开 init）；`SystemLanguageModel.Error.assetsUnavailable`；`LanguageModelSession.Error`（concurrentRequests / transcriptMutationWhileResponding）；`GeneratedContent.ParsingError`。
+- 部署目标 26.0 时使用弃用的 `GenerationError` 不出警告（Swift 只在部署目标 ≥ 弃用版本时报）；App 仍把两套映射集中在 `NaturalSelectionError.map(_:)`，新类型放在 `if #available(iOS 27, *)` 里，其余归“未知错误（带错误码）”。
+- 两套错误的每个 case 都能在单测里构造（`NaturalSelectionErrorMappingTests`）。
+
+### 3.4 不用的与限制
+- 不用 `PrivateCloudComputeLanguageModel`（服务器端，违背“端上”）与 `Adapter`。
+- 模拟器能否用取决于宿主 Mac 的 Apple 智能，不可靠 → DEBUG_PANEL 有模拟生成器，模拟器上默认打开。
+- 模型随系统版本更新（27 SDK 里另有 `SystemLanguageModel.Variant`，App 未用）：同一描述在 26.x 与 27.x 上的输出可能不同，按 M0 N 组在真机复测；上下文窗口有限，指令 + 至多 40 个流派候选 + 200 字描述要保持精简。

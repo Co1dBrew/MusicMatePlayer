@@ -54,6 +54,13 @@ final class MusicAuthService {
         isAuthorized && subscription == .notSubscribed(canBecomeSubscriber: true)
     }
 
+    /// 已确定没有订阅：已授权，且读到了 notSubscribed。订阅状态未知（刚启动）或读取失败（如离线）时为 false——
+    /// 这时不能判为需要订阅：曲库条目按可播放处理，真正播放失败时再按错误提示（`PlayerCoordinator.playability`）。
+    var isConfirmedNotSubscribed: Bool {
+        guard isAuthorized, case .notSubscribed = subscription else { return false }
+        return true
+    }
+
     @ObservationIgnored private let log: AppLog
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
@@ -194,7 +201,8 @@ final class MusicAuthService {
     #if DEBUG_PANEL
     /// 调试面板可模拟的授权 / 订阅状态。
     nonisolated enum SimulatedState: String, CaseIterable, Hashable, Sendable {
-        case authorizedSubscribed, authorizedNotSubscribed, denied, notDetermined
+        /// `authorizedSubscriptionUnavailable`：已授权、订阅读取失败（如离线），订阅状态未确定。
+        case authorizedSubscribed, authorizedNotSubscribed, authorizedSubscriptionUnavailable, denied, notDetermined
     }
 
     /// 正在模拟的状态；nil 表示使用真实状态。
@@ -218,6 +226,9 @@ final class MusicAuthService {
         case .authorizedNotSubscribed:
             authorization = .authorized
             subscription = .notSubscribed(canBecomeSubscriber: true)
+        case .authorizedSubscriptionUnavailable:
+            authorization = .authorized
+            subscription = .unavailable
         case .denied:
             authorization = .denied
             subscription = .unknown

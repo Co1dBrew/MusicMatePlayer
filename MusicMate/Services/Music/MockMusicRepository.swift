@@ -61,6 +61,7 @@ nonisolated struct SplitMix64: RandomNumberGenerator, Sendable {
 ///
 /// - 资料库：25 位艺人、40 张专辑（每张 7 或 8 首，共 300 首）、8 个歌单；
 ///   约 15% 歌曲 playCount 为 nil、约 25% lastPlayedDate 为 nil、约 20% 没有 ISRC；
+///   含重复曲目样例（两组"同一录音"、一组"可能重复"，见 `applyDuplicateSamples`）；
 /// - 曲库：资料库 300 首的曲库版本（有 ISRC 的共用同一 ISRC）+ 15 位曲库独有艺人的 100 首，共 400 首；
 ///   曲库条目没有播放次数、加入 / 播放日期。
 nonisolated struct MockMusicData: Sendable {
@@ -336,6 +337,8 @@ nonisolated struct MockMusicData: Sendable {
             ))
         }
 
+        Self.applyDuplicateSamples(to: &librarySongs, albums: &libraryAlbums, albumTrackIDs: albumTrackIDs)
+
         self.librarySongs = librarySongs
         self.libraryAlbums = libraryAlbums
         self.libraryArtists = libraryArtists
@@ -355,6 +358,50 @@ nonisolated struct MockMusicData: Sendable {
             byISRC[isrc] = song
         }
         self.catalogSongsByISRC = byISRC
+    }
+
+    /// 重复曲目样例（PRD FR-LIB-04；重复歌曲页与 `-MMDemoScreen duplicates` 用）。只改写已有的资料库条目，不消耗随机数，
+    /// 条目数与其余数据不变（曲库条目不动）。按 `DuplicateDetector` 的实际规则构造：标准化只折叠大小写、全半角与标点
+    /// （不去掉 "Remastered" 等字样），元数据候选的时长容差 2 秒。
+    /// - 第 1 位艺人的第二张专辑（第 26 张）改名"精选集"，前两首换成第一张专辑（第 1 张）里前两首带 ISRC 的歌
+    ///   （标题、时长、ISRC 相同；加入时间、播放次数等保持各自的值）→ 两组"同一录音"（原专辑 + 精选集）。
+    /// - 第 3 位艺人第一张专辑（第 3 张）的第 1 首改名"<原标题> - Remastered"并去掉 ISRC；第二张专辑（第 28 张）的第 1 首
+    ///   改成它的无 ISRC 副本"<原标题> (Remastered)"、时长多 2 秒 → 一组"可能重复"。
+    private static func applyDuplicateSamples(
+        to songs: inout [TrackItem],
+        albums: inout [AlbumItem],
+        albumTrackIDs: [String: [String]]
+    ) {
+        let positions = Dictionary(songs.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func trackPositions(album number: Int) -> [Int] {
+            (albumTrackIDs["l.mock-album-\(pad(number, 2))"] ?? []).compactMap { positions[$0] }
+        }
+
+        if let compilation = albums.firstIndex(where: { $0.id == "l.mock-album-26" }) {
+            let title = "精选集"
+            albums[compilation].title = title
+            let targets = trackPositions(album: 26)
+            for target in targets {
+                songs[target].albumTitle = title
+            }
+            let sources = trackPositions(album: 1).filter { songs[$0].ref.isrc != nil }
+            for (source, target) in zip(sources.prefix(2), targets) {
+                guard let ref = TrackRef(libraryId: songs[target].id, isrc: songs[source].ref.isrc) else { continue }
+                songs[target].ref = ref
+                songs[target].title = songs[source].title
+                songs[target].duration = songs[source].duration
+            }
+        }
+
+        if let source = trackPositions(album: 3).first, let target = trackPositions(album: 28).first,
+           let sourceRef = TrackRef(libraryId: songs[source].id), let targetRef = TrackRef(libraryId: songs[target].id) {
+            let base = songs[source].title
+            songs[source].ref = sourceRef
+            songs[source].title = base + " - Remastered"
+            songs[target].ref = targetRef
+            songs[target].title = base + " (Remastered)"
+            songs[target].duration = songs[source].duration.map { $0 + 2 }
+        }
     }
 
     private static func pad(_ number: Int, _ width: Int) -> String {
@@ -586,6 +633,22 @@ final class MockMusicRepository: MusicRepository {
         pendingFailure = error
     }
 
+    /// 推荐与电台四个方法（`personalRecommendations`、`similarArtists`、`artistStation`、`trackStation`）的模拟结果。
+    nonisolated enum RecommendationsMode: Hashable, Sendable {
+        /// 确定的假数据（见 `MockMusicData.recommendationShelves` 等）。
+        case normal
+        /// 什么都没有：空货架、空的相似艺人、电台为 nil（测空态）。
+        case empty
+        /// 每次都抛出该错误，直到改回 `.normal`（测错误态；只失败一次用 `failNextRequest(with:)`）。
+        case failing(MusicDataError)
+    }
+
+    /// 推荐与电台的模拟结果，默认 `.normal`。照常计延迟与 `failNextRequest(with:)`。
+    var recommendationsMode: RecommendationsMode = .normal
+
+    /// 相似艺人的条数。
+    nonisolated static let similarArtistCount = 8
+
     // MARK: 搜索
 
     func searchCatalog(term: String, offset: Int, limit: Int) async throws -> SearchResults {
@@ -718,7 +781,64 @@ final class MockMusicRepository: MusicRepository {
         }
     }
 
+    // MARK: 推荐与电台
+
+    func personalRecommendations() async throws -> [RecommendationShelf] {
+        guard try await beginRecommendationRequest() else { return [] }
+        return RecommendationShelf.displayable(data.recommendationShelves)
+    }
+
+    /// 曲库里同流派的艺人在前、其余在后（都按数据顺序），最多 `similarArtistCount` 位；资料库艺人按同名的曲库艺人算。
+    func similarArtists(_ artist: ArtistItem) async throws -> [ArtistItem] {
+        guard try await beginRecommendationRequest() else { return [] }
+        let base = try catalogArtist(for: artist)
+        let others = data.catalogArtists.filter { $0.id != base.id }
+        let genre = base.genreNames.first
+        let ordered = others.filter { $0.genreNames.first == genre } + others.filter { $0.genreNames.first != genre }
+        return Array(ordered.prefix(Self.similarArtistCount))
+    }
+
+    func artistStation(_ artist: ArtistItem) async throws -> StationItem? {
+        guard try await beginRecommendationRequest() else { return nil }
+        let base = try catalogArtist(for: artist)
+        return MockMusicData.station(id: "ra.mock-artist-\(base.id)", name: "\(base.name) 电台")
+    }
+
+    /// 资料库歌曲按 ISRC 找曲库版本，没有 ISRC（约 20%）时返回 nil，模拟"换不到曲库歌曲"。
+    func trackStation(_ track: TrackItem) async throws -> StationItem? {
+        guard try await beginRecommendationRequest() else { return nil }
+        guard let known = data.song(id: track.id) else { throw MusicDataError.notFound }
+        let catalog = known.source == .catalog ? known : known.ref.isrc.flatMap(data.catalogSong(isrc:))
+        guard let catalog else { return nil }
+        return MockMusicData.station(id: "ra.mock-song-\(catalog.id)", name: "\(catalog.title) 电台")
+    }
+
     // MARK: 内部
+
+    /// 推荐与电台的请求：照常计数、延迟、一次性错误注入，再按 `recommendationsMode` 抛错。
+    /// 返回 false 表示应返回空结果（`.empty`）。
+    private func beginRecommendationRequest() async throws -> Bool {
+        try await beginRequest()
+        switch recommendationsMode {
+        case .normal: return true
+        case .empty: return false
+        case .failing(let error): throw error
+        }
+    }
+
+    /// 艺人对应的曲库艺人：曲库艺人按 ID，资料库艺人按同名；都找不到抛 `.notFound`。
+    private func catalogArtist(for artist: ArtistItem) throws -> ArtistItem {
+        let found: ArtistItem? = switch artist.source {
+        case .catalog:
+            data.catalogArtists.first { $0.id == artist.id }
+        case .library:
+            data.libraryArtists.first { $0.id == artist.id }.flatMap { library in
+                data.catalogArtists.first { $0.name == library.name }
+            }
+        }
+        guard let found else { throw MusicDataError.notFound }
+        return found
+    }
 
     /// 模拟一次请求：计数、延迟（取消时抛 `.cancelled`）、注入的错误。
     private func beginRequest() async throws {
@@ -740,6 +860,39 @@ final class MockMusicRepository: MusicRepository {
     private static func searchTerm(_ term: String) -> String? {
         let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+// MARK: - 推荐与电台假数据
+
+nonisolated extension MockMusicData {
+    /// 推荐货架（由曲库数据派生，确定）：为你推荐（个人电台 + 6 张专辑）、精选歌单（6 个）、电台（4 个，含 1 个直播），
+    /// 另有一个空货架，经 `RecommendationShelf.displayable(_:)` 后被丢掉。
+    var recommendationShelves: [RecommendationShelf] {
+        let stations = [
+            Self.station(id: "ra.mock-genre-pop", name: "流行电台"),
+            Self.station(id: "ra.mock-genre-rock", name: "摇滚电台"),
+            Self.station(id: "ra.mock-genre-jazz", name: "爵士电台"),
+            Self.station(id: "ra.mock-live", name: "Mock 直播", isLive: true),
+        ]
+        return [
+            RecommendationShelf(
+                id: "mock-rec-for-you",
+                title: "为你推荐",
+                reason: "根据你最近的播放",
+                nextRefreshDate: Self.referenceDate.addingTimeInterval(86_400),
+                items: [.station(Self.station(id: "ra.mock-personal", name: "个人电台"))]
+                    + catalogAlbums.prefix(6).map(RecommendedItem.album)
+            ),
+            RecommendationShelf(id: "mock-rec-playlists", title: "精选歌单", items: catalogPlaylists.prefix(6).map(RecommendedItem.playlist)),
+            RecommendationShelf(id: "mock-rec-empty", title: "暂无内容", items: []),
+            RecommendationShelf(id: "mock-rec-stations", title: "电台", reason: "随时开播，不用挑歌", items: stations.map(RecommendedItem.station)),
+        ]
+    }
+
+    /// 假电台：封面为渐变占位图，可播放。
+    static func station(id: String, name: String, isLive: Bool = false) -> StationItem {
+        StationItem(id: id, name: name, artwork: .placeholder(seed: id), isLive: isLive)
     }
 }
 #endif

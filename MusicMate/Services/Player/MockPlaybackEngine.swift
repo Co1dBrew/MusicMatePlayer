@@ -37,7 +37,15 @@ final class MockPlaybackEngine: PlaybackEngine {
     private nonisolated struct Entry {
         let id: String
         let track: TrackItem
+        /// 电台推送的条目报告 trackID 为 nil（与真实引擎一致：认不出来源）。
+        var reportsTrackID = true
     }
+
+    /// 电台模式（`setQueue(station:)` 之后、下一次建立歌曲队列之前）：当前条目之后总保留 `stationLookahead` 条，
+    /// 切到后面时补新的，电台不会播完。
+    private var station: StationItem?
+    private var stationSerial = 0
+    nonisolated static let stationLookahead = 2
 
     private var entries: [Entry] = []
     /// 队列非空时一定有当前条目（当前条目不能删除，所以队列不会被删空）。
@@ -81,11 +89,37 @@ final class MockPlaybackEngine: PlaybackEngine {
             if index == start { newCurrent = newEntries.count }
             newEntries.append(makeEntry(item))
         }
+        station = nil
         entries = newEntries
         currentIndex = newCurrent
         unshuffledOrder = nil
         if isShuffled { shuffleEntries() }
         playbackTime = clamped(position, to: entries[currentIndex ?? 0].track)
+        status = .paused
+        updateTimer()
+        publish()
+    }
+
+    /// 模拟电台：生成当前条目和之后 `stationLookahead` 条假曲目（每首 180 s，trackID 为 nil），只准备不播放。
+    /// 不打乱（随机开关只记着）；`failNextSetQueue(with:)`、`resolveDelay` 照常生效。
+    func setQueue(station: StationItem) async throws {
+        queueGeneration += 1
+        let generation = queueGeneration
+        guard station.isPlayable else { throw PlayerError.notPlayable }
+        try await simulateResolve()
+        guard generation == queueGeneration else { throw CancellationError() }
+        if let error = pendingSetQueueError {
+            pendingSetQueueError = nil
+            throw error
+        }
+
+        self.station = station
+        stationSerial = 0
+        entries = []
+        currentIndex = 0
+        topUpStation()
+        unshuffledOrder = nil
+        playbackTime = 0
         status = .paused
         updateTimer()
         publish()
@@ -108,6 +142,16 @@ final class MockPlaybackEngine: PlaybackEngine {
 
     func skipToPrevious() async throws {
         try performSkipToPrevious()
+    }
+
+    /// 跳到条目的开头：播放中继续播放、暂停时保持暂停、停止时变为暂停；电台模式照常补足后面的条目。
+    func skipToEntry(id: String) throws {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { throw QueueEditError.entryNotFound }
+        guard index != currentIndex else { return }
+        moveToEntry(at: index)
+        topUpStation()
+        updateTimer()
+        publish()
     }
 
     func restartCurrentEntry() {
@@ -151,6 +195,7 @@ final class MockPlaybackEngine: PlaybackEngine {
 
         guard let current = currentIndex else {
             // 队列为空：直接建立新队列（仍然只准备、不播放）。
+            station = nil
             entries = newEntries
             currentIndex = 0
             playbackTime = 0
@@ -209,6 +254,12 @@ final class MockPlaybackEngine: PlaybackEngine {
         var time = playbackTime + seconds
         while time >= Self.duration(of: entries[index].track) {
             time -= Self.duration(of: entries[index].track)
+            if let station, repeatMode != .one {
+                // 电台不会播完：总有下一首（不够时补）。
+                if index + 1 >= entries.count { entries.append(makeStationEntry(station)) }
+                index += 1
+                continue
+            }
             switch repeatMode {
             case .one:
                 break
@@ -228,6 +279,7 @@ final class MockPlaybackEngine: PlaybackEngine {
             }
         }
         currentIndex = index
+        topUpStation()
         playbackTime = time
         publish()
     }
@@ -308,6 +360,7 @@ final class MockPlaybackEngine: PlaybackEngine {
             playbackTime = 0
             status = .stopped
         }
+        topUpStation()
         updateTimer()
         publish()
     }
@@ -345,6 +398,32 @@ final class MockPlaybackEngine: PlaybackEngine {
     private func makeEntry(_ track: TrackItem) -> Entry {
         entrySerial += 1
         return Entry(id: "mock-entry-\(entrySerial)", track: track)
+    }
+
+    /// 电台推送的一首假曲目（trackID 不报告）。
+    private func makeStationEntry(_ station: StationItem) -> Entry {
+        stationSerial += 1
+        let id = "mock-station-track-\(station.id)-\(stationSerial)"
+        let track = TrackItem(
+            id: id,
+            ref: TrackRef(catalogId: id)!,
+            title: "\(station.name) 第 \(stationSerial) 首",
+            artistName: "Mock 电台",
+            duration: Self.defaultTrackDuration,
+            artwork: .placeholder(seed: id),
+            source: .catalog
+        )
+        var entry = makeEntry(track)
+        entry.reportsTrackID = false
+        return entry
+    }
+
+    /// 电台模式：保证当前条目之后有 `stationLookahead` 条。
+    private func topUpStation() {
+        guard let station, let currentIndex else { return }
+        while entries.count - currentIndex - 1 < Self.stationLookahead {
+            entries.append(makeStationEntry(station))
+        }
     }
 
     /// 打乱队列：当前条目移到最前，其余随机排列；记下原顺序以便恢复。
@@ -402,7 +481,7 @@ final class MockPlaybackEngine: PlaybackEngine {
             entries: entries.map { entry in
                 EngineQueueEntry(
                     id: entry.id,
-                    trackID: entry.track.id,
+                    trackID: entry.reportsTrackID ? entry.track.id : nil,
                     title: entry.track.title,
                     subtitle: entry.track.artistName,
                     artwork: entry.track.artwork,
@@ -411,7 +490,8 @@ final class MockPlaybackEngine: PlaybackEngine {
             },
             currentEntryID: currentIndex.map { entries[$0].id },
             repeatMode: repeatMode,
-            shuffle: isShuffled
+            shuffle: isShuffled,
+            station: station
         )
         guard newState != state else { return }
         state = newState

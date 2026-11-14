@@ -17,24 +17,85 @@ final class AppEnvironment {
     let itemResolver: any MusicKitItemResolving
     /// 唯一的播放状态源。整个进程只有这一个，切换假数据时只换它内部的引擎（`replaceEngine`）。
     let player: PlayerCoordinator
+    /// 收听日志采集（默认关闭）：接收 `player.onPlaybackActivity`，开启后把会话写入本机的 `ListeningLogStore`。
+    /// 日志目录不可用时 `isAvailable == false`（不记录）。整个进程只有这一个。
+    let listening: ListeningRecorder
+    /// 外观（主题、外观策略、图标设置）。整个进程只有这一个；它不碰播放器，切换主题不会影响播放。
+    let themes: ThemeStore
 
-    // TODO(themes): let themes: ThemeStore
-    // TODO(entitlements): let entitlements: EntitlementStore
-    // TODO(icons): let icons: AppIconManager
+    /// Pro 权益（StoreKit 2）。整个进程只有这一个；只供自有增值功能的门控使用，播放链路不得引用。
+    let entitlements: EntitlementStore
+    /// App 图标（预置图标切换、图标跟随主题）。整个进程只有这一个；创建时接管 `themes.onThemeApplied`。
+    let icons: AppIconManager
+    /// 已导入主题的本地库（Core，Application Support 下的默认目录）。目录不可用时为 nil：内置主题照常可用，导入入口显示不可用。
+    let themeLibrary: ThemeLibrary?
+    /// 主题包导入流程与已导入主题的管理（重命名、删除），也处理从其他 App 打开的 `.mtheme`。整个进程只有这一个。
+    let themeImport: ThemeImportCoordinator
+    /// 导航状态（根界面、选中标签、完整播放器、订阅页、全局提示）。整个进程只有这一个。
+    let router: AppRouter
+    /// 资料库写入的唯一入口（1.1）：授权检查、串行、分批、节流、网络重试，只写本 App 创建的歌单。整个进程只有这一个。
+    let playlistGateway: PlaylistWriteGateway
+    /// 规则歌单同步（准备 → 二次确认 → 执行），经 `playlistGateway` 写入；同步分支见 `smartSync.branchPolicy`。整个进程只有这一个。
+    let smartSync: SmartPlaylistSyncService
+    /// 智能歌单规则（Core `SmartRuleStore`，只存本机；规则界面在 `Features/SmartRules/`）。
+    let smartRules: SmartRuleStore
+    /// 规则求值用的资料库快照（分页拉取全部歌曲、内存缓存）。整个进程只有这一个。
+    let librarySnapshot: LibrarySnapshotProvider
+    /// 自然语言选曲（1.2 FR-REC-04，服务层）：端上模型把描述转成可审核的条件与搜索词，搜索与播放由用户触发。
+    /// 流派候选只取 `librarySnapshot` 已有的缓存。DEBUG_PANEL 下可换模拟模型（`useMockNaturalSelection`）。整个进程只有这一个。
+    let naturalSelection: NaturalSelectionService
 
     @ObservationIgnored private let liveRepository: MusicKitRepository
+    @ObservationIgnored private let liveSelectionGenerator: FoundationModelsSelectionGenerator
+    @ObservationIgnored private let liveWriteClient: LiveLibraryWriteClient
     @ObservationIgnored private var hasStarted = false
 
     /// 是否在单元测试宿主里运行。
     nonisolated static let isRunningUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
-    init(store: JSONFileStore, log: AppLog, auth: MusicAuthService, liveRepository: MusicKitRepository) {
+    init(
+        store: JSONFileStore,
+        log: AppLog,
+        auth: MusicAuthService,
+        liveRepository: MusicKitRepository,
+        storeClient: any StoreClient = StoreKitClient(),
+        iconSetter: any IconSetter = LiveIconSetter(),
+        themeLibrary: ThemeLibrary? = nil,
+        listeningLog: ListeningLogStore? = nil
+    ) {
         self.store = store
         self.log = log
         self.auth = auth
+        self.router = AppRouter(store: store, log: log)
         self.liveRepository = liveRepository
         self.repository = liveRepository
         self.itemResolver = liveRepository
+        let liveWriteClient = LiveLibraryWriteClient(resolver: liveRepository)
+        let syncBranch = SyncBranchPolicy(store: store, log: log)
+        let playlistGateway = PlaylistWriteGateway(
+            client: liveWriteClient,
+            playlists: AppCreatedPlaylistStore(fileStore: store),
+            branchPolicy: syncBranch,
+            log: log,
+            isAuthorized: { [weak auth] in auth?.isAuthorized ?? false }
+        )
+        self.liveWriteClient = liveWriteClient
+        self.playlistGateway = playlistGateway
+        self.smartSync = SmartPlaylistSyncService(
+            gateway: playlistGateway,
+            records: PlaylistSyncRecordStore(fileStore: store),
+            branchPolicy: syncBranch,
+            log: log
+        )
+        self.smartRules = SmartRuleStore(fileStore: store)
+        let librarySnapshot = LibrarySnapshotProvider()
+        self.librarySnapshot = librarySnapshot
+        let liveSelectionGenerator = FoundationModelsSelectionGenerator()
+        self.liveSelectionGenerator = liveSelectionGenerator
+        // 流派候选只用已有的缓存快照（按出现次数从多到少），不为此触发拉取。
+        self.naturalSelection = NaturalSelectionService(generator: liveSelectionGenerator, log: log) { [weak librarySnapshot] in
+            librarySnapshot?.snapshot?.genresByCount ?? []
+        }
         self.player = PlayerCoordinator(
             engine: Self.makePlaybackEngine(useMockData: false, resolver: liveRepository, log: log),
             repository: liveRepository,
@@ -42,6 +103,36 @@ final class AppEnvironment {
             store: store,
             log: log
         )
+        let listening = ListeningRecorder(logStore: listeningLog, store: store, log: log)
+        self.listening = listening
+        let themes = ThemeStore(store: store, log: log)
+        // 紧接着同步已导入主题：启动时选中的导入主题靠它恢复（在此之前按默认主题渲染）。
+        // 主题库不可用时不同步，保留用户的选择。
+        if let themeLibrary {
+            ThemeImportCoordinator.registerInstalledThemes(from: themeLibrary, into: themes, log: log)
+        }
+        let entitlements = EntitlementStore(client: storeClient, store: store, log: log)
+        // 备用图标的门控与界面一致（`ProFeature.alternateIcons`）。
+        let icons = AppIconManager(themes: themes, setter: iconSetter, log: log) { [weak entitlements] in
+            entitlements?.isUnlocked(.alternateIcons) ?? false
+        }
+        self.themes = themes
+        self.entitlements = entitlements
+        self.icons = icons
+        self.themeLibrary = themeLibrary
+        self.themeImport = ThemeImportCoordinator(library: themeLibrary, themes: themes, log: log) { [weak entitlements] in
+            entitlements?.isUnlocked(.importThemes) ?? false
+        }
+        // 权益经 StoreKit 核对确定后（首次确定及之后每次变化）：失去 Pro（退款 / 撤销）时把需要 Pro 的当前主题
+        // 切回默认并给出提示，当前是备用图标则换回默认图标。启动时显示用的缓存不算确定，不据此回退。
+        entitlements.onDeterminedChange = { [weak icons] isPro in
+            themes.enforceEntitlement(isPro: isPro)
+            icons?.enforceEntitlement(isPro: isPro)
+        }
+        // 播放活动 → 收听日志（未开启时记录器直接忽略）。
+        player.onPlaybackActivity = { [weak listening] activity in
+            listening?.handle(activity)
+        }
     }
 
     /// 正式运行用的环境。DEBUG_PANEL 且在模拟器上时默认使用假数据。
@@ -51,11 +142,16 @@ final class AppEnvironment {
             store: makeStore(log: log),
             log: log,
             auth: MusicAuthService(log: log, initialStatus: isRunningUnitTests ? .notDetermined : nil),
-            liveRepository: MusicKitRepository(log: log)
+            liveRepository: MusicKitRepository(log: log),
+            themeLibrary: makeThemeLibrary(log: log),
+            listeningLog: makeListeningLogStore(log: log)
         )
         #if DEBUG_PANEL
         if defaultUseMockData {
             environment.useMockData = true
+        }
+        if defaultUseMockNaturalSelection {
+            environment.useMockNaturalSelection = true
         }
         #endif
         log.info(.app, "environment ready")
@@ -64,18 +160,25 @@ final class AppEnvironment {
 
     // MARK: 生命周期
 
-    /// 启动后调用一次（根视图的 `.task`）：恢复上次的播放队列（保持暂停）、读取授权与订阅状态。
+    /// 启动后调用一次（根视图的 `.task`）：恢复上次的播放队列（保持暂停）、读取授权与订阅状态，
+    /// 同时开始监听交易更新并核对 Pro 权益（两者互不等待）。
     /// 不会弹授权框，请求授权由引导页等界面调用 `auth.request()`。
     func start() async {
         guard !hasStarted, !Self.isRunningUnitTests else { return }
         hasStarted = true
         log.info(.app, "start")
         player.restoreFromSnapshot()
+        icons.syncWithSystem()
+        let entitlements = self.entitlements
+        async let entitlementCheck: Void = entitlements.start()
         await auth.refresh()
+        await entitlementCheck
     }
 
     /// 回到前台时调用：同步播放器状态（期间锁屏、控制中心可能改过），重新读取授权与订阅状态（用户可能在系统设置里改了授权）。
     func sceneDidBecomeActive() async {
+        // 先清后台标记，同步引擎状态时发出的活动按前台处理。
+        listening.sceneDidBecomeActive()
         guard hasStarted, !Self.isRunningUnitTests else { return }
         player.syncWithEngine()
         await auth.refresh()
@@ -117,10 +220,37 @@ final class AppEnvironment {
         }
     }
 
+    /// 已导入主题库（默认目录）。目录不可用时返回 nil 并记日志：导入功能显示不可用。
+    private static func makeThemeLibrary(log: AppLog) -> ThemeLibrary? {
+        do {
+            return ThemeLibrary(rootDirectory: try ThemeLibrary.defaultRootDirectory(), appVersion: appVersion)
+        } catch {
+            log.error(.theme, "theme library directory unavailable: \(AppLog.code(of: error))")
+            return nil
+        }
+    }
+
+    /// 收听日志存储（默认目录，首次写入时才创建）。目录不可用时返回 nil 并记错误码：收听日志不可用，不崩溃。
+    private static func makeListeningLogStore(log: AppLog) -> ListeningLogStore? {
+        do {
+            return ListeningLogStore(directory: try ListeningLogStore.defaultDirectory())
+        } catch {
+            log.error(.listening, "listening log directory unavailable: \(AppLog.code(of: error))")
+            return nil
+        }
+    }
+
+    /// App 版本（主题包的 minAppVersion 与它比较）；读不到时按 1.0.0。
+    nonisolated static var appVersion: SemanticVersion {
+        let text = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        return text.flatMap { SemanticVersion($0) } ?? SemanticVersion(major: 1, minor: 0, patch: 0)
+    }
+
     // MARK: 调试
 
     #if DEBUG_PANEL
     @ObservationIgnored private var mockRepository: MockMusicRepository?
+    @ObservationIgnored private var mockWriteClient: MockLibraryWriteClient?
 
     /// 模拟器上默认使用假数据（模拟器没有 Apple Music 账户）。
     static var defaultUseMockData: Bool {
@@ -132,7 +262,7 @@ final class AppEnvironment {
     }
 
     /// 是否使用假数据：切换数据仓库，让授权服务模拟"已授权、已订阅"（关闭时恢复真实状态），
-    /// 并给播放器换上对应的引擎（停止旧引擎、清空队列）。
+    /// 并给播放器换上对应的引擎（停止旧引擎、清空队列），给资料库写入网关换上对应的写入客户端（假数据用内存歌单）。
     var useMockData: Bool {
         get { repository is MockMusicRepository }
         set {
@@ -142,14 +272,52 @@ final class AppEnvironment {
                 mockRepository = mock
                 repository = mock
                 auth.simulate(.authorizedSubscribed)
+                let mockWrites = mockWriteClient ?? MockLibraryWriteClient(writeDelay: .milliseconds(150))
+                mockWriteClient = mockWrites
+                playlistGateway.replaceClient(mockWrites)
             } else {
                 repository = liveRepository
                 auth.simulate(nil)
+                playlistGateway.replaceClient(liveWriteClient)
             }
             player.replaceEngine(makePlaybackEngine(), repository: repository)
             log.debug(.debug, "mock data: \(newValue)")
         }
     }
+
+    @ObservationIgnored private var mockSelectionGenerator: MockSelectionGenerator?
+
+    /// 模拟器上自然语言选曲默认用模拟模型（模拟器上的端上模型取决于宿主 Mac 的 Apple 智能，不可靠）。
+    static var defaultUseMockNaturalSelection: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// 自然语言选曲是否使用模拟模型（调试开关“自然语言选曲使用模拟模型”）：只换 `naturalSelection` 的生成器，
+    /// 关闭时换回端上模型。与 `useMockData` 互不影响。
+    var useMockNaturalSelection: Bool {
+        get { naturalSelection.generator is MockSelectionGenerator }
+        set {
+            guard newValue != useMockNaturalSelection else { return }
+            if newValue {
+                let mock = mockSelectionGenerator ?? MockSelectionGenerator()
+                mockSelectionGenerator = mock
+                naturalSelection.replaceGenerator(mock)
+            } else {
+                naturalSelection.replaceGenerator(liveSelectionGenerator)
+            }
+            log.debug(.debug, "mock natural selection: \(newValue)")
+        }
+    }
+
+    /// 模拟模型（打开过模拟开关后才有），调试面板用它模拟不可用。
+    var mockNaturalSelectionGenerator: MockSelectionGenerator? { mockSelectionGenerator }
+
+    /// 真实端上模型的可用性（调试面板显示，不受模拟开关影响）。
+    var liveNaturalSelectionAvailability: NaturalSelectionAvailability { liveSelectionGenerator.availability }
 
     /// 预览用：假数据、临时目录、不读取真实授权状态。
     static func preview() -> AppEnvironment {
@@ -159,9 +327,12 @@ final class AppEnvironment {
             store: JSONFileStore(directory: directory),
             log: log,
             auth: MusicAuthService(log: log, initialStatus: .notDetermined),
-            liveRepository: MusicKitRepository(log: log)
+            liveRepository: MusicKitRepository(log: log),
+            themeLibrary: ThemeLibrary(rootDirectory: directory.appending(path: "Themes", directoryHint: .isDirectory), appVersion: appVersion),
+            listeningLog: ListeningLogStore(directory: directory.appending(path: "ListeningLog", directoryHint: .isDirectory))
         )
         environment.useMockData = true
+        environment.useMockNaturalSelection = true
         return environment
     }
     #endif

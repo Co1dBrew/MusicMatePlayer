@@ -26,6 +26,10 @@
 	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
+	<key>MMPrivacyPolicyURL</key>
+	<string>$(PRIVACY_POLICY_URL)</string>
+	<key>MMSupportURL</key>
+	<string>$(SUPPORT_URL)</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

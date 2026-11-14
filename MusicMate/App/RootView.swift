@@ -1,21 +1,119 @@
 import SwiftUI
 
-/// 根视图（占位）。后续由 AppEnvironment 装配依赖后替换为正式导航结构。
+/// 根视图：未完成首启显示引导页（`OnboardingView`），之后是主界面（`MainTabView`），由 `router.rootScreen` 决定。
+/// 导入面板（`.themeImportPresenter()`）挂在最外层：从其他 App 打开 `.mtheme` 时任何界面都能弹出。
 struct RootView: View {
+    @Environment(AppRouter.self) private var router
+    @Environment(ThemeImportCoordinator.self) private var themeImport
+    @Environment(\.theme) private var theme
+    #if DEBUG_PANEL
+    @Environment(AppEnvironment.self) private var environment
+    /// 截图钩子：`-MMDemoScreen <值>`（见 `AppDemoScreen`）。
+    private let demoScreen = AppDemoScreen.fromLaunchArguments()
+    #endif
+
     var body: some View {
-        ContentUnavailableView {
-            Label("MusicMate", systemImage: "music.note")
-        } description: {
-            Text("正在搭建中")
-        }
+        content
+            .themeImportPresenter()
+            // 导入开始（含从其他 App 打开 .mtheme）时先收起完整播放器、订阅页（主题中心自己收起预览 sheet）：
+            // SwiftUI 同一时间只弹一个 sheet，后来的排队到前一个关闭，不收起的话导入面板要等用户自己关掉它们。
+            .onChange(of: themeImport.phase == .idle) { _, isIdle in
+                if !isIdle { router.dismissPresentations() }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         #if DEBUG_PANEL
-        .safeAreaInset(edge: .bottom) {
-            Text("构建配置：\(BuildFlavor.configurationName)")
+        if case let .theme(screen)? = demoScreen {
+            ThemeDemoRootView(screen: screen)
+        } else {
+            appContent
+                .task { await applyDemoScreen() }
         }
+        #else
+        appContent
         #endif
     }
-}
 
-#Preview {
-    RootView()
+    private var appContent: some View {
+        Group {
+            switch router.rootScreen {
+            case .onboarding:
+                OnboardingView()
+                    .transition(.opacity)
+            case .main:
+                MainTabView()
+                    .transition(.opacity)
+            }
+        }
+        .animation(theme.motion.animation, value: router.rootScreen)
+    }
+
+    #if DEBUG_PANEL
+    private func applyDemoScreen() async {
+        switch demoScreen {
+        case .main?:
+            router.forcedRootScreen = .main
+            await environment.loadDemoQueue()
+        case .home?:
+            // 暂停的示例队列让首页显示“继续播放”卡片（只准备、不播放）；最近播放来自假数据。
+            router.forcedRootScreen = .main
+            router.selectedTab = .home
+            await environment.loadDemoQueue()
+        case .onboarding?:
+            router.forcedRootScreen = .onboarding
+        case .search?:
+            // 关键词由 SearchView 读取启动参数预填。
+            router.forcedRootScreen = .main
+            environment.useMockData = true
+            router.selectedTab = .search
+        case .library?, .smartRules?, .smartRuleEditor?, .librarySelect?, .addToPlaylist?, .duplicates?:
+            // 内容种类、智能歌单、选择模式、加入歌单面板与重复歌曲页由 LibraryView 读取启动参数切换。
+            router.forcedRootScreen = .main
+            environment.useMockData = true
+            router.selectedTab = .library
+        case .nowPlaying?:
+            // 模板与形态由 NowPlayingView 读取启动参数决定（halfFold 时注入模拟折痕）。
+            router.forcedRootScreen = .main
+            await environment.loadDemoQueue()
+            router.presentNowPlaying()
+        case .stationNowPlaying?:
+            // 假数据的直播电台（Mock 引擎，不出声）+ 正在播放页：电台标签、队列页说明、禁用的随机 / 重复。
+            router.forcedRootScreen = .main
+            await environment.playDemoStation()
+            router.presentNowPlaying()
+        case .settings?, .diagnostics?, .debugPanel?, .listeningLog?:
+            // 诊断信息 / 调试面板 / 收听日志页由 SettingsView 读取启动参数推入。
+            router.forcedRootScreen = .main
+            router.selectedTab = .settings
+        case .listeningLogList?:
+            // 假数据：清空 → 写入示例收听日志（开启记录）→ 再切到设置，收听日志页与记录列表由
+            // SettingsView / ListeningLogSettingsView 读取启动参数推入（切标签放在写完之后，列表读到的就是示例）。
+            router.forcedRootScreen = .main
+            environment.useMockData = true
+            try? await environment.listening.clearAll()
+            _ = try? await environment.writeSampleListeningLog(seed: ListeningLogSampleGenerator.defaultSeed)
+            router.selectedTab = .settings
+        case let .recommendations(mode)?:
+            // 假数据与推荐的模拟结果在这里和 HomeView 里各设一次（都不改变已有结果，谁先执行都行）；整页由 HomeView 读取启动参数推入。
+            router.forcedRootScreen = .main
+            environment.prepareRecommendationsDemo(mode)
+            // 除 local 外先关掉收听日志并清空：截图不受模拟器上残留的示例记录影响（local 由 HomeView 写入示例记录）。
+            if mode != .local {
+                environment.listening.setEnabled(false)
+                try? await environment.listening.clearAll()
+            }
+            router.selectedTab = .home
+        case .naturalSelection?:
+            // 假数据 + 模拟模型；面板由 SearchView 在切到搜索标签后读取启动参数打开（review 时自动生成）。
+            router.forcedRootScreen = .main
+            environment.useMockData = true
+            environment.useMockNaturalSelection = true
+            router.selectedTab = .search
+        case .theme?, nil:
+            break
+        }
+    }
+    #endif
 }

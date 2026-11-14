@@ -43,4 +43,33 @@ struct PlayerErrorTests {
         #expect(QueueEditError.entryNotFound.errorDescription?.isEmpty == false)
         #expect(QueueEditError.cannotRemoveCurrentEntry.errorDescription?.isEmpty == false)
     }
+
+    // MARK: 提示框文案（电台 vs 歌曲）
+
+    @Test func stationSubscriptionCopyDiffersFromSongCopy() {
+        let station = StationItem(id: "ra.test", name: "测试电台")
+        let song = PlayerError.subscriptionRequired.message(station: nil)
+        #expect(song.title == PlayerError.subscriptionRequired.errorDescription)
+        #expect(song.title == "播放这首歌需要 Apple Music 订阅")
+        #expect(song.suggestion == PlayerError.subscriptionRequired.recoverySuggestion)
+
+        let radio = PlayerError.subscriptionRequired.message(station: station)
+        #expect(radio.title == "播放电台需要 Apple Music 订阅")
+        #expect(radio.suggestion?.contains("电台") == true)
+        #expect(radio.title != song.title)
+        // 恢复操作不变：都给订阅页
+        #expect(radio.recoveryAction == .showSubscriptionOffer)
+        #expect(song.recoveryAction == .showSubscriptionOffer)
+        // 原错误的文案本身不变
+        #expect(PlayerError.subscriptionRequired.errorDescription == "播放这首歌需要 Apple Music 订阅")
+    }
+
+    @Test(arguments: allErrors.filter { $0 != .subscriptionRequired } + [.stationQueueNotEditable])
+    func otherStationErrorsKeepTheirCopy(_ error: PlayerError) {
+        let message = error.message(station: StationItem(id: "ra.test", name: "测试电台"))
+        #expect(message.title == error.errorDescription)
+        #expect(message.suggestion == error.recoverySuggestion)
+        #expect(message.recoveryAction == error.recoveryAction)
+        #expect(message == PlayerErrorMessage(error: error))
+    }
 }

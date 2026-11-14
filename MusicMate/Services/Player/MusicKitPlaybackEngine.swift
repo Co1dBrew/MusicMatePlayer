@@ -37,6 +37,8 @@ final class MusicKitPlaybackEngine: PlaybackEngine {
     private var queueGeneration = 0
     /// `setQueue` 要求的起始进度：准备好后设置一次；若 `play()` 后被重置了再补设一次。
     private var pendingStart: PendingStart?
+    /// 当前队列对应的电台（`setQueue(station:)` 建立，换成歌曲队列时清除），写入 `state.station`。
+    private var queueStation: StationItem?
 
     private var stateObservation: AnyCancellable?
     private var queueObservation: AnyCancellable?
@@ -90,6 +92,7 @@ final class MusicKitPlaybackEngine: PlaybackEngine {
         }
         entryTrackIDs = entryMap
         itemTrackIDs = itemMap
+        queueStation = nil
         pendingStart = position > 0 ? PendingStart(itemID: startSong.id, time: position) : nil
         player.queue = ApplicationMusicPlayer.Queue(entries, startingAt: startEntry)
         observeQueue(of: player)
@@ -106,6 +109,43 @@ final class MusicKitPlaybackEngine: PlaybackEngine {
         if position > 0 {
             player.playbackTime = position
         }
+        refreshState()
+    }
+
+    /// 电台：经 `resolver.station(for:)` 取回 MusicKit 的 `Station`，`queue = [station]`。之后的条目由 Apple Music 推送，
+    /// 认不出来源（trackID 为 nil）。条目能否识别为歌曲、能否切歌及次数限制待真机验证（M0 C4）。
+    func setQueue(station: StationItem) async throws {
+        queueGeneration += 1
+        let generation = queueGeneration
+        guard station.isPlayable else { throw PlayerError.notPlayable }
+        let resolved: Station
+        do {
+            resolved = try await resolver.station(for: station)
+        } catch {
+            throw mapped(error, operation: "setQueue(station)")
+        }
+        try ensureCurrent(generation)
+
+        let player = self.player
+        // 先停下再替换，保证不会自动开播。
+        if player.state.playbackStatus == .playing {
+            player.pause()
+        }
+        entryTrackIDs = [:]
+        itemTrackIDs = [:]
+        pendingStart = nil
+        queueStation = station
+        player.queue = ApplicationMusicPlayer.Queue(for: [resolved])
+        observeQueue(of: player)
+        log.info(.player, "setQueue: station (live: \(station.isLive))")
+
+        do {
+            try await Self.awaitPrepareToPlay(player)
+        } catch {
+            refreshState()
+            throw mapped(error, operation: "prepareToPlay")
+        }
+        guard generation == queueGeneration else { throw CancellationError() }
         refreshState()
     }
 
@@ -154,6 +194,19 @@ final class MusicKitPlaybackEngine: PlaybackEngine {
             refreshState()
             throw mapped(error, operation: "skipToPrevious")
         }
+        refreshState()
+    }
+
+    /// 直接设 `queue.currentEntry`：SDK 里 `MusicPlayer.Queue.currentEntry` 是 `{ get set }`（iOS 15+，见 sdk-api-notes）。
+    /// 不用 `Queue(entries, startingAt:)` 重建——那会换掉整个队列对象（要重新订阅、重新 prepare，条目 id 可能重新生成，
+    /// 已播过的条目也会丢），设 currentEntry 只换当前条目，原顺序与 id 不变（删除、排序依赖 id）。
+    /// 正在播放时播放器直接播新条目、暂停时保持暂停（协调器随后 `play()`）。是否立即生效、锁屏信息是否跟着更新待真机（M0 P18）。
+    func skipToEntry(id: String) throws {
+        let queue = player.queue
+        guard let entry = queue.entries.first(where: { $0.id == id }) else { throw QueueEditError.entryNotFound }
+        guard queue.currentEntry?.id != id else { return }
+        pendingStart = nil
+        queue.currentEntry = entry
         refreshState()
     }
 
@@ -209,6 +262,7 @@ final class MusicKitPlaybackEngine: PlaybackEngine {
             } else {
                 // 队列为空：直接建立新队列（仍然只准备、不播放）。
                 pendingStart = nil
+                queueStation = nil
                 player.queue = ApplicationMusicPlayer.Queue(newEntries, startingAt: first)
                 observeQueue(of: player)
                 try await Self.awaitPrepareToPlay(player)
@@ -256,7 +310,8 @@ final class MusicKitPlaybackEngine: PlaybackEngine {
             entries: queue.entries.map { Self.engineEntry(from: $0, trackID: trackID(for: $0)) },
             currentEntryID: queue.currentEntry?.id,
             repeatMode: Self.repeatMode(from: playerState.repeatMode),
-            shuffle: Self.shuffle(from: playerState.shuffleMode)
+            shuffle: Self.shuffle(from: playerState.shuffleMode),
+            station: queue.currentEntry == nil && queue.entries.isEmpty ? nil : queueStation
         )
         guard newState != state else { return }
         state = newState

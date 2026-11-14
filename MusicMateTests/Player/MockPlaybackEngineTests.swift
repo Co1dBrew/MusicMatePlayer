@@ -46,6 +46,48 @@ struct MockPlaybackEngineTests {
         engine.state.currentEntry?.trackID
     }
 
+    // MARK: 跳到条目
+
+    @Test func skipToEntryKeepsOrderAndPlayState() async throws {
+        let (engine, recorder) = makeEngine()
+        try await engine.setQueue(Self.tracks(4), startAt: 0, position: 30)
+        let ids = engine.state.entries.map(\.id)
+
+        // 暂停时：跳到第 3 首的开头，仍暂停，顺序与 id 不变。
+        try engine.skipToEntry(id: ids[2])
+        #expect(currentTrackID(engine) == "t3")
+        #expect(engine.state.status == .paused)
+        #expect(engine.playbackTime == 0)
+        #expect(engine.state.entries.map(\.id) == ids)
+
+        // 播放中：跳到最后一首，继续播放；往回跳也可以。
+        try await engine.play()
+        try engine.skipToEntry(id: ids[3])
+        #expect(currentTrackID(engine) == "t4")
+        #expect(engine.state.status == .playing)
+        try engine.skipToEntry(id: ids[1])
+        #expect(currentTrackID(engine) == "t2")
+
+        // 已是当前条目：不做事、不回调；条目不在队列里：entryNotFound。
+        engine.advance(by: 5)
+        let count = recorder.states.count
+        try engine.skipToEntry(id: ids[1])
+        #expect(engine.playbackTime == 5)
+        #expect(recorder.states.count == count)
+        #expect(throws: QueueEditError.entryNotFound) { try engine.skipToEntry(id: "missing") }
+    }
+
+    @Test func skipToEntryFromStoppedQueueBecomesPaused() async throws {
+        let (engine, _) = makeEngine()
+        try await engine.setQueue(Self.tracks(2), startAt: 1, position: 0)
+        try await engine.play()
+        try await engine.skipToNext()
+        #expect(engine.state.status == .stopped)
+        try engine.skipToEntry(id: engine.state.entries[0].id)
+        #expect(currentTrackID(engine) == "t1")
+        #expect(engine.state.status == .paused)
+    }
+
     // MARK: setQueue
 
     @Test func setQueuePreparesWithoutPlaying() async throws {

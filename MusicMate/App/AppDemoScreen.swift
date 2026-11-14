@@ -1,0 +1,213 @@
+#if DEBUG_PANEL
+import Foundation
+import MusicMateCore
+
+/// 截图钩子（模拟器截图与文档用）：启动参数 `-MMDemoScreen <值>`。
+/// - `main`：跳过首启直接进主界面（不写入偏好）；使用假数据，队列为空时放入一组示例歌曲（只准备、不播放），迷你播放条可见
+/// - `onboarding`：强制显示首启引导页
+/// - `search:<关键词>`：跳过首启、使用假数据，切到搜索标签并预填关键词立即搜索（`SearchView` 读取）
+/// - `library:<songs|albums|artists|playlists>`：跳过首启、使用假数据，切到资料库标签并显示对应种类（`LibraryView` 读取）
+/// - `nowPlaying:<classic|vinyl>:<compact|wide|halfFold>`：跳过首启、使用假数据，装入示例队列（只准备、不播放）并打开正在播放页；
+///   模板与形态由 `NowPlayingView` 读取（halfFold 注入模拟折痕并画出折痕区域），省略的部分为 classic / 自动形态
+/// - `stationNowPlaying`：跳过首启、使用假数据，播放假数据推荐里的直播电台（Mock 引擎，没有声音）并打开正在播放页
+///   （电台标签、队列页标题与说明、禁用的随机 / 重复）
+/// - `home`：同 `main`（假数据 + 暂停的示例队列，只准备、不播放），停在首页：继续播放卡片、最近播放、为你推荐、今日主题推荐
+/// - `settings`：跳过首启，切到设置标签
+/// - `diagnostics`：同 `settings`，再推入“诊断信息”页（`SettingsView` 读取）
+/// - `debugPanel`：同 `settings`，再推入调试面板（`SettingsView` 读取）
+/// - `listeningLog`：同 `settings`，再推入“收听日志”设置页（`SettingsView` 读取；邀请卡是否显示取决于本机偏好）
+/// - `listeningLogList`：假数据，清空收听日志后写入示例记录（`ListeningLogSampleGenerator`，开启记录），切到设置标签，
+///   推入“收听日志”设置页（`SettingsView` 读取）再推入记录列表（`ListeningLogSettingsView` 读取）
+/// - `smartRules`：假数据，切到资料库标签并推入智能歌单列表（`LibraryView` 读取）
+/// - `smartRuleEditor`：同 `smartRules`，再弹出示例规则（“最近 90 天没听且播放次数超过 5 次”，不保存）的编辑器
+/// - `librarySelect`：假数据，切到资料库标签的歌曲列表，进入选择模式并预选前 3 首（`LibraryView` 读取）
+/// - `addToPlaylist`：同 `librarySelect`，再弹出“加入歌单”面板
+/// - `duplicates`：假数据，切到资料库标签并推入重复歌曲页（`LibraryView` 读取；假数据里有“同一录音”与“可能重复”样例）
+/// - `recommendations[:empty|failed|local]`：假数据，切到首页标签并推入“为你推荐”整页（`HomeView` 读取）；
+///   `empty` / `failed` 把假数据的推荐与电台设为空 / 网络错误（`MockMusicRepository.recommendationsMode`）；
+///   `local` 同 `empty`，并在推入前清空、写入示例收听日志，“根据本地规则”的卡片出现在首屏附近
+/// - `naturalSelection[:review]`：假数据 + 模拟模型，切到搜索标签并打开自然语言选曲面板（`SearchView` 读取，预填见
+///   `naturalSelectionText(review:)`）：输入页预填“适合深夜写代码的歌”；`review` 预填“很久没听、以前常听的歌”并自动生成、
+///   停在审核页（模拟模型给“最近 90 天未播放 + 播放次数 ≥ 5”与搜索词，“在资料库中挑选”“搜索”“保存为智能歌单”三个操作都有）
+/// - 其余值交给 `ThemeDemoScreen`（主题中心、预览、图标页、导入面板）
+///
+///     xcrun simctl launch <UDID> <bundle id> -MMDemoScreen main
+enum AppDemoScreen: Equatable {
+    case main
+    case home
+    case onboarding
+    case search(String)
+    case library(LibraryContentKind)
+    case nowPlaying(layout: ThemeLayoutID, form: NowPlayingDemoForm?)
+    case stationNowPlaying
+    case settings
+    case diagnostics
+    case debugPanel
+    case listeningLog
+    case listeningLogList
+    case smartRules
+    case smartRuleEditor
+    case librarySelect
+    case addToPlaylist
+    case duplicates
+    case recommendations(RecommendationsDemoMode)
+    /// 自然语言选曲面板；`review` 为 true 时自动生成并停在审核页。
+    case naturalSelection(review: Bool)
+    case theme(ThemeDemoScreen)
+
+    static let searchPrefix = "search:"
+    static let libraryPrefix = "library:"
+    static let nowPlayingKey = "nowPlaying"
+    static let recommendationsKey = "recommendations"
+    static let naturalSelectionKey = "naturalSelection"
+    /// `naturalSelection` 输入页预填的描述。
+    static let naturalSelectionInputText = "适合深夜写代码的歌"
+    /// `naturalSelection:review` 预填并自动生成的描述：模拟模型给“最近 90 天未播放 + 播放次数 ≥ 5”两个条件与搜索词，
+    /// 审核页“在资料库中挑选”“搜索”“保存为智能歌单”三个操作都有。
+    static let naturalSelectionReviewText = "很久没听、以前常听的歌"
+
+    /// 截图钩子打开自然语言选曲面板时预填的描述（`SearchView` 用）。
+    static func naturalSelectionText(review: Bool) -> String {
+        review ? naturalSelectionReviewText : naturalSelectionInputText
+    }
+
+    /// 从启动参数读取；没有或认不出时为 nil（正常启动）。
+    static func fromLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> AppDemoScreen? {
+        guard let index = arguments.firstIndex(of: ThemeDemoScreen.argument), arguments.indices.contains(index + 1) else { return nil }
+        return parse(arguments[index + 1])
+    }
+
+    static func parse(_ value: String) -> AppDemoScreen? {
+        if value.hasPrefix(searchPrefix) {
+            return .search(String(value.dropFirst(searchPrefix.count)).trimmingCharacters(in: .whitespaces))
+        }
+        if value.hasPrefix(libraryPrefix) {
+            let raw = value.dropFirst(libraryPrefix.count).trimmingCharacters(in: .whitespaces)
+            return LibraryContentKind(rawValue: raw).map { AppDemoScreen.library($0) }
+        }
+        if value == nowPlayingKey || value.hasPrefix(nowPlayingKey + ":") {
+            return parseNowPlaying(value)
+        }
+        if value == recommendationsKey || value.hasPrefix(recommendationsKey + ":") {
+            return parseRecommendations(value)
+        }
+        if value == naturalSelectionKey || value.hasPrefix(naturalSelectionKey + ":") {
+            // `naturalSelection` / `naturalSelection:review`；写了但认不出的部分 → nil。
+            switch value.dropFirst(naturalSelectionKey.count).trimmingCharacters(in: .whitespaces) {
+            case "": return .naturalSelection(review: false)
+            case ":review": return .naturalSelection(review: true)
+            default: return nil
+            }
+        }
+        switch value {
+        case "main": return .main
+        case "home": return .home
+        case "stationNowPlaying": return .stationNowPlaying
+        case "onboarding": return .onboarding
+        case "settings": return .settings
+        case "diagnostics": return .diagnostics
+        case "debugPanel": return .debugPanel
+        case "listeningLog": return .listeningLog
+        case "listeningLogList": return .listeningLogList
+        case "smartRules": return .smartRules
+        case "smartRuleEditor": return .smartRuleEditor
+        case "librarySelect": return .librarySelect
+        case "addToPlaylist": return .addToPlaylist
+        case "duplicates": return .duplicates
+        default: return ThemeDemoScreen.parse(value).map { AppDemoScreen.theme($0) }
+        }
+    }
+
+    /// `nowPlaying[:<模板>[:<形态>]]`；写了但认不出的部分 → nil。
+    private static func parseNowPlaying(_ value: String) -> AppDemoScreen? {
+        let parts = value.split(separator: ":", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.first == nowPlayingKey, parts.count <= 3 else { return nil }
+        var layout = ThemeLayoutID.classic
+        if parts.count > 1 {
+            guard let parsed = ThemeLayoutID(rawValue: parts[1]) else { return nil }
+            layout = parsed
+        }
+        var form: NowPlayingDemoForm?
+        if parts.count > 2 {
+            guard let parsed = NowPlayingDemoForm(rawValue: parts[2]) else { return nil }
+            form = parsed
+        }
+        return .nowPlaying(layout: layout, form: form)
+    }
+
+    /// `recommendations[:<normal|empty|failed|local>]`；写了但认不出的部分 → nil。
+    private static func parseRecommendations(_ value: String) -> AppDemoScreen? {
+        guard value != recommendationsKey else { return .recommendations(.normal) }
+        let raw = value.dropFirst(recommendationsKey.count + 1).trimmingCharacters(in: .whitespaces)
+        return RecommendationsDemoMode(rawValue: raw).map { AppDemoScreen.recommendations($0) }
+    }
+}
+
+/// `-MMDemoScreen recommendations:<模式>` 的模式部分：假数据推荐与电台的模拟结果。
+enum RecommendationsDemoMode: String, Equatable {
+    case normal
+    case empty
+    case failed
+    /// 本地推荐：Apple Music 推荐为空（“根据本地规则”出现在首屏附近）+ 推入前写入示例收听日志。
+    case local
+
+    var mockMode: MockMusicRepository.RecommendationsMode {
+        switch self {
+        case .normal: .normal
+        case .empty, .local: .empty
+        case .failed: .failing(.network)
+        }
+    }
+
+    /// 推入整页前先清空并写入示例收听日志（`AppEnvironment.prepareLocalRecommendationsDemo()`，会开启记录）。
+    var writesSampleListeningLog: Bool { self == .local }
+}
+
+/// `-MMDemoScreen nowPlaying:<模板>:<形态>` 的形态部分。
+enum NowPlayingDemoForm: String, Equatable {
+    case compact
+    case wide
+    case halfFold
+}
+
+extension AppEnvironment {
+    /// `-MMDemoScreen main`：切到假数据；队列为空时放入一组示例歌曲（`addToQueue` 只建立队列、不开播），
+    /// 让迷你播放条显示暂停中的曲目。
+    func loadDemoQueue() async {
+        useMockData = true
+        // 先让 `start()` 恢复上次的队列（有的话就用它）。
+        try? await Task.sleep(for: .milliseconds(300))
+        guard player.queue.isEmpty, let mock = repository as? MockMusicRepository else { return }
+        let tracks = Array(mock.data.librarySongs.filter { $0.isPlayable }.prefix(12))
+        await player.addToQueue(tracks)
+    }
+
+    /// `-MMDemoScreen stationNowPlaying`：切到假数据，播放假数据推荐里的直播电台（没有就用第一个电台）。
+    /// 假数据模拟已授权、已订阅，Mock 引擎只推进进度、不出声；换成电台会删除已保存的队列快照（同真实播放电台）。
+    func playDemoStation() async {
+        useMockData = true
+        // 先让 `start()` 的冷启动恢复跑完，免得它之后覆盖电台队列。
+        try? await Task.sleep(for: .milliseconds(300))
+        guard let mock = repository as? MockMusicRepository else { return }
+        let stations = mock.data.recommendationShelves.flatMap(\.items).compactMap { item -> StationItem? in
+            if case let .station(station) = item { return station }
+            return nil
+        }
+        guard let station = stations.first(where: \.isLive) ?? stations.first else { return }
+        await player.play(station: station)
+    }
+
+    /// `-MMDemoScreen recommendations[:empty|failed|local]`：切到假数据，并设好推荐与电台的模拟结果。
+    func prepareRecommendationsDemo(_ mode: RecommendationsDemoMode) {
+        useMockData = true
+        (repository as? MockMusicRepository)?.recommendationsMode = mode.mockMode
+    }
+
+    /// `recommendations:local`：清空收听日志后写入示例记录（`ListeningLogSampleGenerator` 默认种子，会开启记录）；
+    /// Mock 资料库能算出“最近常听的艺人”“完成率较高的流派”“探索”3 张卡。在 `prepareRecommendationsDemo(_:)` 之后调用。
+    func prepareLocalRecommendationsDemo() async {
+        try? await listening.clearAll()
+        _ = try? await writeSampleListeningLog(seed: ListeningLogSampleGenerator.defaultSeed)
+    }
+}
+#endif

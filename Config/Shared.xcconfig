@@ -10,9 +10,22 @@ TARGETED_DEVICE_FAMILY = 1,2
 SWIFT_VERSION = 6.0
 
 // MARK: 标识与版本
-BUNDLE_ID_PREFIX = com.example
+// BUNDLE_ID_PREFIX 是本机设置（不提交）：用 scripts/set-bundle-prefix.sh <新前缀> 修改，
+// 脚本会同时改 Config/Products.storekit 里的 Pro 商品 ID（<前缀>.musicmate.pro），两处保持一致。
+BUNDLE_ID_PREFIX = com.qingdonggong
 MARKETING_VERSION = 1.0.0
 CURRENT_PROJECT_VERSION = 1
+
+// MARK: 网址（默认留空）
+// PRIVACY_POLICY_URL：隐私政策网址，“设置 > 关于 > 隐私说明”页尾显示成链接；要与 App Store Connect 里填写的一致。
+// SUPPORT_URL：支持 / 反馈网址，“设置 > 帮助”里显示“支持网站”一行。
+// 经 Config/Info.plist 的 MMPrivacyPolicyURL / MMSupportURL 在运行时读取（AppLinks）。留空时隐私说明保持
+// “正式隐私政策的网址待提供”、帮助里不显示支持链接；只认 http / https 网址。
+// 注意：xcconfig 把 // 当成注释开头，网址里的 // 必须写成 /$()/，否则值会被截成 "https:"（App 当作空值）。例如
+//   PRIVACY_POLICY_URL = https:/$()/example.com/privacy
+//   SUPPORT_URL = https:/$()/example.com/support
+PRIVACY_POLICY_URL =
+SUPPORT_URL =
 
 // MARK: 签名（团队在本机或 CI 上覆盖，不提交）
 CODE_SIGN_STYLE = Automatic

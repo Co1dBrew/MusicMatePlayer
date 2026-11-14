@@ -57,6 +57,8 @@ struct ManifestDiagnosis: Sendable {
     /// darkTokens 里的合法颜色（只在 appearance 为 auto 时收集）。
     var darkTokenColors = PartialThemeColors()
     var requiredColorsOK = false
+    /// assets 里路径格式合法的引用（有其他错误时也有）：包级检查据此核对文件是否存在（themekit 同样照查）。
+    var assets = ThemeAssets.empty
     /// 可读性回退（includeReadability 且必填颜色都合法时才计算；有其他错误也照算，与 themekit 一致）。
     var fallbacks: [ContrastFallback] = []
 
@@ -105,6 +107,7 @@ extension ThemeManifestParser {
         diagnosis.tokenColors = checker.tokenColors
         diagnosis.darkTokenColors = checker.darkTokenColors
         diagnosis.requiredColorsOK = checker.requiredColorsOK
+        diagnosis.assets = checker.assets
         diagnosis.manifest = checker.makeManifest()
 
         if includeReadability && checker.requiredColorsOK {

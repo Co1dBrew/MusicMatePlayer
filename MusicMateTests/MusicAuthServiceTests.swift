@@ -44,6 +44,12 @@ struct MusicAuthServiceTests {
         #expect(auth.authorization == .authorized)
         #expect(auth.subscription == .notSubscribed(canBecomeSubscriber: true))
         #expect(auth.canBecomeSubscriber && !auth.canPlayCatalogContent)
+        #expect(auth.isConfirmedNotSubscribed)
+
+        // 订阅读取失败（如离线）：已授权但订阅未确定，不算“没有订阅”。
+        auth.simulate(.authorizedSubscriptionUnavailable)
+        #expect(auth.authorization == .authorized && auth.subscription == .unavailable)
+        #expect(!auth.canPlayCatalogContent && !auth.canBecomeSubscriber && !auth.isConfirmedNotSubscribed)
 
         auth.simulate(.denied)
         #expect(auth.authorization == .denied && auth.subscription == .unknown)

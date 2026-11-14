@@ -15,6 +15,8 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
     case network
     /// 队列里没有可播放的内容。
     case queueEmpty
+    /// 正在播放电台：电台的歌曲由 Apple Music 安排，不能"下一首播放""稍后播放"（`PlayerCoordinator` 拒绝，不交给引擎）。
+    case stationQueueNotEditable
     /// 其他错误；关联值是错误码（如 `MPErrorDomain#0`），不含内容信息。
     case unknown(String)
 
@@ -35,7 +37,7 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .notAuthorized: .openSettings
         case .subscriptionRequired: .showSubscriptionOffer
         case .network, .unknown: .retry
-        case .notPlayable, .queueEmpty: .none
+        case .notPlayable, .queueEmpty, .stationQueueNotEditable: .none
         }
     }
 
@@ -46,6 +48,7 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .notPlayable: String(localized: "这首歌目前无法播放")
         case .network: String(localized: "无法连接到 Apple Music")
         case .queueEmpty: String(localized: "播放队列是空的")
+        case .stationQueueNotEditable: String(localized: "正在播放电台，不能调整播放队列")
         case .unknown(let code): String(localized: "播放时出现未知错误（\(code)）")
         }
     }
@@ -57,6 +60,7 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .notPlayable: String(localized: "它可能已从 Apple Music 下架，或在当前地区不可用。")
         case .network: String(localized: "请检查网络连接后重试。")
         case .queueEmpty: String(localized: "先选择要播放的歌曲。")
+        case .stationQueueNotEditable: String(localized: "电台的歌曲由 Apple Music 安排。想排队播放，请先播放专辑、歌单或歌曲。")
         case .unknown: String(localized: "请稍后重试；如果问题持续，可在诊断页导出日志反馈。")
         }
     }
@@ -69,8 +73,14 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .notPlayable: "notPlayable"
         case .network: "network"
         case .queueEmpty: "queueEmpty"
+        case .stationQueueNotEditable: "stationQueueNotEditable"
         case .unknown(let code): "unknown(\(code))"
         }
+    }
+
+    /// 提示框文案（见 `PlayerErrorMessage`）：`station` 为失败的电台（`PlayerCoordinator.lastErrorStation`）时用电台的说法。
+    func message(station: StationItem?) -> PlayerErrorMessage {
+        PlayerErrorMessage(error: self, station: station)
     }
 
     /// 把数据层错误转成播放错误。返回 `nil` 表示请求被取消（调用方应按取消处理）。
@@ -83,4 +93,28 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .unknown(let code): .unknown(code)
         }
     }
+}
+
+/// 播放错误提示框的文案（纯数据，可单测；`AppFeedbackHost` 用）。开播电台因没有订阅而失败时换成电台的说法
+/// （“播放电台需要 Apple Music 订阅”），歌曲仍是 `PlayerError` 原文案；`recoveryAction` 一律不变。
+nonisolated struct PlayerErrorMessage: Hashable, Sendable {
+    let error: PlayerError
+    /// 提示框标题。
+    let title: String
+    /// 提示框正文（建议）。
+    let suggestion: String?
+
+    /// `station`：失败的是播放这个电台的命令（`PlayerCoordinator.lastErrorStation`）；歌曲、队列等其他命令为 nil。
+    init(error: PlayerError, station: StationItem? = nil) {
+        self.error = error
+        if station != nil, error == .subscriptionRequired {
+            title = String(localized: "播放电台需要 Apple Music 订阅")
+            suggestion = String(localized: "订阅 Apple Music 后即可收听电台。")
+        } else {
+            title = error.errorDescription ?? String(localized: "播放出错")
+            suggestion = error.recoverySuggestion
+        }
+    }
+
+    var recoveryAction: PlayerError.RecoveryAction { error.recoveryAction }
 }

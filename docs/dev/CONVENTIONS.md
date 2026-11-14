@@ -14,10 +14,11 @@ MusicMate/                  App target
     Theme/                  ThemeStore、内置主题加载
     Store/                  EntitlementStore（StoreKit 2）
     Icons/                  AppIconManager
+    Listening/              ListeningRecorder（收听日志采集，默认关闭；写入 Core 的 ListeningLogStore，只存本机）
     Logging/                AppLog
   DesignSystem/             Token → SwiftUI 桥接、通用组件（ArtworkView、主题背景等）
-  Features/                 Home/ Search/ Library/ NowPlaying/ Themes/ Settings/ Onboarding/ Debug/
-  Resources/                Assets.xcassets、BuiltInThemes/
+  Features/                 Home/ Search/ Library/ NowPlaying/ Themes/ Settings/ ListeningLog/ Onboarding/ Debug/
+  Resources/                Assets.xcassets（内置主题图片在 Assets.xcassets/Themes/，主题本身用 Swift 定义在 Services/Theme/BuiltInThemes.swift）
 MusicMateTests/             App 单测（Swift Testing，宿主为 App）
 Packages/MusicMateCore/     纯逻辑包：只依赖 Foundation / ImageIO / CryptoKit / ZIPFoundation
                             禁止 import SwiftUI、UIKit、MusicKit、StoreKit
@@ -68,7 +69,9 @@ docs/                       文档；docs/dev/ 为开发内部文档
 ## 日志与隐私
 
 - 日志统一走 `AppLog`；不记录歌曲名、艺人名、歌单名、资料库内容、听歌记录；只记事件类型、状态与错误码。
+- 收听日志是用户开启后才写入的独立本地存储（`ListeningLogStore`），不经过 `AppLog`；`AppLog` 里与收听日志相关的只记事件类型与错误码。
 - 不引入第三方统计 SDK；Apple Music 用户数据不上传。
+- App 自己的隐私清单在 `MusicMate/Resources/PrivacyInfo.xcprivacy`（不追踪、不收集数据）：新用到需声明理由的 API（UserDefaults、文件时间戳、开机时间、磁盘空间等）时同步声明理由码；`PrivacyManifestTests` 检查清单打进了 App 包、声明与当前一致。
 
 ## 测试
 

@@ -45,7 +45,9 @@ public enum DefaultTheme {
         name: name,
         appearance: .auto,
         lightColors: PartialThemeColors(lightColors),
-        darkColors: PartialThemeColors(darkColors)
+        darkColors: PartialThemeColors(darkColors),
+        // 让"图标跟随主题"在默认主题上也有意义：换回默认主题时图标一并换回默认。
+        suggestedAppIconId: ActiveAppearance.defaultIconId
     )
 
     public static let definition = ThemeDefinition(manifest: manifest, origin: .builtIn, isPremium: false)

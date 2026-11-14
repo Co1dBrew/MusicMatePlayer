@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="{{APP_NAME}} 技术支持 / Support">
+<title>{{APP_NAME}} 技术支持 · Support</title>
+<style>
+:root{--bg:#fff;--fg:#1d1d1f;--muted:#6e6e73;--line:#d2d2d7;--card:#f5f5f7;--accent:#0a66d8}
+@media (prefers-color-scheme:dark){:root{--bg:#111113;--fg:#f5f5f7;--muted:#a1a1a6;--line:#3a3a3c;--card:#1c1c1e;--accent:#4da3ff}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.75 -apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",sans-serif;overflow-wrap:break-word}
+article[lang="en"]{line-height:1.6}
+.wrap{max-width:44rem;margin:0 auto;padding:0 1.25rem 3rem}
+.top{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:1rem 0;border-bottom:1px solid var(--line)}
+.brand{font-weight:600;color:var(--fg);text-decoration:none}
+.lang a{margin-left:1rem;text-decoration:none}
+a{color:var(--accent)}
+h1{font-size:1.75rem;line-height:1.3;margin:2rem 0 .25rem}
+h2{font-size:1.2rem;line-height:1.4;margin:2.25rem 0 .5rem}
+h3{font-size:1.05rem;line-height:1.5;margin:1.75rem 0 .25rem}
+p,ul{margin:.5rem 0}
+ul{padding-left:1.4rem}
+li{margin:.3rem 0}
+.contact{background:var(--card);border-radius:12px;padding:.75rem 1.25rem;margin:1rem 0}
+hr{border:0;border-top:1px solid var(--line);margin:3rem 0}
+footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:var(--muted);font-size:.85rem}
+[id]{scroll-margin-top:1rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+<a class="brand" href="index.html">{{APP_NAME}}</a>
+<nav class="lang" aria-label="语言 / Language"><a href="#zh" lang="zh-Hans">中文</a><a href="#en" lang="en">English</a></nav>
+</header>
+<main>
+
+<article id="zh" lang="zh-Hans">
+<h1>{{APP_NAME}} 技术支持</h1>
+
+<h2>关于 {{APP_NAME}}</h2>
+<p>{{APP_NAME}} 是一款面向 Apple Music 订阅用户的 iPhone / iPad 可定制音乐播放器：用 Apple Music 搜索和播放、管理播放队列、浏览你的资料库，还可以切换主题、导入主题包、更换 App 图标；在大屏和折叠屏设备上会自动换用更合适的布局。</p>
+<ul>
+<li>免费下载。播放、搜索和资料库浏览永久免费，没有广告。</li>
+<li>收听 Apple Music 曲库中的歌曲需要 Apple Music 订阅。</li>
+<li>Pro 是一次性购买、永久解锁：导入主题包、Pro 主题和备用 App 图标。</li>
+</ul>
+
+<h2>常见问题</h2>
+
+<h3 id="zh-auth">怎样授权 {{APP_NAME}} 访问 Apple Music？</h3>
+<p>首次使用时，App 会请求访问“媒体与 Apple Music”的权限，在系统弹出的请求中选择允许即可。如果之前拒绝过，请打开 iPhone 或 iPad 的“设置 &gt; 隐私与安全性 &gt; 媒体与 Apple Music”，打开 {{APP_NAME}} 的开关，再回到 App。</p>
+<p>App 内“设置”的 Apple Music 一栏会显示当前的授权与订阅状态。这项权限只用于搜索、播放、浏览和整理资料库，以及“为你推荐”和自然语言选曲，数据只在本机处理，详见<a href="privacy.html">隐私政策</a>。</p>
+
+<h3 id="zh-subscription">为什么曲库里的歌曲显示“需订阅”？</h3>
+<p>Apple Music 曲库中的歌曲需要有效的 Apple Music 订阅才能播放。没有订阅时，你仍然可以播放资料库中已购买或已同步到设备的歌曲；轻点“需订阅”会打开 Apple 官方的订阅页面。</p>
+<p>如果你已经订阅却仍看到“需订阅”：请确认“音乐”App 登录的是同一个 Apple 账户、订阅仍在有效期内，然后完全退出并重新打开 {{APP_NAME}}。仍有问题时，可在“设置 &gt; 帮助 &gt; 诊断信息”查看 App 读到的订阅状态，并按<a href="#zh-import-failed">下文的方法</a>导出诊断日志发给我们。</p>
+
+<h3 id="zh-import">怎样导入主题包？</h3>
+<p>主题包是 .mtheme 文件。打开“主题”标签，轻点“导入主题包”并选择文件；也可以在“文件”App、隔空投送或其他 App 的分享菜单里，选择用 {{APP_NAME}} 打开 .mtheme 文件。App 会先检查主题包并显示预览，确认后即可应用。</p>
+<p>导入主题包需要 Pro。导入完全离线进行，主题包只保存在本机，可以随时在主题页删除。</p>
+
+<h3 id="zh-import-failed">主题包导入失败怎么办？</h3>
+<p>App 在导入前会检查主题包，未通过时会在导入面板中说明原因。常见情况：</p>
+<ul>
+<li>文件不是 .mtheme 主题包，或在下载、传输过程中损坏——请重新获取文件后再试。</li>
+<li>主题包含有出于安全考虑不允许的内容，例如脚本、可执行文件、网址、符号链接或指向包外的路径——请联系主题包的作者。</li>
+<li>尚未解锁 Pro——导入主题包需要 Pro。</li>
+</ul>
+<p>如果仍无法解决，请在 App 内“设置 &gt; 帮助 &gt; 诊断信息”中轻点“导出诊断日志”，通过分享面板用邮件发送到 <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>，并写明出错前的操作步骤；方便的话也请附上该主题包文件。诊断日志不含资料库内容和听歌记录。</p>
+
+<h3 id="zh-restore">怎样恢复购买？</h3>
+<p>换了设备或重新安装后，打开“设置 &gt; Pro”，轻点“恢复购买”（Pro 页面里也有这个按钮）。请确认 App Store 登录的是当初购买 Pro 时使用的 Apple 账户。</p>
+<p>恢复失败时，请检查网络和 App Store 的登录状态后重试；仍有问题请联系我们。购买和退款都由 Apple 处理，如需退款，请前往 Apple 的 <a href="https://reportaproblem.apple.com/">reportaproblem.apple.com</a> 申请。</p>
+
+<h2 id="zh-contact">联系我们</h2>
+<div class="contact">
+<p>邮箱：<a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>（{{DEVELOPER_NAME}}）</p>
+</div>
+<p>为了更快定位问题，请写明出现问题时的操作步骤，并尽量附上诊断日志（日志里已包含设备型号、系统版本和 App 版本）。无法导出日志时，请在邮件里写明这些信息，App 版本可在“设置 &gt; 关于”中查看。请不要在邮件中提供密码等敏感信息。</p>
+<p>我们如何处理你的数据，请见<a href="privacy.html">隐私政策</a>。</p>
+</article>
+
+<hr>
+
+<article id="en" lang="en">
+<h1>{{APP_NAME}} Support</h1>
+
+<h2>About {{APP_NAME}}</h2>
+<p>{{APP_NAME}} is a customizable music player for Apple Music subscribers on iPhone and iPad. Search and play with Apple Music, manage your playback queue, and browse your library—then make it your own with themes, importable theme packages, and alternate app icons. Layouts adapt automatically to larger and foldable screens.</p>
+<ul>
+<li>Free to download. Playback, search, and library browsing are free forever, with no ads.</li>
+<li>Playing songs from the Apple Music catalog requires an Apple Music subscription.</li>
+<li>Pro is a one-time purchase that permanently unlocks theme package import, Pro themes, and alternate app icons.</li>
+</ul>
+
+<h2>FAQ</h2>
+
+<h3 id="en-auth">How do I give {{APP_NAME}} access to Apple Music?</h3>
+<p>The first time you use the App, it asks for access to Media &amp; Apple Music—allow it in the system prompt. If you declined earlier, open Settings &gt; Privacy &amp; Security &gt; Media &amp; Apple Music on your iPhone or iPad, turn on {{APP_NAME}}, and return to the App.</p>
+<p>The Apple Music section of the App’s Settings shows your current authorization and subscription status. This access is used only to search, play, browse, and organize your library, and for For You recommendations and natural-language song selection; your data stays on your device—see the <a href="privacy.html">Privacy Policy</a>.</p>
+
+<h3 id="en-subscription">Why do catalog songs say “Subscription Required”?</h3>
+<p>Songs from the Apple Music catalog can be played only with an active Apple Music subscription. Without one, you can still play songs in your library that you’ve purchased or synced to your device. Tapping the label opens Apple’s official subscription page.</p>
+<p>If you’re already subscribed but still see the label, make sure the Music app is signed in with the same Apple Account and that your subscription is active, then fully quit and reopen {{APP_NAME}}. If the problem persists, check the subscription status the App reports in Settings &gt; Help &gt; Diagnostics, and send us a diagnostic log as described <a href="#en-import-failed">below</a>.</p>
+
+<h3 id="en-import">How do I import a theme package?</h3>
+<p>Theme packages are .mtheme files. Open the Themes tab, tap “Import Theme Package”, and choose a file. You can also open a .mtheme file with {{APP_NAME}} from the Files app, AirDrop, or another app’s share sheet. The App checks the package and shows a preview before you apply it.</p>
+<p>Importing theme packages requires Pro. Importing works entirely offline, imported themes are stored only on your device, and you can delete them at any time from the Themes screen.</p>
+
+<h3 id="en-import-failed">What if a theme package fails to import?</h3>
+<p>The App checks every package before importing it and explains on the import screen why a package was rejected. Common causes:</p>
+<ul>
+<li>The file isn’t a .mtheme theme package, or it was damaged while downloading or transferring—get a fresh copy and try again.</li>
+<li>The package contains content that isn’t allowed for security reasons, such as scripts, executables, URLs, symbolic links, or paths outside the package—contact the theme’s author.</li>
+<li>Pro isn’t unlocked—importing theme packages requires Pro.</li>
+</ul>
+<p>If that doesn’t help, go to Settings &gt; Help &gt; Diagnostics in the App, tap “Export Diagnostic Log”, and use the share sheet to email it to <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>, along with the steps that led to the error. If you can, please attach the theme package too. Diagnostic logs never include your library contents or listening history.</p>
+
+<h3 id="en-restore">How do I restore my purchase?</h3>
+<p>After switching devices or reinstalling, open Settings &gt; Pro and tap “Restore Purchases” (the button is also on the Pro screen). Make sure the App Store is signed in with the same Apple Account you used to buy Pro.</p>
+<p>If restoring fails, check your network connection and App Store sign-in, then try again; if it still fails, contact us. Purchases and refunds are handled by Apple—to request a refund, visit <a href="https://reportaproblem.apple.com/">reportaproblem.apple.com</a>.</p>
+
+<h2 id="en-contact">Contact us</h2>
+<div class="contact">
+<p>Email: <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a> ({{DEVELOPER_NAME}})</p>
+</div>
+<p>To help us find the problem quickly, describe what you were doing when it happened and attach a diagnostic log if possible—it already includes your device model, OS version, and app version. If you can’t export a log, please include those details; the app version is shown in Settings &gt; About. Please never send passwords or other sensitive information.</p>
+<p>To learn how your data is handled, see the <a href="privacy.html">Privacy Policy</a>.</p>
+</article>
+
+</main>
+<footer>
+<p><a href="index.html">首页 Home</a> · <a href="privacy.html">隐私政策 Privacy Policy</a></p>
+<p>© {{DEVELOPER_NAME}}</p>
+<p lang="zh-Hans">Apple、Apple Music、iPhone 和 iPad 是 Apple Inc. 的商标。{{APP_NAME}} 是独立开发的 App，与 Apple Inc. 没有关联。</p>
+<p lang="en">Apple, Apple Music, iPhone, and iPad are trademarks of Apple Inc. {{APP_NAME}} is an independent app and is not affiliated with Apple Inc.</p>
+</footer>
+</div>
+</body>
+</html>

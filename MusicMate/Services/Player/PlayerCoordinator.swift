@@ -40,6 +40,32 @@ nonisolated enum Playability: Hashable, Sendable {
     case unavailable
 }
 
+/// 协调器观察到的播放活动（`PlayerCoordinator.onPlaybackActivity`），供收听日志折算会话；只反映本 App 播放器里的播放。
+///
+/// - 由引擎状态变化推断：锁屏、控制中心、耳机线控、打断、拔耳机、播完自动下一首都会发出。
+///   锁屏 / 控制中心的"下一首"与自然播完在引擎层分不开，都按 ``advanced(to:duration:)`` 发出。
+/// - 本 App 内的"下一首 / 上一首"在交给引擎之前发出（结束当前条目），之后在播放的条目另发 ``started(_:duration:)``。
+/// - 冷启动恢复的队列在开始播放之前不发出任何活动。同一条目从头重播（单曲循环）引擎不报换曲，不另发活动。
+/// - `duration` 优先取引擎条目的时长，没有时用曲目自带的；未知为 nil。
+nonisolated enum PlaybackActivity: Hashable, Sendable {
+    /// 开始播放一个条目，且不是接着播之前的条目：开播新队列（= 切歌）、本 App 内切歌后、暂停或停止期间换过条目后开播。
+    case started(TrackItem, duration: TimeInterval?)
+    /// 之前在播的条目暂停或被打断后继续播放。
+    case resumed(TrackItem, duration: TimeInterval?)
+    /// 播放中暂停（用户、锁屏 / 控制中心、耳机拔出、蓝牙断开）。
+    case paused
+    /// 本 App 内的"下一首"，以及在队列里点歌跳转（`playEntry(id:)`，同样是用户切歌，收听日志记为跳过）。
+    case skippedToNext
+    /// 本 App 内的"上一首"，含已播超过 `restartThreshold` 时从头重播当前曲。
+    case skippedToPrevious
+    /// 播放中换到另一个条目，且不是本 App 的命令引起的：自然播完接下一首，或锁屏、控制中心切歌。
+    case advanced(to: TrackItem, duration: TimeInterval?)
+    /// 在播的条目停止（队列播完）。
+    case stopped
+    /// 播放中被系统打断（来电、Siri、闹钟等），或继续播放失败。
+    case interrupted
+}
+
 // MARK: - 计时
 
 /// 协调器用的计时器（进度刷新、去抖保存）。默认用 `Task.sleep`，单测注入手动推进的实现。
@@ -73,12 +99,15 @@ final class TaskPlayerScheduler: PlayerScheduler {
 ///
 /// - 状态由引擎回调（`onStateChange`）同步：锁屏、控制中心、耳机线控、来电打断、耳机拔出、播完自动下一首
 ///   都会反映到这里。播放中每 0.5 s 读一次进度，每 5 s 让引擎重新读取底层状态校准；不在播放时停表。
-/// - 只有用户调用的 `play`、`togglePlayPause`、`retry` 会开始播放。冷启动恢复只准备队列，保持暂停。
+/// - 只有用户调用的 `play`、`togglePlayPause`、`retry`、`playEntry`（队列里点歌）会开始播放。冷启动恢复只准备队列，保持暂停。
 /// - 冷启动恢复（`restoreFromSnapshot()`）先用快照里的显示信息填好队列，再在后台解析曲目、交给引擎准备。
 ///   交给引擎之前，切歌、跳转、队列编辑都只改本地的待恢复队列；用户点播放时（必要时重新解析）再开播。
 /// - 队列或当前曲目变化（去抖 1 s）、暂停、跳转、播放中每 10 s、进入后台（`persistNow()`）时保存 `QueueSnapshot`；
 ///   队列清空时删除快照。
 /// - 只读授权与订阅状态（`MusicAuthService`），不读取 Pro 状态。
+/// - 播放活动（开始、暂停、继续、切歌、播完、打断）经 `onPlaybackActivity` 发给收听日志，见 `PlaybackActivity`。
+/// - 电台（`play(station:)`）：队列由 Apple Music 推送，期间 `currentStation` 非 nil、不能插队；电台队列不写快照，
+///   引擎换成电台队列时删除已保存的快照（冷启动没有可恢复的队列）。
 @MainActor
 @Observable
 final class PlayerCoordinator {
@@ -98,8 +127,17 @@ final class PlayerCoordinator {
     private(set) var shuffle = false
     /// 最近一次命令失败的原因；界面据 `recoveryAction` 提供去设置、订阅页、重试。下一条用户命令开始时清空。
     private(set) var lastError: PlayerError?
+    /// `lastError` 来自播放电台的命令（`play(station:)` 或重试它）时为该电台，其余为 nil；随 `lastError` 一起清空。
+    /// 界面据此给电台专用的文案（`PlayerErrorMessage`，如“播放电台需要 Apple Music 订阅”），`recoveryAction` 不变。
+    private(set) var lastErrorStation: StationItem?
     /// 队列来自冷启动恢复、且用户还没操作过时为 true（界面可标注"上次播放"）。
     private(set) var isRestoredSnapshot = false
+    /// 引擎队列是电台时为该电台（界面显示"正在播放电台"），播歌曲列表时为 nil。跟随引擎状态（`EngineState.station`）。
+    private(set) var currentStation: StationItem?
+
+    /// 播放活动观察者（收听日志用，见 `PlaybackActivity`），默认 nil，只有一个槽。
+    /// 挂在协调器上（引擎的 `onStateChange` 归协调器自己用），换引擎（`replaceEngine`）后照常发出。
+    @ObservationIgnored var onPlaybackActivity: ((PlaybackActivity) -> Void)?
 
     // MARK: 常量
 
@@ -154,6 +192,8 @@ final class PlayerCoordinator {
     @ObservationIgnored private var lastPersistKey = PersistKey()
     /// 本次运行是否已接管快照（恢复过或保存过）。接管前不删除快照，免得启动早期把上次的队列删掉。
     @ObservationIgnored private var ownsSnapshot = false
+    /// 在播的引擎条目：发出过 started / resumed，之后没有停止、也没有被本 App 的切歌命令结束。区分继续与换曲用。
+    @ObservationIgnored private var activityEntryID: String?
 
     /// 是否在按间隔刷新进度（单测用）。
     var isTrackingProgress: Bool { progressTick != nil }
@@ -178,12 +218,21 @@ final class PlayerCoordinator {
 
     // MARK: 可播性
 
-    /// 一首歌对当前账户是否可播：未授权或条目本身不可播放为 unavailable；曲库条目没有订阅
-    /// （`canPlayCatalogContent == false`）时为 requiresSubscription；资料库条目（已购、已同步）不需要订阅。
+    /// 一首歌对当前账户是否可播：未授权或条目本身不可播放为 unavailable；曲库条目在已确定没有订阅
+    /// （`auth.isConfirmedNotSubscribed`）时为 requiresSubscription；资料库条目（已购、已同步）不需要订阅。
+    /// 订阅状态未知（刚启动）或读取失败（如离线）时曲库条目按可播放处理、不显示“需要订阅”：开播前状态仍未知就先读一次，
+    /// 读不到就交给引擎，失败时按引擎错误提示（没有订阅 → subscriptionRequired，给订阅页；离线 → network，可重试）。
     func playability(of track: TrackItem) -> Playability {
         guard auth.isAuthorized, track.isPlayable else { return .unavailable }
-        if track.source == .catalog, !auth.canPlayCatalogContent { return .requiresSubscription }
+        if track.source == .catalog, auth.isConfirmedNotSubscribed { return .requiresSubscription }
         return .playable
+    }
+
+    /// 电台对当前账户是否可播：未授权或电台本身不可播放为 unavailable；电台都来自曲库，已确定没有订阅时为 requiresSubscription
+    /// （订阅状态未知 / 读取失败时与曲库曲目相同，按可播放处理）。
+    func playability(of station: StationItem) -> Playability {
+        guard auth.isAuthorized, station.isPlayable else { return .unavailable }
+        return auth.isConfirmedNotSubscribed ? .requiresSubscription : .playable
     }
 
     // MARK: 播放命令
@@ -217,12 +266,50 @@ final class PlayerCoordinator {
         // 冷启动恢复的队列被新队列取代；新队列建立失败时仍显示恢复的队列。
         cancelRestorePreparation()
         log.info(.player, "play: \(playable.count)/\(tracks.count) tracks, start \(playableStart)")
+        // 换新列表 = 切歌：新队列开播时按 started 发出，不当作自然换曲。没换成（仍是原条目）时恢复。
+        let observedEntryID = activityEntryID
+        activityEntryID = nil
         do {
             try await engine.setQueue(playable, startAt: playableStart, position: 0)
             guard isCurrent(generation) else { return }
             try await engine.play()
             finishPlaybackCommand(generation)
         } catch {
+            if isCurrent(generation), activityEntryID == nil, engine.state.currentEntryID == observedEntryID {
+                activityEntryID = observedEntryID
+            }
+            handlePlaybackError(error, generation, request)
+        }
+    }
+
+    /// 用电台替换队列并开始播放。未授权、没有订阅、电台不可播时分别失败为 notAuthorized / subscriptionRequired / notPlayable
+    /// （`recoveryAction` 给去设置、订阅页）。电台的曲目由 Apple Music 推送，队列里是认不出来源的条目（不写入快照）；
+    /// 引擎换成电台队列后 `currentStation` 为该电台，并删除已保存的队列快照。
+    func play(station: StationItem) async {
+        let generation = beginPlaybackCommand()
+        let request = PlayRequest.station(station)
+        await refreshSubscriptionIfNeeded()
+        guard isCurrent(generation) else { return }
+        if let error = playabilityError(for: station) {
+            fail(error, generation, request)
+            return
+        }
+        // 保留现有队列的曲目：电台队列建立失败时引擎仍是旧队列。
+        knownTracks = Dictionary(queue.map { ($0.track.id, $0.track) }, uniquingKeysWith: { first, _ in first })
+        cancelRestorePreparation()
+        log.info(.player, "play station (live: \(station.isLive))")
+        // 换成电台 = 切歌：电台的第一首按 started 发出。没换成（仍是原条目）时恢复。
+        let observedEntryID = activityEntryID
+        activityEntryID = nil
+        do {
+            try await engine.setQueue(station: station)
+            guard isCurrent(generation) else { return }
+            try await engine.play()
+            finishPlaybackCommand(generation)
+        } catch {
+            if isCurrent(generation), activityEntryID == nil, engine.state.currentEntryID == observedEntryID {
+                activityEntryID = observedEntryID
+            }
             handlePlaybackError(error, generation, request)
         }
     }
@@ -243,6 +330,8 @@ final class PlayerCoordinator {
         switch failedRequest {
         case let .tracks(tracks, startIndex)?:
             await play(tracks, startAt: startIndex)
+        case let .station(station)?:
+            await play(station: station)
         case .resume?, nil:
             await resume()
         }
@@ -255,11 +344,13 @@ final class PlayerCoordinator {
             stepPendingRestore(forward: true)
             return
         }
+        endActivityEntry(with: .skippedToNext)
         do {
             try await engine.skipToNext()
         } catch {
             report(error, operation: "skipToNext")
         }
+        reportStartIfPlaying()
         syncPosition()
     }
 
@@ -270,8 +361,10 @@ final class PlayerCoordinator {
             stepPendingRestore(forward: false)
             return
         }
+        endActivityEntry(with: .skippedToPrevious)
         if currentTime > Self.restartThreshold {
             engine.restartCurrentEntry()
+            reportStartIfPlaying()
             syncPosition()
             schedulePersist()
             return
@@ -281,7 +374,53 @@ final class PlayerCoordinator {
         } catch {
             report(error, operation: "skipToPrevious")
         }
+        reportStartIfPlaying()
         syncPosition()
+    }
+
+    /// 队列里点歌（PRD FR-PL-02）：跳到条目 `entryID` 的开头并播放；队列的条目与顺序不变。
+    /// - 不做事（只记日志）：已是当前曲目（点"正在播放"那一行不回到开头，重播用"上一首"）、条目不在队列里、
+    ///   正在播放电台（条目由 Apple Music 安排，见 `QueueEditingPolicy` 的 `.jump`）。
+    /// - 冷启动恢复的队列还没交给引擎时：把待恢复队列的当前曲目换成该条目（从头），再像点播放一样交给引擎开播。
+    /// - 收听日志：与"下一首"一样先以 `skippedToNext` 结束在播的条目（记为跳过而不是播完），开播后该条目按 started 发出。
+    /// - 开播与"继续播放"相同（可播性检查、loading、失败后 `retry()` 继续播放跳到的这首）。
+    func playEntry(id entryID: String) async {
+        guard currentStation == nil else {
+            log.error(.player, "playEntry ignored: station queue")
+            return
+        }
+        if var pending = pendingRestore {
+            guard let index = pending.entries.firstIndex(where: { $0.item.entryID == entryID }) else {
+                log.error(.player, "playEntry ignored: entry missing")
+                return
+            }
+            guard index != pending.currentIndex else { return }
+            pending.currentIndex = index
+            pending.position = 0
+            pendingRestore = pending
+            showPendingRestore()
+            schedulePersist()
+            await resume()
+            return
+        }
+        let state = engine.state
+        guard state.entries.contains(where: { $0.id == entryID }) else {
+            log.error(.player, "playEntry ignored: entry missing")
+            return
+        }
+        guard entryID != state.currentEntryID else { return }
+        beginUserCommand()
+        endActivityEntry(with: .skippedToNext)
+        do {
+            try engine.skipToEntry(id: entryID)
+        } catch {
+            log.error(.player, "playEntry failed: \(AppLog.code(of: error))")
+            engine.refreshState()
+            reportStartIfPlaying()
+            return
+        }
+        syncPosition()
+        await resume()
     }
 
     /// 跳到当前曲目的 `time` 秒（夹到 0…时长）。
@@ -423,6 +562,8 @@ final class PlayerCoordinator {
     func persistNow() {
         persistDebounce?.cancel()
         persistDebounce = nil
+        // 电台队列不写快照（开始播放电台时已删除之前的快照）。
+        guard currentStation == nil else { return }
         do {
             if let snapshot = makeSnapshot() {
                 try store.save(snapshot, forKey: .queueSnapshot)
@@ -444,6 +585,7 @@ final class PlayerCoordinator {
     /// 界面关掉错误提示后调用：清除 `lastError` 与失败状态。
     func clearError() {
         lastError = nil
+        lastErrorStation = nil
         playbackFailure = nil
         refreshStatus()
     }
@@ -465,11 +607,17 @@ final class PlayerCoordinator {
         let oldEngine = engine
         oldEngine.onStateChange = nil
         oldEngine.pause()
+        if activityEntryID != nil {
+            // 旧引擎停了，结束在播的条目（不会再有它的回调）。
+            activityEntryID = nil
+            onPlaybackActivity?(.stopped)
+        }
 
         engine = newEngine
         if let newRepository { repository = newRepository }
         knownTracks = [:]
         lastError = nil
+        lastErrorStation = nil
         playbackFailure = nil
         failedRequest = nil
         isRestoredSnapshot = false
@@ -487,11 +635,13 @@ final class PlayerCoordinator {
     /// 一次开播请求（`retry()` 重做用）。
     private nonisolated enum PlayRequest {
         case tracks([TrackItem], startIndex: Int)
+        case station(StationItem)
         case resume
 
         var logName: String {
             switch self {
             case .tracks: "play"
+            case .station: "playStation"
             case .resume: "resume"
             }
         }
@@ -553,6 +703,12 @@ final class PlayerCoordinator {
     private func insert(_ tracks: [TrackItem], at position: EngineInsertPosition) async {
         beginUserCommand()
         guard !tracks.isEmpty else { return }
+        // 电台的歌曲由 Apple Music 安排：明确提示，不交给引擎（MusicKit 电台队列能否插入未验证）。
+        guard currentStation == nil else {
+            lastError = .stationQueueNotEditable
+            log.error(.player, "insert failed: \(PlayerError.stationQueueNotEditable.logCode)")
+            return
+        }
         await refreshSubscriptionIfNeeded()
         let playable = tracks.filter { playability(of: $0) == .playable }
         guard !playable.isEmpty else {
@@ -576,6 +732,7 @@ final class PlayerCoordinator {
     /// 用户命令开始：之前的错误提示、失败状态、"上次播放"标记不再适用。
     private func beginUserCommand() {
         lastError = nil
+        lastErrorStation = nil
         playbackFailure = nil
         isRestoredSnapshot = false
         refreshStatus()
@@ -612,10 +769,19 @@ final class PlayerCoordinator {
     private func fail(_ error: PlayerError, _ generation: Int, _ request: PlayRequest) {
         guard isCurrent(generation) else { return }
         loadingGeneration = nil
+        if case let .station(station) = request {
+            lastErrorStation = station
+        } else {
+            lastErrorStation = nil
+        }
         lastError = error
         failedRequest = request
         // 旧队列仍在播放时（例如新队列建立失败）只提示错误，状态仍是播放中。
-        if !Self.isActive(engine.state.status) { playbackFailure = error }
+        if !Self.isActive(engine.state.status) {
+            playbackFailure = error
+            // 继续播放失败：在播的条目按打断处理。
+            if case .resume = request, activityEntryID != nil { onPlaybackActivity?(.interrupted) }
+        }
         log.error(.player, "\(request.logName) failed: \(error.logCode)")
         refreshStatus()
     }
@@ -623,6 +789,7 @@ final class PlayerCoordinator {
     /// 非开播命令失败：只记错误提示，取消静默忽略。
     private func report(_ error: any Error, operation: String) {
         guard let playerError = Self.playerError(from: error) else { return }
+        lastErrorStation = nil
         lastError = playerError
         log.error(.player, "\(operation) failed: \(playerError.logCode)")
     }
@@ -636,7 +803,17 @@ final class PlayerCoordinator {
         }
     }
 
-    /// 已授权但还没读到订阅状态（如刚启动）时先读一次，免得把订阅用户误判为需要订阅。
+    private func playabilityError(for station: StationItem) -> PlayerError? {
+        guard auth.isAuthorized else { return .notAuthorized }
+        return switch playability(of: station) {
+        case .playable: nil
+        case .requiresSubscription: .subscriptionRequired
+        case .unavailable: .notPlayable
+        }
+    }
+
+    /// 已授权但还没读到订阅状态（如刚启动）时先读一次：读到没有订阅就直接失败为 subscriptionRequired、不碰引擎；
+    /// 读不到（如离线，状态为 unavailable）时按可播放交给引擎。
     private func refreshSubscriptionIfNeeded() async {
         guard auth.isAuthorized, auth.subscription == .unknown else { return }
         await auth.refresh()
@@ -675,6 +852,7 @@ final class PlayerCoordinator {
             // 引擎已有队列（恢复准备完成，或用户开了新队列）：从此以引擎为准。
             discardPendingRestore()
         }
+        updateStation(pendingRestore == nil ? state.station : nil)
         if pendingRestore != nil {
             showPendingRestore()
         } else {
@@ -689,6 +867,7 @@ final class PlayerCoordinator {
         if isActive, !wasActive {
             // 开始播放（含锁屏、控制中心发起的）：之前的失败与"上次播放"标记不再适用。
             lastError = nil
+            lastErrorStation = nil
             playbackFailure = nil
             isRestoredSnapshot = false
         }
@@ -699,6 +878,80 @@ final class PlayerCoordinator {
             // 暂停、打断、播完：保存当时的进度。
             schedulePersist()
         }
+        if pendingRestore == nil {
+            reportActivity(wasActive: wasActive, state: state)
+        }
+    }
+
+    /// 跟随引擎同步 `currentStation`。换成电台队列时删除已保存的快照、取消待保存：电台不做快照恢复，
+    /// 冷启动不应恢复电台之前的队列；之后换回歌曲队列照常保存。
+    private func updateStation(_ station: StationItem?) {
+        guard currentStation != station else { return }
+        currentStation = station
+        guard station != nil else { return }
+        persistDebounce?.cancel()
+        persistDebounce = nil
+        ownsSnapshot = true
+        guard store.exists(forKey: .queueSnapshot) else { return }
+        do {
+            try store.remove(forKey: .queueSnapshot)
+            log.info(.player, "station queue: snapshot removed")
+        } catch {
+            log.error(.player, "snapshot remove failed: \(AppLog.code(of: error))")
+        }
+    }
+
+    // MARK: 内部：播放活动（收听日志）
+
+    /// 引擎状态变化 → 播放活动（见 `PlaybackActivity`）。
+    private func reportActivity(wasActive: Bool, state: EngineState) {
+        guard Self.isActive(state.status), let entry = state.currentEntry else {
+            guard wasActive else { return }
+            switch state.status {
+            case .paused:
+                onPlaybackActivity?(.paused)
+            case .interrupted:
+                onPlaybackActivity?(.interrupted)
+            case .stopped:
+                // 只结束在播的条目；本 App 的切歌命令已经结束了它时（如切新列表途中引擎短暂停止）不发。
+                guard activityEntryID != nil else { return }
+                activityEntryID = nil
+                onPlaybackActivity?(.stopped)
+            case .playing, .seeking:
+                break
+            }
+            return
+        }
+        let observed = activityEntryID
+        guard entry.id != observed || !wasActive else { return }
+        activityEntryID = entry.id
+        let item = track(for: entry)
+        let duration = entry.duration ?? item.duration
+        if entry.id == observed {
+            onPlaybackActivity?(.resumed(item, duration: duration))
+        } else if wasActive, observed != nil {
+            // 播放中换了条目，且不是本 App 的切歌命令（命令会先结束在播的条目）：自然播完，或锁屏 / 控制中心切歌。
+            onPlaybackActivity?(.advanced(to: item, duration: duration))
+        } else {
+            onPlaybackActivity?(.started(item, duration: duration))
+        }
+    }
+
+    /// 本 App 的切歌命令（交给引擎之前）：结束在播的条目并发出 `activity`；之后在播放的条目按 started 发出。
+    private func endActivityEntry(with activity: PlaybackActivity) {
+        guard activityEntryID != nil else { return }
+        activityEntryID = nil
+        onPlaybackActivity?(activity)
+    }
+
+    /// 切歌命令之后：引擎在播放、却还没有在播条目时发出 started——同一条目从头重播（"上一首"重播、队首的"上一首"、
+    /// 单曲列表循环的"下一首"）引擎状态不变、不会回调；切歌失败时原条目继续播放。
+    private func reportStartIfPlaying() {
+        let state = engine.state
+        guard activityEntryID == nil, Self.isActive(state.status), let entry = state.currentEntry else { return }
+        activityEntryID = entry.id
+        let item = track(for: entry)
+        onPlaybackActivity?(.started(item, duration: entry.duration ?? item.duration))
     }
 
     private func showEngineQueue(_ state: EngineState) {
