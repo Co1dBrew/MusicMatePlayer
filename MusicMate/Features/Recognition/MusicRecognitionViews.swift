@@ -2,20 +2,77 @@ import SwiftUI
 
 // MARK: - 悬浮按钮
 
+/// “听歌识曲”按钮叠在哪一层。
+nonisolated enum MusicRecognitionButtonScope: Sendable {
+    /// 整个窗口：系统把标签栏摆成竖向栏（iPhone Duo 内屏横持等）时用，按钮放进屏幕一侧的那条竖条里、标签栏上方。
+    case window
+    /// 标签内容区：没有竖向栏时用，按钮在内容右侧。
+    case content
+}
+
 extension View {
-    /// 在内容右侧、约三分之一高度处叠一个圆形的“听歌识曲”按钮（独立于底部标签栏）。`isShown == false` 时不显示。
-    func musicRecognitionButton(isShown: Bool) -> some View {
-        overlay {
-            if isShown {
-                GeometryReader { proxy in
+    /// 叠一个圆形的“听歌识曲”按钮，约在三分之一高度处（独立于标签栏）。
+    /// 有竖向栏时只有 `.window` 那一层显示（在竖条里），没有时只有 `.content` 那一层显示（内容区右侧），两层都要挂。
+    func musicRecognitionButton(scope: MusicRecognitionButtonScope, isShown: Bool = true) -> some View {
+        modifier(MusicRecognitionButtonPlacement(scope: scope, isShown: isShown))
+    }
+}
+
+private struct MusicRecognitionButtonPlacement: ViewModifier {
+    let scope: MusicRecognitionButtonScope
+    let isShown: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 27.1, *) {
+            content.modifier(EdgeAware(scope: scope, isShown: isShown))
+        } else {
+            content.overlay { MusicRecognitionButtonLayer(scope: scope, verticalEdge: nil, isShown: isShown) }
+        }
+    }
+
+    @available(iOS 27.1, *)
+    private struct EdgeAware: ViewModifier {
+        let scope: MusicRecognitionButtonScope
+        let isShown: Bool
+        @Environment(\.toolbarVerticalEdge) private var verticalEdge
+
+        func body(content: Content) -> some View {
+            content.overlay { MusicRecognitionButtonLayer(scope: scope, verticalEdge: verticalEdge, isShown: isShown) }
+        }
+    }
+}
+
+private struct MusicRecognitionButtonLayer: View {
+    let scope: MusicRecognitionButtonScope
+    /// 竖向栏所在的边；没有竖向栏为 nil。
+    let verticalEdge: HorizontalEdge?
+    let isShown: Bool
+
+    var body: some View {
+        if isShown, (verticalEdge != nil) == (scope == .window) {
+            GeometryReader { safe in
+                let insets = safe.safeAreaInsets
+                GeometryReader { full in
                     MusicRecognitionButton()
-                        .position(
-                            x: proxy.size.width - MusicRecognitionButton.side / 2 - 12,
-                            y: proxy.size.height / 3
-                        )
+                        .position(Self.center(container: full.size, insets: insets, verticalEdge: verticalEdge))
                 }
+                .ignoresSafeArea()
             }
         }
+    }
+
+    /// 按钮中心（铺满窗口 / 内容区的容器本地坐标）。有竖向栏且那条竖条够宽时在竖条正中，否则贴着安全区的后缘。
+    /// 高度取容器的三分之一，且不高于顶部 100 pt（竖条顶部是时钟与状态图标）。
+    static func center(container: CGSize, insets: EdgeInsets, verticalEdge: HorizontalEdge?) -> CGPoint {
+        let side = MusicRecognitionButton.side
+        let y = max(container.height / 3, 100 + side / 2)
+        if let verticalEdge {
+            let inset = verticalEdge == .leading ? insets.leading : insets.trailing
+            if inset >= side {
+                return CGPoint(x: verticalEdge == .leading ? inset / 2 : container.width - inset / 2, y: y)
+            }
+        }
+        return CGPoint(x: container.width - insets.trailing - side / 2 - 12, y: y)
     }
 }
 

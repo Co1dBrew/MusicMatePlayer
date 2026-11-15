@@ -64,30 +64,53 @@ struct NowPlayingTrackInfo: View {
 
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// 收藏操作的结果提示（`NowPlayingSaveButtons` 写入，几秒后清空）。
+    @State private var saveFeedback: String?
+
+    @ViewBuilder
+    private func trackText(_ track: TrackItem, lineLimit: Int?) -> some View {
+        Text(track.title)
+            .themedFont(.title2, weight: .bold)
+            .foregroundStyle(theme.colors.textPrimary)
+            .lineLimit(lineLimit)
+        Text(track.artistName)
+            .themedFont(.body)
+            .foregroundStyle(theme.colors.textSecondary)
+            .lineLimit(lineLimit)
+        if let album = track.albumTitle, !album.isEmpty {
+            Text(album)
+                .themedFont(.footnote)
+                .foregroundStyle(theme.colors.textSecondary)
+                .lineLimit(lineLimit)
+        }
+    }
 
     var body: some View {
         let lineLimit: Int? = dynamicTypeSize.isAccessibilitySize ? nil : 2
         VStack(alignment: alignment, spacing: 4) {
             NowPlayingStationTag(policy: source.queuePolicy)
             if let track = source.track {
-                Text(track.title)
-                    .themedFont(.title2, weight: .bold)
-                    .foregroundStyle(theme.colors.textPrimary)
-                    .lineLimit(lineLimit)
-                Text(track.artistName)
-                    .themedFont(.body)
-                    .foregroundStyle(theme.colors.textSecondary)
-                    .lineLimit(lineLimit)
-                if let album = track.albumTitle, !album.isEmpty {
-                    Text(album)
-                        .themedFont(.footnote)
-                        .foregroundStyle(theme.colors.textSecondary)
-                        .lineLimit(lineLimit)
+                if alignment == .center {
+                    trackText(track, lineLimit: lineLimit)
+                    if actions.isInteractive {
+                        // 快速收藏（星标）与“添加到歌单…”：只写本机歌单，不影响 Apple Music 资料库。
+                        NowPlayingSaveButtons(track: track, feedback: $saveFeedback)
+                            .padding(.top, 4)
+                    }
+                } else {
+                    // 靠左排版（常驻栏、宽布局）：两个按钮放在歌名、艺人的右侧，贴着信息块的下沿。
+                    HStack(alignment: .bottom, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            trackText(track, lineLimit: lineLimit)
+                        }
+                        Spacer(minLength: 0)
+                        if actions.isInteractive {
+                            NowPlayingSaveButtons(track: track, feedback: $saveFeedback)
+                        }
+                    }
                 }
                 if actions.isInteractive {
-                    // 快速收藏（星标）与“添加到歌单…”：只写本机歌单，不影响 Apple Music 资料库。
-                    NowPlayingSaveButtons(track: track)
-                        .padding(.top, 4)
+                    NowPlayingSaveFeedback(track: track, message: saveFeedback)
                 }
             } else {
                 Text("未在播放")

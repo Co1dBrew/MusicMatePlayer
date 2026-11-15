@@ -456,60 +456,46 @@ struct LocalPlaylistPickerSheet: View {
 
 // MARK: - 正在播放页的两个按钮
 
-/// 正在播放页曲目信息下方的“快速收藏”（星标，一键加入 / 移出快速收藏歌单）与“添加到…”（选歌单）。
-/// 没有曲目、示例模式、环境里没有歌单存储（预览）时不显示；电台推送的曲目不能保存，两个按钮置灰。
+/// 正在播放页的“快速收藏”（星标，一键加入 / 移出快速收藏歌单）与“添加到…”（选歌单）。
+/// 位置由 `NowPlayingTrackInfo` 决定：靠左排版时在歌名、艺人右侧，居中排版时在曲目信息下方。
+/// 环境里没有歌单存储（预览）时不显示；电台推送的曲目不能保存，两个按钮置灰。
+/// 操作结果写进 `feedback`（几秒后清空），由 `NowPlayingSaveFeedback` 显示。
 struct NowPlayingSaveButtons: View {
     let track: TrackItem
+    @Binding var feedback: String?
 
     @Environment(LocalPlaylistStore.self) private var store: LocalPlaylistStore?
     @Environment(\.theme) private var theme
 
     @State private var isPickingPlaylist = false
-    /// 刚完成的收藏操作的提示（几秒后消失）。
-    @State private var feedback: String?
     @State private var feedbackSerial = 0
 
     var body: some View {
         if let store {
             let canSave = LocalPlaylistStore.canSave(track)
             let isFavorite = store.isFavorite(track)
-            VStack(spacing: 4) {
-                HStack(spacing: 20) {
-                    Button {
-                        toggleFavorite(in: store)
-                    } label: {
-                        Image(systemName: isFavorite ? "star.fill" : "star")
-                            .contentTransition(.symbolEffect(.replace))
-                    }
-                    .buttonStyle(.themedIcon(.title3))
-                    .foregroundStyle(isFavorite ? theme.colors.accent : theme.colors.textPrimary)
-                    .accessibilityLabel(Text(isFavorite ? "取消收藏" : "收藏"))
-                    .accessibilityHint(Text(Self.favoriteHint(playlistName: store.favoritesPlaylist?.name)))
-
-                    Button {
-                        isPickingPlaylist = true
-                    } label: {
-                        Image(systemName: "text.badge.plus")
-                    }
-                    .buttonStyle(.themedIcon(.title3))
-                    .accessibilityLabel(Text("添加到歌单…"))
+            HStack(spacing: 12) {
+                Button {
+                    toggleFavorite(in: store)
+                } label: {
+                    Image(systemName: isFavorite ? "star.fill" : "star")
+                        .contentTransition(.symbolEffect(.replace))
                 }
-                .disabled(!canSave)
-                .opacity(canSave ? 1 : 0.4)
+                .buttonStyle(.themedIcon(.title3))
+                .foregroundStyle(isFavorite ? theme.colors.accent : theme.colors.textPrimary)
+                .accessibilityLabel(Text(isFavorite ? "取消收藏" : "收藏"))
+                .accessibilityHint(Text(Self.favoriteHint(playlistName: store.favoritesPlaylist?.name)))
 
-                if let feedback {
-                    Text(feedback)
-                        .themedFont(.footnote)
-                        .foregroundStyle(theme.colors.textSecondary)
-                        .lineLimit(1)
-                        .transition(.opacity)
-                } else if !canSave {
-                    Text("电台推送的歌曲无法收藏")
-                        .themedFont(.footnote)
-                        .foregroundStyle(theme.colors.textSecondary)
+                Button {
+                    isPickingPlaylist = true
+                } label: {
+                    Image(systemName: "text.badge.plus")
                 }
+                .buttonStyle(.themedIcon(.title3))
+                .accessibilityLabel(Text("添加到歌单…"))
             }
-            .animation(.default, value: feedback)
+            .disabled(!canSave)
+            .opacity(canSave ? 1 : 0.4)
             .sheet(isPresented: $isPickingPlaylist) {
                 LocalPlaylistPickerSheet(track: track)
                     .environment(store)
@@ -546,5 +532,27 @@ struct NowPlayingSaveButtons: View {
             try? await Task.sleep(for: .seconds(2.5))
             if serial == feedbackSerial { feedback = nil }
         }
+    }
+}
+
+/// 收藏操作的结果提示（一行小字）；电台推送的曲目显示不能收藏的说明。没有内容时不占位。
+struct NowPlayingSaveFeedback: View {
+    let track: TrackItem
+    let message: String?
+
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Group {
+            if let message {
+                Text(message)
+            } else if !LocalPlaylistStore.canSave(track) {
+                Text("电台推送的歌曲无法收藏")
+            }
+        }
+        .themedFont(.footnote)
+        .foregroundStyle(theme.colors.textSecondary)
+        .lineLimit(1)
+        .animation(.default, value: message)
     }
 }

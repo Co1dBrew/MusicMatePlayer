@@ -20,6 +20,8 @@ struct MainTabView: View {
     var body: some View {
         @Bindable var router = router
         tabs
+            // 有竖向标签栏（Duo 内屏横持等）时，听歌识曲按钮放在屏幕一侧的竖条里、标签栏上方。
+            .musicRecognitionButton(scope: .window)
             .miniPlayerAccessory(isSuppressed: showsDockedPlayer)
             .fullScreenCover(isPresented: $router.isNowPlayingPresented) {
                 // 正在播放页（覆盖层，compact 下即全屏）；它自带 `.appFeedbackHost()`。iOS 27.1+ 检测到折痕时进入 halfFold。
@@ -118,7 +120,7 @@ private struct TabContentContainer<Content: View>: View {
             content
                 .environment(\.isDockedPlayerShown, showsDockedPlayer)
                 // 听歌识曲：内容区右侧约三分之一高度处的圆形按钮（不放进底部标签栏）。
-                .musicRecognitionButton(isShown: isSelected)
+                .musicRecognitionButton(scope: .content, isShown: isSelected)
             if showsDockedPlayer {
                 Group {
                     if isSelected {
