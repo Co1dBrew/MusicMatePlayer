@@ -1,14 +1,37 @@
 #!/usr/bin/env bash
 # 在 iOS 模拟器上跑 App 单测（MusicMateTests，scheme 的 Test 动作固定用 Debug 配置）。
 # 用法：scripts/test-app.sh [xcodebuild 额外参数，例如 -only-testing:MusicMateTests/BuildFlavorTests]
-# 环境变量：SIM_ID        模拟器 UDID（默认 iPhone 18 Pro / iOS 27.2）
+# 环境变量：SIM_ID        模拟器 UDID（不设时按名称找 SIM_NAME 对应的可用模拟器，优先已启动的）
+#           SIM_NAME      模拟器名称（默认 iPhone 18 Pro）
 #           DERIVED_DATA  DerivedData 路径（默认 build/DerivedData；多个代理并行构建时各设一个）
 # 输出：成功只打印汇总一行；失败打印编译错误、失败用例（各自去重限量）、汇总、结果包与完整日志路径。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 derived_data="${DERIVED_DATA:-build/DerivedData}"
-sim_id="${SIM_ID:-BE295694-AA94-4DC8-8303-A668012F829D}"
+sim_name="${SIM_NAME:-iPhone 18 Pro}"
+sim_id="${SIM_ID:-}"
+if [ -z "$sim_id" ]; then
+  # UDID 每台机器不同，不写死：按名称在可用模拟器里找，已启动的优先。
+  sim_id="$(xcrun simctl list devices available | awk -v name="$sim_name" '
+    {
+      line = $0
+      sub(/^[[:space:]]+/, "", line)
+      prefix = name " ("
+      if (index(line, prefix) != 1) next
+      rest = substr(line, length(prefix) + 1)
+      udid = substr(rest, 1, index(rest, ")") - 1)
+      if (udid !~ /^[0-9A-Fa-f-]+$/ || length(udid) != 36) next
+      if (line ~ /\(Booted\)/) { print udid; found = 1; exit }
+      if (first == "") first = udid
+    }
+    END { if (!found && first != "") print first }
+  ')"
+  if [ -z "$sim_id" ]; then
+    echo "APP TESTS FAILED: 找不到名为“${sim_name}”的可用模拟器（用 SIM_NAME 换一个名称，或用 SIM_ID 指定 UDID）"
+    exit 1
+  fi
+fi
 result_bundle="$derived_data/Logs/Test/LastRun.xcresult"
 mkdir -p "$(dirname "$result_bundle")"
 rm -rf "$result_bundle"

@@ -23,6 +23,18 @@ struct PlaylistWriteGatewayTests {
         }
     }
 
+    @Test("改动了资料库的写入才增加 libraryChangeCount")
+    func countsLibraryChanges() async throws {
+        let h = LibraryWriteHarness()
+        _ = await h.gateway.append(h.refs([1]), to: "p.notOurs")
+        #expect(h.gateway.libraryChangeCount == 0)
+
+        let created = await h.gateway.createPlaylist(name: "新歌单", tracks: h.refs([1, 2]))
+        #expect(h.gateway.libraryChangeCount == 1)
+        _ = await h.gateway.append(h.refs([3]), to: try #require(created.playlistID))
+        #expect(h.gateway.libraryChangeCount == 2)
+    }
+
     @Test("并发写入按先后串行，两次写入调用之间至少间隔 minimumWriteInterval")
     func serializesAndThrottlesWrites() async throws {
         let interval = Duration.milliseconds(30)

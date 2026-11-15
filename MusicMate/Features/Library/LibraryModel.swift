@@ -136,6 +136,9 @@ final class LibraryListModel<Item: Identifiable & Sendable> {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var loadMoreTask: Task<Void, Never>?
     @ObservationIgnored private var filterTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    /// 内容可能已过期，下次 `loadIfNeeded()` 时重新加载（见 `markStale()`）。
+    @ObservationIgnored private var isStale = false
     @ObservationIgnored private var loadedIDs = Set<Item.ID>()
     @ObservationIgnored private var genreTally = LibraryGenreTally()
     @ObservationIgnored private var talliedIDs = Set<Item.ID>()
@@ -187,8 +190,60 @@ final class LibraryListModel<Item: Identifiable & Sendable> {
     /// 列表显示时调用：还没加载过、或上次失败时加载第一页；已加载的不重复请求。
     func loadIfNeeded() {
         switch phase {
-        case .idle, .failed: startLoad()
-        case .loading, .loaded, .empty: break
+        case .idle, .failed:
+            startLoad()
+        case .loaded, .empty:
+            // 内容可能已过期（`markStale()`）：保留现有内容，在后台重新取第一页。
+            guard isStale, refreshTask == nil else { break }
+            refreshTask = Task { [weak self] in
+                await self?.refresh()
+                self?.refreshTask = nil
+            }
+        case .loading:
+            break
+        }
+    }
+
+    /// 标记内容可能已过期（资料库在别处被改动，例如本 App 新建了歌单）：下次 `loadIfNeeded()` 时重新加载。
+    /// 还没加载过的列表不用标记（加载时取到的就是最新的）。
+    func markStale() {
+        switch phase {
+        case .loaded, .empty, .loading: isStale = true
+        case .idle, .failed: break
+        }
+    }
+
+    /// 下拉刷新：按当前排序与筛选重新取第一页。刷新期间保留现有内容，成功后整体替换（已加载的后续页丢弃，滚动时再取）；
+    /// 失败或被取消时保留现有内容（原本没有内容时显示失败）。首次加载还在进行时只等它完成。
+    func refresh() async {
+        guard let repository else { return }
+        if phase == .loading {
+            await loadTask?.value
+            guard isStale, phase != .loading else { return }
+        }
+        cancelInFlight()
+        isLoadingMore = false
+        loadMoreError = nil
+        isStale = false
+        let generation = self.generation
+        let query = self.query
+        do {
+            let page = try await fetch(repository, query)
+            guard generation == self.generation else { return }
+            loadedIDs.removeAll()
+            let fresh = page.items.filter { loadedIDs.insert($0.id).inserted }
+            items = fresh
+            nextOffset = LibraryPaging.nextOffset(itemCount: page.items.count, reported: page.nextOffset, requestedOffset: query.clampedOffset)
+            absorbGenres(from: fresh)
+            phase = fresh.isEmpty ? .empty : .loaded
+        } catch {
+            guard generation == self.generation else { return }
+            if let failure = MusicDataError.reportable(error) {
+                if items.isEmpty { phase = .failed(failure) }
+            } else {
+                // 被取消（例如下拉刷新的手势结束）：没刷新成，下次显示时再试。
+                isStale = true
+            }
         }
     }
 
@@ -277,6 +332,7 @@ final class LibraryListModel<Item: Identifiable & Sendable> {
         await filterTask?.value
         await loadTask?.value
         await loadMoreTask?.value
+        await refreshTask?.value
     }
 
     // MARK: 内部
@@ -311,6 +367,7 @@ final class LibraryListModel<Item: Identifiable & Sendable> {
     }
 
     private func resetPages() {
+        isStale = false
         items = []
         loadedIDs.removeAll()
         nextOffset = nil
@@ -444,6 +501,12 @@ final class LibraryModel {
             list(for: kind).setRepository(repository)
         }
         if isActive { activateSelected() }
+    }
+
+    /// 本 App 写入了资料库的歌单（新建歌单、加歌）之后调用：歌单列表标记为已过期，正在显示时立即在后台重新加载。
+    func playlistsDidChange() {
+        playlists.markStale()
+        if isActive, storedKind == .playlists { playlists.loadIfNeeded() }
     }
 
     func list(for kind: LibraryContentKind) -> any LibraryListControlling {

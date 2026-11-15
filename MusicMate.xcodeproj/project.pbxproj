@@ -241,6 +241,7 @@
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = MusicMate;
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "MusicMate 需要访问 Apple Music，用于搜索和播放曲目、浏览你的资料库，以及获取个性化推荐。资料库内容和收听记录只在本机处理，不会上传或出售。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MusicMate 只在你点“听歌识曲”时使用麦克风，识别周围正在播放的音乐。声音只用来生成识别特征，不会录音保存。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -271,6 +272,7 @@
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = MusicMate;
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "MusicMate 需要访问 Apple Music，用于搜索和播放曲目、浏览你的资料库，以及获取个性化推荐。资料库内容和收听记录只在本机处理，不会上传或出售。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MusicMate 只在你点“听歌识曲”时使用麦克风，识别周围正在播放的音乐。声音只用来生成识别特征，不会录音保存。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -301,6 +303,7 @@
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = MusicMate;
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "MusicMate 需要访问 Apple Music，用于搜索和播放曲目、浏览你的资料库，以及获取个性化推荐。资料库内容和收听记录只在本机处理，不会上传或出售。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MusicMate 只在你点“听歌识曲”时使用麦克风，识别周围正在播放的音乐。声音只用来生成识别特征，不会录音保存。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

@@ -41,6 +41,10 @@ struct LibraryView: View {
             selection.end()
             model.setRepository(environment.repository)
         }
+        // 本 App 新建了歌单或往歌单里加了歌（加入歌单、智能歌单同步）：歌单列表重新加载。
+        .onChange(of: environment.playlistGateway.libraryChangeCount) {
+            model.playlistsDidChange()
+        }
         .sheet(isPresented: $isShowingAddToPlaylist, onDismiss: {
             // 全部加入成功才退出选择模式；取消或失败时保留选择，可以再试。
             if addToPlaylist?.didFinishSuccessfully == true { selection.end() }
@@ -138,6 +142,10 @@ struct LibraryView: View {
 
                 if model.selectedKind == .songs, !model.songs.genreOptions.isEmpty {
                     LibraryGenreChips(list: model.songs)
+                }
+                if model.selectedKind == .playlists {
+                    // 本机歌单（只存在 MusicMate 里）的入口；下面的列表是 Apple Music 资料库里的歌单。
+                    LocalPlaylistsEntryRow()
                 }
             }
         }

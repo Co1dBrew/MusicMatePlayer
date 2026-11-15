@@ -289,10 +289,45 @@ struct ThemeStoreTests {
         #expect(harness.themes.activeThemeID == DefaultTheme.id)
         #expect(harness.themes.notice == .proThemeRevoked(themeName: BuiltInThemes.vinyl.displayName))
         #expect(harness.themes.notice?.message.contains(BuiltInThemes.vinyl.displayName) == true)
-        #expect(harness.saved == ActiveAppearance(themeId: DefaultTheme.id, appearanceMode: .dark))
+        #expect(harness.saved == ActiveAppearance(themeId: DefaultTheme.id, appearanceMode: .dark, revertedThemeId: BuiltInThemes.vinylID))
 
         harness.themes.dismissNotice()
         #expect(harness.themes.notice == nil)
+    }
+
+    @Test func regainingEntitlementRestoresTheRevertedTheme() throws {
+        let harness = ThemeHarness()
+        var applied: [String] = []
+        harness.themes.onThemeApplied = { applied.append($0.id) }
+        harness.themes.apply(themeID: BuiltInThemes.vinylID)
+        applied.removeAll()
+
+        // StoreKit 一时没返回交易：切回默认；之后权益恢复：换回原主题，提示撤掉，图标跟随照常触发。
+        harness.themes.enforceEntitlement(isPro: false)
+        #expect(harness.themes.activeThemeID == DefaultTheme.id)
+        harness.themes.enforceEntitlement(isPro: true)
+        #expect(harness.themes.activeThemeID == BuiltInThemes.vinylID)
+        #expect(harness.themes.notice == nil)
+        #expect(applied == [BuiltInThemes.vinylID])
+        #expect(harness.saved == ActiveAppearance(themeId: BuiltInThemes.vinylID))
+
+        // 记录跨启动保留：上次启动被切走，这次启动核对到 Pro 时还原。
+        harness.themes.enforceEntitlement(isPro: false)
+        let relaunched = try ThemeHarness(saved: try #require(harness.saved))
+        #expect(relaunched.themes.activeThemeID == DefaultTheme.id)
+        relaunched.themes.enforceEntitlement(isPro: true)
+        #expect(relaunched.themes.activeThemeID == BuiltInThemes.vinylID)
+    }
+
+    @Test func regainingEntitlementDoesNotOverrideTheUsersOwnChoice() {
+        let harness = ThemeHarness()
+        harness.themes.apply(themeID: BuiltInThemes.vinylID)
+        harness.themes.enforceEntitlement(isPro: false)
+        // 被切走之后用户自己选了别的主题：权益恢复时不再换回去。
+        harness.themes.apply(themeID: BuiltInThemes.noirID)
+        harness.themes.enforceEntitlement(isPro: true)
+        #expect(harness.themes.activeThemeID == BuiltInThemes.noirID)
+        #expect(harness.saved?.revertedThemeId == nil)
     }
 
     @Test func enforceEntitlementKeepsFreeTheme() {

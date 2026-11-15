@@ -44,6 +44,10 @@ final class AppEnvironment {
     /// 自然语言选曲（1.2 FR-REC-04，服务层）：端上模型把描述转成可审核的条件与搜索词，搜索与播放由用户触发。
     /// 流派候选只取 `librarySnapshot` 已有的缓存。DEBUG_PANEL 下可换模拟模型（`useMockNaturalSelection`）。整个进程只有这一个。
     let naturalSelection: NaturalSelectionService
+    /// 本机歌单与快速收藏（只存本机，不写入 Apple Music 资料库）。整个进程只有这一个。
+    let localPlaylists: LocalPlaylistStore
+    /// 听歌识曲（ShazamKit，用麦克风识别周围在放的音乐）。整个进程只有这一个。
+    let recognition: MusicRecognitionService
 
     @ObservationIgnored private let liveRepository: MusicKitRepository
     @ObservationIgnored private let liveSelectionGenerator: FoundationModelsSelectionGenerator
@@ -88,6 +92,8 @@ final class AppEnvironment {
             log: log
         )
         self.smartRules = SmartRuleStore(fileStore: store)
+        self.localPlaylists = LocalPlaylistStore(store: store, log: log)
+        self.recognition = MusicRecognitionService(recognizer: ShazamMusicRecognizer(), log: log)
         let librarySnapshot = LibrarySnapshotProvider()
         self.librarySnapshot = librarySnapshot
         let liveSelectionGenerator = FoundationModelsSelectionGenerator()
@@ -275,7 +281,13 @@ final class AppEnvironment {
                 let mockWrites = mockWriteClient ?? MockLibraryWriteClient(writeDelay: .milliseconds(150))
                 mockWriteClient = mockWrites
                 playlistGateway.replaceClient(mockWrites)
+                // 假数据下听歌识曲不用麦克风：等一小会儿后“识别出”假数据里的第一首歌。
+                recognition.replaceRecognizer(MockMusicRecognizer { [mock] in
+                    let first = try? await mock.librarySongs(LibraryQuery(limit: 1)).items.first
+                    return first.map(RecognizedSong.init(track:))
+                })
             } else {
+                recognition.replaceRecognizer(ShazamMusicRecognizer())
                 repository = liveRepository
                 auth.simulate(nil)
                 playlistGateway.replaceClient(liveWriteClient)

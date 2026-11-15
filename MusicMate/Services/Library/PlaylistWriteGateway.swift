@@ -108,6 +108,8 @@ final class PlaylistWriteGateway {
     private(set) var pendingOperationCount = 0
     /// 是否有写入在进行或排队。
     var isWriting: Bool { pendingOperationCount > 0 }
+    /// 每次写入操作改动了资料库（建了歌单，或写入、替换了曲目）就加 1；资料库页观察它来刷新歌单列表。
+    private(set) var libraryChangeCount = 0
 
     @ObservationIgnored private var client: any LibraryWriteClient
     @ObservationIgnored private let playlists: AppCreatedPlaylistStore
@@ -251,7 +253,12 @@ final class PlaylistWriteGateway {
             batches: chunks.enumerated().map { PlaylistWriteBatch(index: $0.offset, tracks: $0.element) }
         )
         pendingOperationCount += 1
-        defer { pendingOperationCount -= 1 }
+        defer {
+            pendingOperationCount -= 1
+            if report.playlistID != nil, operation == .create || report.succeeded || !report.writtenTracks.isEmpty {
+                libraryChangeCount += 1
+            }
+        }
         await queue.acquire()
         defer { queue.release() }
 

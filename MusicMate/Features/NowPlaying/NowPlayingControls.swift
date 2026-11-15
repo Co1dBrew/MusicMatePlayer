@@ -84,6 +84,11 @@ struct NowPlayingTrackInfo: View {
                         .foregroundStyle(theme.colors.textSecondary)
                         .lineLimit(lineLimit)
                 }
+                if actions.isInteractive {
+                    // 快速收藏（星标）与“添加到歌单…”：只写本机歌单，不影响 Apple Music 资料库。
+                    NowPlayingSaveButtons(track: track)
+                        .padding(.top, 4)
+                }
             } else {
                 Text("未在播放")
                     .themedFont(.title2, weight: .bold)

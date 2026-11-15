@@ -353,6 +353,79 @@ struct LibraryModelTests {
         #expect(list.phase == .idle)
     }
 
+    @Test func refreshReplacesTheFirstPageAndKeepsContentOnFailure() async {
+        let repository = FakeLibraryRepository()
+        repository.songs = (0 ..< 150).map { makeSong($0) }
+        let list = makeModel(repository).songs
+        list.loadIfNeeded()
+        await list.waitUntilIdle()
+        list.loadMore()
+        await list.waitUntilIdle()
+        #expect(list.items.count == 150)
+
+        // 资料库在别处多了一首：刷新后从第一页重新开始，新歌出现。
+        repository.songs.insert(makeSong(999), at: 0)
+        await list.refresh()
+        #expect(list.phase == .loaded)
+        #expect(list.items.count == 100)
+        #expect(list.items.first?.id == "s999")
+        #expect(list.nextOffset == 100)
+
+        // 刷新失败、被取消：保留现有内容，不显示失败页。
+        repository.nextError = .network
+        await list.refresh()
+        #expect(list.phase == .loaded)
+        #expect(list.items.count == 100)
+        repository.nextError = .cancelled
+        await list.refresh()
+        #expect(list.phase == .loaded)
+        #expect(list.items.count == 100)
+
+        // 资料库清空后刷新：显示空状态；空状态下再刷新失败才显示失败。
+        repository.songs = []
+        await list.refresh()
+        #expect(list.phase == .empty)
+        repository.nextError = .network
+        await list.refresh()
+        #expect(list.phase == .failed(.network))
+    }
+
+    @Test func playlistChangesReloadTheVisiblePlaylistListOrMarkItStale() async {
+        let repository = FakeLibraryRepository()
+        repository.playlists = [PlaylistItem(id: "p0", name: "歌单 0", source: .library)]
+        let model = makeModel(repository)
+        model.selectedKind = .playlists
+        model.activate()
+        await model.playlists.waitUntilIdle()
+        #expect(model.playlists.items.map(\.id) == ["p0"])
+
+        // 正在显示歌单：写入后立即在后台重新加载，期间保留现有内容。
+        repository.playlists.append(PlaylistItem(id: "p1", name: "歌单 1", source: .library))
+        model.playlistsDidChange()
+        #expect(model.playlists.phase == .loaded)
+        await model.playlists.waitUntilIdle()
+        #expect(model.playlists.items.map(\.id) == ["p0", "p1"])
+
+        // 没在显示歌单：只标记，不发请求；切回歌单时才重新加载。
+        model.selectedKind = .songs
+        await model.songs.waitUntilIdle()
+        repository.playlists.append(PlaylistItem(id: "p2", name: "歌单 2", source: .library))
+        let callsBefore = repository.calls.count
+        model.playlistsDidChange()
+        await model.playlists.waitUntilIdle()
+        #expect(repository.calls.count == callsBefore)
+        model.selectedKind = .playlists
+        await model.playlists.waitUntilIdle()
+        #expect(model.playlists.items.map(\.id) == ["p0", "p1", "p2"])
+
+        // 没有变化时切换种类不重复请求。
+        let callsAfter = repository.calls.count
+        model.selectedKind = .songs
+        model.selectedKind = .playlists
+        await model.playlists.waitUntilIdle()
+        #expect(repository.calls.count == callsAfter)
+    }
+
     @Test func switchingRepositoryReloadsOnlyTheVisibleKind() async {
         let first = FakeLibraryRepository()
         first.songs = [makeSong(1)]

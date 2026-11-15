@@ -117,6 +117,8 @@ private struct TabContentContainer<Content: View>: View {
         HStack(spacing: 0) {
             content
                 .environment(\.isDockedPlayerShown, showsDockedPlayer)
+                // 听歌识曲：内容区右侧约三分之一高度处的圆形按钮（不放进底部标签栏）。
+                .musicRecognitionButton(isShown: isSelected)
             if showsDockedPlayer {
                 Group {
                     if isSelected {

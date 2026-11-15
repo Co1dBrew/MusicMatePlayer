@@ -163,6 +163,7 @@ final class ThemeStore {
             activate(BuiltInThemes.defaultTheme)
             return false
         }
+        clearRevertedTheme()
         activate(theme)
         log.info(.theme, "applied theme \(Self.logLabel(for: theme))")
         onThemeApplied?(theme)
@@ -179,6 +180,7 @@ final class ThemeStore {
 
     /// 强制切回内置默认主题并保存（调试面板“强制回退默认主题”、崩溃恢复、资源失效时用）。外观策略与图标设置不变。
     func forceDefaultTheme() {
+        clearRevertedTheme()
         activate(BuiltInThemes.defaultTheme)
         log.info(.theme, "forced default theme")
     }
@@ -188,16 +190,39 @@ final class ThemeStore {
     ///
     /// 失去 Pro 且当前主题需要 Pro 时切回默认主题、保存并设置 `notice`；尚未注册的导入主题选择一并放弃（导入主题都要 Pro）。
     func enforceEntitlement(isPro: Bool) {
-        guard !isPro else { return }
+        guard !isPro else {
+            restoreRevertedTheme()
+            return
+        }
         if isLocked(activeTheme, isPro: false) {
             let name = activeTheme.displayName
+            // 记下被切走的主题：权益之后恢复（StoreKit 一时没返回交易、退款后重新购买）时还原。
+            settings.revertedThemeId = activeTheme.id
             activate(BuiltInThemes.defaultTheme)
+            persist()
             notice = .proThemeRevoked(themeName: name)
             log.info(.theme, "pro entitlement lost; reverted to default theme")
         } else if settings.themeId != activeTheme.id {
+            settings.revertedThemeId = settings.themeId
             settings.themeId = activeTheme.id
             persist()
         }
+    }
+
+    /// 权益恢复：之前因失去 Pro 被切走的主题还在、且用户之后没有自己换过主题时换回去（图标跟随主题时一并换回），
+    /// 并撤掉“已切换回默认主题”的提示。主题已不存在时只清掉记录。
+    private func restoreRevertedTheme() {
+        guard let themeID = settings.revertedThemeId else { return }
+        settings.revertedThemeId = nil
+        guard activeTheme.id == BuiltInThemes.defaultID, let theme = theme(withID: themeID) else {
+            persist()
+            return
+        }
+        activate(theme)
+        persist()
+        if case .proThemeRevoked = notice { notice = nil }
+        log.info(.theme, "pro entitlement restored; re-applied \(Self.logLabel(for: theme))")
+        onThemeApplied?(theme)
     }
 
     func dismissNotice() {
@@ -240,6 +265,13 @@ final class ThemeStore {
             settings.themeId = theme.id
             persist()
         }
+    }
+
+    /// 用户自己换了主题：不再还原之前被切走的主题。
+    private func clearRevertedTheme() {
+        guard settings.revertedThemeId != nil else { return }
+        settings.revertedThemeId = nil
+        persist()
     }
 
     private func persist() {

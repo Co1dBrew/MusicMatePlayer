@@ -41,6 +41,8 @@ struct LibraryPagedList<Item: Identifiable & Sendable, Row: View>: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        // 下拉刷新：资料库可能在“音乐”App 或其他设备上改过。
+        .refreshable { await list.refresh() }
     }
 
     @ViewBuilder
@@ -90,7 +92,9 @@ struct LibraryPagedList<Item: Identifiable & Sendable, Row: View>: View {
             MusicStatusView(
                 systemImage: "music.note.list",
                 title: String(localized: "资料库中还没有\(name)"),
-                message: String(localized: "添加到资料库的\(name)会显示在这里。")
+                message: String(localized: "添加到资料库的\(name)会显示在这里。"),
+                actionTitle: String(localized: "重新载入"),
+                action: { list.reload() }
             )
         }
     }

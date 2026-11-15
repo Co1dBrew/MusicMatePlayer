@@ -33,6 +33,7 @@ struct SettingsView: View {
             musicSection
             appearanceSection
             proSection
+            favoritesSection
             listeningLogSection
             storageSection
             helpSection
@@ -182,6 +183,41 @@ struct SettingsView: View {
         if entitlements.isPro, entitlements.restoreMessage == nil {
             router.showNotice(String(localized: "已恢复 Pro"), systemImage: "checkmark.seal")
         }
+    }
+
+    // MARK: 快速收藏
+
+    private var favoritesSection: some View {
+        let store = environment.localPlaylists
+        return Section {
+            Picker(selection: favoritesBinding) {
+                Text("自动新建“\(LocalPlaylistStore.defaultFavoritesName)”").tag(UUID?.none)
+                ForEach(store.playlists) { playlist in
+                    Text(playlist.name).tag(UUID?.some(playlist.id))
+                }
+            } label: {
+                Label("收藏到", systemImage: "star")
+                    .themedFont(.body)
+            }
+            .themedListRowBackground()
+        } header: {
+            Text("快速收藏")
+        } footer: {
+            sectionFooter("正在播放页的星标按钮会把当前歌曲加入这个歌单，再点一下移出。歌单只保存在 MusicMate 里，不会出现在“音乐”App；可在 资料库 > 歌单 > MusicMate 歌单 里新建和管理。")
+        }
+    }
+
+    private var favoritesBinding: Binding<UUID?> {
+        Binding(
+            get: { environment.localPlaylists.favoritesPlaylistID },
+            set: { id in
+                do {
+                    try environment.localPlaylists.setFavoritesPlaylist(id: id)
+                } catch {
+                    router.showNotice(error.localizedDescription, systemImage: "exclamationmark.triangle")
+                }
+            }
+        )
     }
 
     // MARK: 收听日志与隐私
