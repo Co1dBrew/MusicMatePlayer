@@ -463,6 +463,8 @@ struct LocalPlaylistPickerSheet: View {
 struct NowPlayingSaveButtons: View {
     let track: TrackItem
     @Binding var feedback: String?
+    /// 排列方向：曲目信息下方横排；竖条里的组合（`NowPlayingSaveGroup`）竖排。
+    var axis: Axis = .horizontal
 
     @Environment(LocalPlaylistStore.self) private var store: LocalPlaylistStore?
     @Environment(\.theme) private var theme
@@ -474,15 +476,17 @@ struct NowPlayingSaveButtons: View {
         if let store {
             let canSave = LocalPlaylistStore.canSave(track)
             let isFavorite = store.isFavorite(track)
-            HStack(spacing: 12) {
+            let layout = axis == .vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 Button {
                     toggleFavorite(in: store)
                 } label: {
                     Image(systemName: isFavorite ? "star.fill" : "star")
                         .contentTransition(.symbolEffect(.replace))
+                        // 写在图标上：按钮样式自己设了前景色，写在按钮外面不生效。
+                        .foregroundStyle(isFavorite ? theme.colors.accent : theme.colors.textPrimary)
                 }
                 .buttonStyle(.themedIcon(.title3))
-                .foregroundStyle(isFavorite ? theme.colors.accent : theme.colors.textPrimary)
                 .accessibilityLabel(Text(isFavorite ? "取消收藏" : "收藏"))
                 .accessibilityHint(Text(Self.favoriteHint(playlistName: store.favoritesPlaylist?.name)))
 
@@ -555,4 +559,33 @@ struct NowPlayingSaveFeedback: View {
         .lineLimit(1)
         .animation(.default, value: message)
     }
+}
+
+/// 竖条里的“收藏 / 添加到歌单”组合：两个按钮竖排，包在一块独立的玻璃底里，放在听歌识曲按钮下方（主界面与全屏播放页同一位置）。
+/// 操作对象是正在播放的曲目；没有曲目时不显示。结果用全局提示条显示。
+struct NowPlayingSaveGroup: View {
+    static let width: CGFloat = 52
+
+    @Environment(PlayerCoordinator.self) private var player: PlayerCoordinator?
+    @Environment(AppRouter.self) private var router: AppRouter?
+    @State private var feedback: String?
+
+    var body: some View {
+        if let track = player?.nowPlaying {
+            NowPlayingSaveButtons(track: track, feedback: $feedback, axis: .vertical)
+                // 竖条宽度固定，按钮不随字号放大超出竖条（同竖条里的收起按钮）。
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .padding(.vertical, 4)
+                .frame(width: Self.width)
+                .glassEffect(.regular, in: .capsule)
+                .onChange(of: feedback) { _, message in
+                    if let message { router?.showNotice(message) }
+                }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// 收藏 / 添加到歌单的按钮是否放在屏幕一侧的竖条里（有竖向栏时为 true，曲目信息里就不再放）。
+    @Entry var nowPlayingSaveButtonsInSideBar = false
 }

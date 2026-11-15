@@ -111,6 +111,8 @@ struct NowPlayingView: View {
         .screenEdgeAvoidance(isEnabled: mode.isLive)
         // 竖向栏时收起按钮放进状态栏所在的竖条（UI7）；挂在避让外面，读的是系统安全区。示例页（onClose == nil）不挂。
         .nowPlayingSideBarCloseButton(onClose: onClose)
+        // 竖向栏时“收藏 / 添加到歌单”组合也在竖条里，与主界面同一位置（收起按钮下方）。
+        .nowPlayingSideBarSaveGroup(isEnabled: mode.isLive)
         .appFeedbackHost(isActive: mode.isLive)
     }
 

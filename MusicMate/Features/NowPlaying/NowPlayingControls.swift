@@ -64,6 +64,7 @@ struct NowPlayingTrackInfo: View {
 
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.nowPlayingSaveButtonsInSideBar) private var savesInSideBar
     /// 收藏操作的结果提示（`NowPlayingSaveButtons` 写入，几秒后清空）。
     @State private var saveFeedback: String?
 
@@ -90,26 +91,12 @@ struct NowPlayingTrackInfo: View {
         VStack(alignment: alignment, spacing: 4) {
             NowPlayingStationTag(policy: source.queuePolicy)
             if let track = source.track {
-                if alignment == .center {
-                    trackText(track, lineLimit: lineLimit)
-                    if actions.isInteractive {
-                        // 快速收藏（星标）与“添加到歌单…”：只写本机歌单，不影响 Apple Music 资料库。
-                        NowPlayingSaveButtons(track: track, feedback: $saveFeedback)
-                            .padding(.top, 4)
-                    }
-                } else {
-                    // 靠左排版（常驻栏、宽布局）：两个按钮放在歌名、艺人的右侧，贴着信息块的下沿。
-                    HStack(alignment: .bottom, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            trackText(track, lineLimit: lineLimit)
-                        }
-                        Spacer(minLength: 0)
-                        if actions.isInteractive {
-                            NowPlayingSaveButtons(track: track, feedback: $saveFeedback)
-                        }
-                    }
-                }
-                if actions.isInteractive {
+                trackText(track, lineLimit: lineLimit)
+                // 快速收藏（星标）与“添加到歌单…”：只写本机歌单，不影响 Apple Music 资料库。
+                // 有竖向栏时这两个按钮在屏幕一侧的竖条里（`NowPlayingSaveGroup`），这里不再放。
+                if actions.isInteractive, !savesInSideBar {
+                    NowPlayingSaveButtons(track: track, feedback: $saveFeedback)
+                        .padding(.top, 4)
                     NowPlayingSaveFeedback(track: track, message: saveFeedback)
                 }
             } else {

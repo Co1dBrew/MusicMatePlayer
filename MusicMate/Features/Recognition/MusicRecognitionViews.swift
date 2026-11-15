@@ -16,17 +16,26 @@ extension View {
     func musicRecognitionButton(scope: MusicRecognitionButtonScope, isShown: Bool = true) -> some View {
         modifier(MusicRecognitionButtonPlacement(scope: scope, isShown: isShown))
     }
+
+    /// 全屏播放页：有竖向栏时把“收藏 / 添加到歌单”组合放进竖条，位置与主界面相同（听歌识曲按钮所在位置的下方）。
+    /// 全屏播放页的竖条里那个位置上方是收起按钮，这里不再放听歌识曲按钮。
+    func nowPlayingSideBarSaveGroup(isEnabled: Bool = true) -> some View {
+        modifier(MusicRecognitionButtonPlacement(scope: .window, isShown: isEnabled, showsRecognition: false))
+    }
 }
 
 private struct MusicRecognitionButtonPlacement: ViewModifier {
     let scope: MusicRecognitionButtonScope
     let isShown: Bool
+    var showsRecognition = true
 
     func body(content: Content) -> some View {
         if #available(iOS 27.1, *) {
-            content.modifier(EdgeAware(scope: scope, isShown: isShown))
+            content.modifier(EdgeAware(scope: scope, isShown: isShown, showsRecognition: showsRecognition))
         } else {
-            content.overlay { MusicRecognitionButtonLayer(scope: scope, verticalEdge: nil, isShown: isShown) }
+            content.overlay {
+                MusicRecognitionButtonLayer(scope: scope, verticalEdge: nil, isShown: isShown, showsRecognition: showsRecognition)
+            }
         }
     }
 
@@ -34,10 +43,22 @@ private struct MusicRecognitionButtonPlacement: ViewModifier {
     private struct EdgeAware: ViewModifier {
         let scope: MusicRecognitionButtonScope
         let isShown: Bool
+        let showsRecognition: Bool
         @Environment(\.toolbarVerticalEdge) private var verticalEdge
 
+        @ViewBuilder
         func body(content: Content) -> some View {
-            content.overlay { MusicRecognitionButtonLayer(scope: scope, verticalEdge: verticalEdge, isShown: isShown) }
+            let layer = MusicRecognitionButtonLayer(
+                scope: scope, verticalEdge: verticalEdge, isShown: isShown, showsRecognition: showsRecognition
+            )
+            if scope == .window {
+                // 有竖向栏时收藏按钮在竖条里，告诉里面的曲目信息不用再放。
+                content
+                    .environment(\.nowPlayingSaveButtonsInSideBar, isShown && verticalEdge != nil)
+                    .overlay { layer }
+            } else {
+                content.overlay { layer }
+            }
         }
     }
 }
@@ -47,14 +68,29 @@ private struct MusicRecognitionButtonLayer: View {
     /// 竖向栏所在的边；没有竖向栏为 nil。
     let verticalEdge: HorizontalEdge?
     let isShown: Bool
+    /// 是否放听歌识曲按钮；否则只留出它的位置（全屏播放页）。
+    let showsRecognition: Bool
 
     var body: some View {
         if isShown, (verticalEdge != nil) == (scope == .window) {
             GeometryReader { safe in
                 let insets = safe.safeAreaInsets
                 GeometryReader { full in
-                    MusicRecognitionButton()
-                        .position(Self.center(container: full.size, insets: insets, verticalEdge: verticalEdge))
+                    let center = Self.center(container: full.size, insets: insets, verticalEdge: verticalEdge)
+                    let side = MusicRecognitionButton.side
+                    VStack(spacing: 10) {
+                        if showsRecognition {
+                            MusicRecognitionButton()
+                        } else {
+                            Color.clear.frame(width: side, height: side).allowsHitTesting(false)
+                        }
+                        // 有竖向栏时，“收藏 / 添加到歌单”组合紧跟在下面（没有竖向栏时这两个按钮在播放器的曲目信息里）。
+                        if scope == .window {
+                            NowPlayingSaveGroup()
+                        }
+                    }
+                    .frame(width: side)
+                    .offset(x: center.x - side / 2, y: center.y - side / 2)
                 }
                 .ignoresSafeArea()
             }
