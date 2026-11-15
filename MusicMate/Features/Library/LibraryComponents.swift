@@ -300,12 +300,69 @@ struct LibraryArtistRow: View {
 struct LibraryPlaylistRow: View {
     let playlist: PlaylistItem
 
+    @Environment(AppEnvironment.self) private var environment
+
     var body: some View {
-        LibraryItemRowLayout(
-            artwork: playlist.artwork,
-            title: playlist.name,
-            subtitle: playlist.curatorName ?? playlist.shortDescription
-        )
+        HStack(spacing: 8) {
+            LibraryItemRowLayout(
+                artwork: playlist.artwork,
+                title: playlist.name,
+                subtitle: playlist.curatorName ?? playlist.shortDescription
+            )
+            PlaylistQuickPlayButton(name: playlist.name) { [repository = environment.repository] in
+                try await repository.playlistTracks(playlist)
+            }
+        }
+    }
+}
+
+/// 歌单行尾的“直接播放”按钮：不用点进歌单，从第一首能播的歌开始播放整个歌单。
+/// 资料库歌单要先取曲目（取的时候显示进度）；取不到或是空歌单时用提示条说明。
+struct PlaylistQuickPlayButton: View {
+    let name: String
+    var isDisabled = false
+    let tracks: () async throws -> [TrackItem]
+
+    @Environment(PlayerCoordinator.self) private var player
+    @Environment(AppRouter.self) private var router
+    @Environment(\.theme) private var theme
+    @State private var isLoading = false
+
+    var body: some View {
+        Button {
+            guard !isLoading else { return }
+            isLoading = true
+            Task {
+                defer { isLoading = false }
+                do {
+                    let tracks = try await tracks()
+                    guard !tracks.isEmpty else {
+                        router.showNotice(String(localized: "这个歌单还没有歌曲"), systemImage: "music.note")
+                        return
+                    }
+                    await TrackListPlayback.play(tracks, shuffled: false, player: player, router: router)
+                } catch is CancellationError {
+                } catch {
+                    router.showNotice(error.localizedDescription, systemImage: "exclamationmark.triangle")
+                }
+            }
+        } label: {
+            ZStack {
+                if isLoading {
+                    ProgressView()
+                } else {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 30))
+                        .foregroundStyle(theme.colors.accent)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.35 : 1)
+        .accessibilityLabel(Text("播放“\(name)”"))
     }
 }
 
@@ -315,14 +372,17 @@ struct LibraryLocalPlaylistRow: View {
     let isFavorites: Bool
 
     var body: some View {
-        LibraryItemRowLayout(
-            artwork: playlist.entries.first?.track.artwork,
-            title: playlist.name,
-            subtitle: LocalPlaylistText.trackCount(playlist.entries.count),
-            badge: LocalPlaylistText.badge,
-            showsStar: isFavorites
-        )
-        .accessibilityValue(Text(isFavorites ? "只保存在 MusicMate 里，快速收藏歌单" : "只保存在 MusicMate 里"))
+        HStack(spacing: 8) {
+            LibraryItemRowLayout(
+                artwork: playlist.entries.first?.track.artwork,
+                title: playlist.name,
+                subtitle: LocalPlaylistText.trackCount(playlist.entries.count),
+                badge: LocalPlaylistText.badge,
+                showsStar: isFavorites
+            )
+            .accessibilityValue(Text(isFavorites ? "只保存在 MusicMate 里，快速收藏歌单" : "只保存在 MusicMate 里"))
+            PlaylistQuickPlayButton(name: playlist.name, isDisabled: playlist.entries.isEmpty) { playlist.tracks }
+        }
     }
 }
 

@@ -32,6 +32,9 @@ nonisolated enum LibraryPaging {
 }
 
 extension LibraryContentKind {
+    /// 顶部切换的顺序：歌单在最前，其后是歌曲、专辑、艺人。
+    nonisolated static let displayOrder: [LibraryContentKind] = [.playlists, .songs, .albums, .artists]
+
     /// 顶部切换用的名称。
     nonisolated var displayName: String {
         switch self {
@@ -447,7 +450,8 @@ final class LibraryModel {
     let artists: LibraryListModel<ArtistItem>
     let playlists: LibraryListModel<PlaylistItem>
 
-    private var storedKind: LibraryContentKind = .songs
+    /// 默认先显示歌单（用户反馈：打开资料库先看到歌单，可以直接播放）。
+    private var storedKind: LibraryContentKind = .playlists
     private var storedFilterText = ""
     @ObservationIgnored private var isActive = false
 

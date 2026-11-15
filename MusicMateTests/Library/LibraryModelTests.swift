@@ -250,6 +250,7 @@ struct LibraryModelTests {
         repository.songs = (0 ..< 30).map { makeSong($0) }
         repository.albums = (0 ..< 5).map(makeAlbum)
         let model = makeModel(repository)
+        model.selectedKind = .songs
         model.activate()
         await model.songs.waitUntilIdle()
         #expect(model.songs.items.count == 30)
@@ -426,12 +427,24 @@ struct LibraryModelTests {
         #expect(repository.calls.count == callsAfter)
     }
 
+    /// 资料库默认先显示歌单，顶部顺序是 歌单 / 歌曲 / 专辑 / 艺人。
+    @Test func playlistsAreTheDefaultAndFirstKind() async {
+        let repository = FakeLibraryRepository()
+        let model = makeModel(repository)
+        #expect(model.selectedKind == .playlists)
+        #expect(LibraryContentKind.displayOrder == [.playlists, .songs, .albums, .artists])
+        model.activate()
+        await model.playlists.waitUntilIdle()
+        #expect(repository.calls.map(\.kind) == [.playlists])
+    }
+
     @Test func switchingRepositoryReloadsOnlyTheVisibleKind() async {
         let first = FakeLibraryRepository()
         first.songs = [makeSong(1)]
         let second = FakeLibraryRepository()
         second.songs = [makeSong(2), makeSong(3)]
         let model = makeModel(first)
+        model.selectedKind = .songs
         model.activate()
         await model.songs.waitUntilIdle()
         #expect(model.songs.items.map(\.id) == ["s1"])

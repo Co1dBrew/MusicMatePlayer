@@ -2,7 +2,7 @@ import SwiftUI
 
 /// “资料库”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）。
 ///
-/// - 顶部切换 歌曲 / 专辑 / 艺人 / 歌单；右上角排序菜单（只列该种类支持的排序）与方向；搜索框过滤当前列表；歌曲另有流派标签。
+/// - 顶部切换 歌单 / 歌曲 / 专辑 / 艺人（歌单在最前，也是默认种类；歌单行尾有直接播放按钮）；右上角排序菜单（只列该种类支持的排序）与方向；搜索框过滤当前列表；歌曲另有流派标签。
 /// - 固定头部（真机反馈 UI5）：大号“资料库”标题 + 分段栏（+ 流派条）在列表之上、不参与滚动，只有下面的列表上下滚动；
 ///   导航栏 inline 且不显示标题（`toolbar(removing: .title)`，只留工具栏按钮），没有大标题收缩、不会被分段栏盖住，也不会出现两个标题；
 ///   搜索固定为右上角按钮（`DefaultToolbarItem(kind: .search, placement: .topBarTrailing)` + `.searchToolbarBehavior(.minimize)`），
@@ -142,7 +142,7 @@ struct LibraryView: View {
 
             VStack(spacing: 4) {
                 Picker(selection: kindBinding) {
-                    ForEach(LibraryContentKind.allCases, id: \.self) { kind in
+                    ForEach(LibraryContentKind.displayOrder, id: \.self) { kind in
                         Text(kind.displayName).tag(kind)
                     }
                 } label: {
