@@ -67,10 +67,12 @@ final class AddToPlaylistModel {
     @ObservationIgnored private var written: [TrackRef] = []
     @ObservationIgnored private var skipped: [TrackRef] = []
 
-    init(tracks: [TrackRef], gateway: PlaylistWriteGateway) {
+    /// - Parameter suggestedName: 新歌单名称的预填值（本机歌单导入时用它的名称；超过上限的部分截掉）。
+    init(tracks: [TrackRef], gateway: PlaylistWriteGateway, suggestedName: String = "") {
         var seen = Set<TrackRef>()
         self.tracks = tracks.filter { seen.insert($0).inserted }
         self.gateway = gateway
+        newPlaylistName = String(suggestedName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxNameLength))
         reloadPlaylists()
     }
 

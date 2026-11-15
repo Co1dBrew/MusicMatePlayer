@@ -2,34 +2,86 @@ import SwiftUI
 
 /// 资料库的分页列表：按 `list.phase` 显示载入中 / 空态 / 失败（重试）/ 列表；
 /// 每行出现时检查是否需要加载下一页，列表底部显示加载进度、失败重试或条目总数。
-struct LibraryPagedList<Item: Identifiable & Sendable, Row: View>: View {
+struct LibraryPagedList<Item: Identifiable & Sendable, Row: View, Leading: View>: View {
     let list: LibraryListModel<Item>
+    /// `leading` 里的行数（歌单种类：本机歌单）。大于 0 时，资料库这一侧还在载入 / 为空 / 失败也照常显示这些行。
+    var leadingCount = 0
+    /// 排在资料库条目前面的行（同一个列表里）。
+    @ViewBuilder let leading: () -> Leading
     @ViewBuilder let row: ([Item], Int) -> Row
 
     @Environment(\.theme) private var theme
 
     var body: some View {
-        switch list.phase {
-        case .idle, .loading:
-            MusicLoadingView(title: String(localized: "正在载入\(list.kind.displayName)…"))
-        case .empty:
-            emptyState
-        case .failed(let error):
-            MusicStatusView(
-                systemImage: "exclamationmark.triangle",
-                title: String(localized: "载入\(list.kind.displayName)失败"),
-                message: error.localizedDescription,
-                actionTitle: String(localized: "重试"),
-                action: { list.retry() }
-            )
-        case .loaded:
-            loadedList
+        if leadingCount > 0, list.phase != .loaded {
+            leadingOnlyList
+        } else {
+            switch list.phase {
+            case .idle, .loading:
+                MusicLoadingView(title: String(localized: "正在载入\(list.kind.displayName)…"))
+            case .empty:
+                emptyState
+            case .failed(let error):
+                MusicStatusView(
+                    systemImage: "exclamationmark.triangle",
+                    title: String(localized: "载入\(list.kind.displayName)失败"),
+                    message: error.localizedDescription,
+                    actionTitle: String(localized: "重试"),
+                    action: { list.retry() }
+                )
+            case .loaded:
+                loadedList
+            }
         }
+    }
+
+    /// 只有 `leading` 的行可显示时（资料库这一侧还没有内容）：这些行 + 一行资料库的状态。
+    private var leadingOnlyList: some View {
+        List {
+            leading()
+            Group {
+                switch list.phase {
+                case .idle, .loading:
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("正在载入资料库中的\(list.kind.displayName)…")
+                            .themedFont(.footnote)
+                            .foregroundStyle(theme.colors.textSecondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                case .failed(let error):
+                    Button {
+                        list.retry()
+                    } label: {
+                        Label(
+                            String(localized: "载入资料库中的\(list.kind.displayName)失败：\(error.localizedDescription) 点按重试"),
+                            systemImage: "arrow.clockwise"
+                        )
+                        .themedFont(.footnote)
+                        .foregroundStyle(theme.colors.accent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                case .empty, .loaded:
+                    Text("共 \(leadingCount) 项")
+                        .themedFont(.footnote)
+                        .foregroundStyle(theme.colors.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+            }
+            .themedListRowBackground()
+            .listRowSeparator(.hidden)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .refreshable { await list.refresh() }
     }
 
     private var loadedList: some View {
         let items = list.items
         return List {
+            leading()
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 row(items, index)
                     .themedListRowBackground()
@@ -64,7 +116,7 @@ struct LibraryPagedList<Item: Identifiable & Sendable, Row: View>: View {
                 .accessibilityLabel(Text("正在载入更多"))
                 .onAppear { list.loadMore() }
         } else {
-            Text("共 \(list.items.count) 项")
+            Text("共 \(list.items.count + leadingCount) 项")
                 .themedFont(.footnote)
                 .foregroundStyle(theme.colors.textSecondary)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -97,6 +149,12 @@ struct LibraryPagedList<Item: Identifiable & Sendable, Row: View>: View {
                 action: { list.reload() }
             )
         }
+    }
+}
+
+extension LibraryPagedList where Leading == EmptyView {
+    init(list: LibraryListModel<Item>, @ViewBuilder row: @escaping ([Item], Int) -> Row) {
+        self.init(list: list, leadingCount: 0, leading: { EmptyView() }, row: row)
     }
 }
 
@@ -251,12 +309,32 @@ struct LibraryPlaylistRow: View {
     }
 }
 
-/// 专辑 / 艺人 / 歌单行的共用外观：封面 + 标题 + 副标题。
+/// 歌单列表里的本机歌单行：外观同资料库歌单，名称后带“仅 MusicMate”角标；快速收藏歌单另带星标。
+struct LibraryLocalPlaylistRow: View {
+    let playlist: LocalPlaylist
+    let isFavorites: Bool
+
+    var body: some View {
+        LibraryItemRowLayout(
+            artwork: playlist.entries.first?.track.artwork,
+            title: playlist.name,
+            subtitle: LocalPlaylistText.trackCount(playlist.entries.count),
+            badge: LocalPlaylistText.badge,
+            showsStar: isFavorites
+        )
+        .accessibilityValue(Text(isFavorites ? "只保存在 MusicMate 里，快速收藏歌单" : "只保存在 MusicMate 里"))
+    }
+}
+
+/// 专辑 / 艺人 / 歌单行的共用外观：封面 + 标题（+ 角标、星标）+ 副标题。
 private struct LibraryItemRowLayout: View {
     let artwork: ArtworkSource?
     let title: String
     var subtitle: String?
     var circular = false
+    /// 标题后的小角标（本机歌单用）。
+    var badge: String?
+    var showsStar = false
 
     @Environment(\.theme) private var theme
 
@@ -268,10 +346,28 @@ private struct LibraryItemRowLayout: View {
                 ArtworkView(source: artwork, size: 56)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .themedFont(.body, weight: .medium)
-                    .foregroundStyle(theme.colors.textPrimary)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(title)
+                        .themedFont(.body, weight: .medium)
+                        .foregroundStyle(theme.colors.textPrimary)
+                        .lineLimit(1)
+                    if let badge {
+                        Text(badge)
+                            .themedFont(.caption2, weight: .semibold)
+                            .foregroundStyle(theme.colors.accent)
+                            .lineLimit(1)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(theme.colors.accent.opacity(0.15)))
+                            .fixedSize()
+                    }
+                    if showsStar {
+                        Image(systemName: "star.fill")
+                            .themedFont(.caption)
+                            .foregroundStyle(theme.colors.accent)
+                            .accessibilityHidden(true)
+                    }
+                }
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .themedFont(.subheadline)

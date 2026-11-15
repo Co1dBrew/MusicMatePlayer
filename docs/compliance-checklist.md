@@ -33,6 +33,7 @@ PRD 第 14 节要求 1.0 提审前完成 4.5.2、5.1、2.5.2、2.5.19 的核对�
 4. 内购由 Apple 处理，App 只在本机核对权益，不把购买记录发往自有服务器。
 5. 1.1 起的收听日志默认关闭，用户开启后只存在端上（不参与 iCloud / 电脑备份），不上传、不同步，仍属未收集，`PrivacyInfo.xcprivacy` 不需要改；有任何上传或同步都要重新申报。
 6. 1.2 的推荐与自然语言选曲不改变结论：Apple Music 个性化推荐、相似艺人与电台由 MusicKit 直接向 Apple Music 请求（与搜索、播放相同，开发者接触不到）；“根据本地规则”的推荐只读本机收听日志与资料库，在设备上计算，结果不离开设备；自然语言选曲的描述由设备上的 Apple 端上模型（FoundationModels）处理，不上传，App 不保存、不写日志。仍属未收集，`PrivacyInfo.xcprivacy` 不需要改；改用服务器端模型、上传描述或推荐数据，都要重新申报。
+7. 1.3 的 MusicMate 歌单、快速收藏只存在本机（`localPlaylists.json`），不上传、不同步，仍属未收集；“导入到 Apple Music…”经 MusicKit 写入用户自己的资料库，与 1.1 的“加入歌单”相同。听歌识曲用麦克风：声音由 ShazamKit 在设备上转成识别特征，再由系统交给 Apple 的 Shazam 服务匹配，App 不保存、不上传录音，也不保留识别历史，开发者接触不到音频与识别请求。**待核**：提审前按 Apple 当时的说明确认 ShazamKit 的使用不需要在隐私营养标签里申报“音频数据”（依据：数据不到开发者手里）；`PrivacyInfo.xcprivacy` 目前没有改。
 
 ## 附录 B：NSAppleMusicUsageDescription 现文案
 
@@ -44,3 +45,14 @@ PRD 第 14 节要求 1.0 提审前完成 4.5.2、5.1、2.5.2、2.5.19 的核对�
   - 如提供英文界面，需要英文本地化。参考译文：“MusicMate uses Apple Music to search and play songs, browse your library, and get personalized recommendations. Your library and listening history stay on this device and are never uploaded or sold.”
   - 1.2 发布前确认三个构建配置都已换成上面的文案。
   - D5 定案后，同步替换文案里的产品名。
+
+## 附录 C：NSMicrophoneUsageDescription（1.3 起）
+
+- 用途：只有“听歌识曲”用麦克风，用户点按悬浮按钮后才开始，一次识别结束（匹配、没有匹配、失败、关闭面板）即停止。
+- 位置：`MusicMate.xcodeproj/project.pbxproj` 的 App target 级 `INFOPLIST_KEY_NSMicrophoneUsageDescription`，三个构建配置各有一份。
+- 能力：开发者后台的 App ID 需要开启 ShazamKit 服务（已开启）。
+- 待核：
+  - 提审前确认三个构建配置的文案一致，并写明“只用于识别周围正在播放的音乐，不保存录音”这层意思。
+  - 如提供英文界面，需要英文本地化。
+  - 真机确认识别时是否打断本 App 正在播放的音乐（M0 K5）；会打断的话，在识别面板或帮助里说明。
+  - 用户拒绝麦克风权限时，识别面板给出“打开系统设置”的入口（已实现，M0 K6 验证）。

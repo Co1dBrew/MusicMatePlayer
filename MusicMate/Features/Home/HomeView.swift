@@ -5,13 +5,15 @@ import SwiftUI
 /// （原“今日主题推荐”区块按真机反馈 UI5 删除。）
 /// - 进入首页、下拉刷新只读数据，不发任何播放命令；只有用户点“继续播放”、某首歌或电台卡片才开播（冷启动恢复的队列保持暂停）。
 /// - “最近播放”与“为你推荐”需要音乐权限，各自单独包一个 `MusicAccessGate`（嵌入样式：没有权限时只在该区块显示一张紧凑的说明卡片）；
-///   继续播放卡片没有权限也显示。
+///   继续播放卡片没有权限也显示；右侧有常驻“正在播放”栏（宽布局）时不显示。
 /// - “为你推荐”区块（`HomeRecommendationsSection`）只显示 Apple Music 推荐第一个货架的前几项，“查看全部”推入整页 `RecommendationsView`；
 ///   状态用 `RecommendationsModel`（只加载 Apple 那一块），下拉刷新与最近播放一起刷新。
 struct HomeView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(PlayerCoordinator.self) private var player
     @Environment(MusicAuthService.self) private var auth
+    /// 右侧是否显示着常驻“正在播放”栏（宽布局）。
+    @Environment(\.isDockedPlayerShown) private var isDockedPlayerShown
     @State private var model = HomeModel()
     /// “为你推荐”区块：只用到 Apple Music 推荐（`loadAppleIfNeeded()` / `refreshApple()`）。
     @State private var recommendations = RecommendationsModel()
@@ -25,7 +27,8 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                if let card = ContinuePlayingCardState(player: player) {
+                // 有常驻栏时不显示：常驻栏里已经是同一首歌和播放按钮（用户反馈：重复、占地方）。
+                if !isDockedPlayerShown, let card = ContinuePlayingCardState(player: player) {
                     ContinuePlayingCard(state: card) {
                         Task { await model.continuePlaying(with: player) }
                     }

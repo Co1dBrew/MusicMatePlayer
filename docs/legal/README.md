@@ -109,6 +109,8 @@ Apple 所说的“收集”，是指数据被传出设备，并且开发者或�
 | 收听日志（1.1 起） | 默认关闭，用户开启后只记录在本 App 内的播放（歌曲 ID 与 ISRC、开始时间、收听时长、结束方式）；只存在本机，不参与 iCloud / 电脑备份，保留最近 365 天、最多 5 万条，用户可随时清除 | 不离开设备：不上传、不同步，诊断日志也不含 |
 | 推荐（1.2 起） | Apple Music 个性化推荐、相似艺人与电台经 MusicKit 向 Apple Music 请求；“根据本地规则”的推荐只读本机的收听日志与资料库，在设备上计算 | 请求由系统直接发给 Apple Music，开发者接触不到；本地推荐的数据与结果不离开设备 |
 | 自然语言选曲的描述（1.2 起） | 由设备上的 Apple 端上模型（FoundationModels）处理；App 不保存、不写日志 | 不离开设备 |
+| MusicMate 歌单、快速收藏（1.3 起） | 只存在本机的 App 容器里；“导入到 Apple Music…”由用户确认后经 MusicKit 写入用户自己的资料库 | 不离开设备；写入资料库的请求由系统直接发给 Apple Music |
+| 听歌识曲的声音（1.3 起） | 用户点按后才用麦克风；ShazamKit 在设备上把声音转成识别特征，由系统交给 Apple 的 Shazam 服务匹配；App 不保存、不上传录音，不保留识别历史 | 开发者接触不到音频和识别请求（提审前按 Apple 当时的说明再核对一次） |
 | 广告、统计、追踪 | 没有任何第三方 SDK，也没有自有服务器 | 没有数据流出 |
 
 填写方法：App Store Connect → App 隐私 → 数据收集，问题“你或你的第三方合作伙伴是否从此 App 收集数据？”（Do you or your third-party partners collect data from this app?）选 **“否，我们不从此 App 收集数据”**，保存后发布。商店页会显示“未收集数据”（Data Not Collected）；App 不追踪，所以也不需要 ATT 弹窗。这与 `PrivacyInfo.xcprivacy` 一致（`NSPrivacyTracking` 为 false，`NSPrivacyCollectedDataTypes` 为空）。

@@ -110,3 +110,21 @@ struct LocalPlaylistStoreTests {
         #expect(track.source == .catalog)
     }
 }
+
+@MainActor
+struct LocalPlaylistLibraryRowsTests {
+    private func playlist(_ name: String) -> LocalPlaylist {
+        LocalPlaylist(id: UUID(), name: name, createdAt: Date(timeIntervalSince1970: 0))
+    }
+
+    @Test func emptyFilterShowsAll() {
+        let all = [playlist("我的收藏"), playlist("Road Trip")]
+        #expect(LocalPlaylistLibraryRows.visible(all, filterText: "  ").map(\.name) == ["我的收藏", "Road Trip"])
+    }
+
+    @Test func filterMatchesNameIgnoringCase() {
+        let all = [playlist("我的收藏"), playlist("Road Trip")]
+        #expect(LocalPlaylistLibraryRows.visible(all, filterText: "road").map(\.name) == ["Road Trip"])
+        #expect(LocalPlaylistLibraryRows.visible(all, filterText: "没有").isEmpty)
+    }
+}

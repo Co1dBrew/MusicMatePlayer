@@ -25,6 +25,8 @@ struct LibraryView: View {
     @State private var isShowingAddToPlaylist = false
     @State private var isShowingSmartRules = false
     @State private var isShowingDuplicates = false
+    /// 本机歌单的新建 / 重命名 / 删除弹窗状态。
+    @State private var localPlaylistEditing = LocalPlaylistEditing()
 
     var body: some View {
         MusicAccessGate(requirement: .library) {
@@ -79,6 +81,7 @@ struct LibraryView: View {
         .searchable(text: $model.filterText, prompt: Text("筛选\(model.selectedKind.displayName)"))
         .searchToolbarBehavior(.minimize)
         .toolbar { toolbarContent }
+        .localPlaylistEditing($localPlaylistEditing)
         .navigationDestination(isPresented: $isShowingSmartRules) {
             SmartRuleListView(presentsSampleEditor: presentsSampleEditor)
                 .extendsToDockedPlayer()
@@ -112,6 +115,15 @@ struct LibraryView: View {
                         .disabled(model.songs.items.isEmpty)
                 }
             }
+            if model.selectedKind == .playlists {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        localPlaylistEditing.beginCreating()
+                    } label: {
+                        Label("新建 MusicMate 歌单", systemImage: "plus")
+                    }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) { sortMenu }
         }
         // 搜索固定为右上角按钮（iPad 原本如此）：iPhone 默认放在导航栏抽屉里，会排到固定的“资料库”标题上面。
@@ -142,10 +154,6 @@ struct LibraryView: View {
 
                 if model.selectedKind == .songs, !model.songs.genreOptions.isEmpty {
                     LibraryGenreChips(list: model.songs)
-                }
-                if model.selectedKind == .playlists {
-                    // 本机歌单（只存在 MusicMate 里）的入口；下面的列表是 Apple Music 资料库里的歌单。
-                    LocalPlaylistsEntryRow()
                 }
             }
         }
@@ -199,7 +207,15 @@ struct LibraryView: View {
                 }
             }
         case .playlists:
-            LibraryPagedList(list: model.playlists) { playlists, index in
+            // 本机歌单（只存在 MusicMate 里，带“仅 MusicMate”角标）和资料库歌单在同一个列表里，本机歌单在前。
+            LibraryPagedList(
+                list: model.playlists,
+                leadingCount: LocalPlaylistLibraryRows.visible(
+                    environment.localPlaylists.playlists, filterText: model.filterText
+                ).count
+            ) {
+                LocalPlaylistLibraryRows(filterText: model.filterText, editing: $localPlaylistEditing)
+            } row: { playlists, index in
                 NavigationLink(value: MusicDetailRoute.playlist(playlists[index])) {
                     LibraryPlaylistRow(playlist: playlists[index])
                 }

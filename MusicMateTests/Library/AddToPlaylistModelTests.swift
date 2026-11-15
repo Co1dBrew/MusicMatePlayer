@@ -32,6 +32,24 @@ struct AddToPlaylistModelTests {
         #expect(model.playlists.map(\.id) == [id])
     }
 
+    @Test("预填名称（本机歌单导入）：去掉首尾空白、超过上限的部分截掉，可直接新建同名歌单")
+    func prefillsSuggestedName() async throws {
+        let h = LibraryWriteHarness()
+        let model = AddToPlaylistModel(tracks: h.refs([1, 2]), gateway: h.gateway, suggestedName: "  我的收藏 ")
+        #expect(model.newPlaylistName == "我的收藏")
+        #expect(model.canCreatePlaylist)
+        model.chooseNewPlaylist()
+        await model.confirm()
+        let id = try #require(model.result?.playlistID)
+        #expect(h.client.name(ofPlaylist: id) == "我的收藏")
+        #expect(h.client.tracks(inPlaylist: id) == h.refs([1, 2]))
+
+        let long = String(repeating: "长", count: AddToPlaylistModel.maxNameLength + 20)
+        let truncated = AddToPlaylistModel(tracks: h.refs([1]), gateway: h.gateway, suggestedName: long)
+        #expect(truncated.newPlaylistName.count == AddToPlaylistModel.maxNameLength)
+        #expect(truncated.newNameIssue == nil)
+    }
+
     @Test("加入已有歌单：所选去重，追加在原有歌曲之后，解析不到的跳过，不新建歌单")
     func appendsToExistingPlaylist() async throws {
         let h = LibraryWriteHarness()

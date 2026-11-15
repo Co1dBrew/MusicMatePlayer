@@ -1,211 +1,145 @@
 import SwiftUI
 
-// MARK: - 入口（资料库 > 歌单）
-
-/// 资料库“歌单”种类顶部的入口行：进入本机歌单列表。
-struct LocalPlaylistsEntryRow: View {
-    @Environment(LocalPlaylistStore.self) private var store
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        NavigationLink {
-            LocalPlaylistListView()
-                .extendsToDockedPlayer()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "star.square.on.square")
-                    .themedFont(.title3)
-                    .foregroundStyle(theme.colors.accent)
-                    .frame(minWidth: 32)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("MusicMate 歌单")
-                        .themedFont(.body, weight: .medium)
-                        .foregroundStyle(theme.colors.textPrimary)
-                    Text(LocalPlaylistText.entrySummary(count: store.playlists.count))
-                        .themedFont(.footnote)
-                        .foregroundStyle(theme.colors.textSecondary)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .themedFont(.footnote, weight: .semibold)
-                    .foregroundStyle(theme.colors.textSecondary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
+// MARK: - 资料库 > 歌单 里的本机歌单
 
 nonisolated enum LocalPlaylistText {
-    static func entrySummary(count: Int) -> String {
-        count == 0
-            ? String(localized: "只保存在本 App 里，不会出现在“音乐”App")
-            : String(localized: "\(count) 个歌单 · 只保存在本 App 里")
-    }
+    /// 歌单名称后的角标：与 Apple Music 资料库里的歌单区分。
+    static var badge: String { String(localized: "仅 MusicMate") }
 
     static func trackCount(_ count: Int) -> String {
         count == 0 ? String(localized: "还没有歌曲") : String(localized: "\(count) 首歌")
     }
 }
 
-// MARK: - 歌单列表
+/// 本机歌单的新建 / 重命名 / 删除流程状态（弹窗由 `localPlaylistEditing(_:)` 显示）。
+struct LocalPlaylistEditing {
+    var isCreating = false
+    var renaming: LocalPlaylist?
+    var deleting: LocalPlaylist?
+    var nameDraft = ""
 
-/// 本机歌单列表：新建、重命名、删除、设为快速收藏的目标。
-struct LocalPlaylistListView: View {
-    @Environment(LocalPlaylistStore.self) private var store
-    @Environment(AppRouter.self) private var router
-    @Environment(\.theme) private var theme
-
-    @State private var isCreating = false
-    @State private var renaming: LocalPlaylist?
-    @State private var deleting: LocalPlaylist?
-    @State private var nameDraft = ""
-
-    var body: some View {
-        List {
-            if store.playlists.isEmpty {
-                MusicStatusView(
-                    systemImage: "music.note.list",
-                    title: String(localized: "还没有歌单"),
-                    message: String(localized: "这里的歌单只保存在 MusicMate 里，不会出现在“音乐”App，可以随时增删。"),
-                    actionTitle: String(localized: "新建歌单"),
-                    action: beginCreating
-                )
-                .frame(maxWidth: .infinity)
-                .listRowSeparator(.hidden)
-                .themedListRowBackground()
-            } else {
-                Section {
-                    ForEach(store.playlists) { playlist in
-                        NavigationLink {
-                            LocalPlaylistDetailView(playlistID: playlist.id)
-                                .extendsToDockedPlayer()
-                        } label: {
-                            row(playlist)
-                        }
-                        .themedListRowBackground()
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) { deleting = playlist } label: {
-                                Label("删除", systemImage: "trash")
-                            }
-                            Button { beginRenaming(playlist) } label: {
-                                Label("重命名", systemImage: "pencil")
-                            }
-                        }
-                        .contextMenu {
-                            if store.favoritesPlaylistID != playlist.id {
-                                Button { setFavorites(playlist) } label: {
-                                    Label("设为快速收藏歌单", systemImage: "star")
-                                }
-                            }
-                            Button { beginRenaming(playlist) } label: {
-                                Label("重命名", systemImage: "pencil")
-                            }
-                            Button(role: .destructive) { deleting = playlist } label: {
-                                Label("删除", systemImage: "trash")
-                            }
-                        }
-                    }
-                } footer: {
-                    Text("这些歌单只保存在 MusicMate 里，不会出现在“音乐”App 或其他设备上。带星标的是快速收藏歌单，可在 设置 > 快速收藏 里更改。")
-                }
-            }
-        }
-        .musicListStyle()
-        .navigationTitle(Text("MusicMate 歌单"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: beginCreating) {
-                    Label("新建歌单", systemImage: "plus")
-                }
-            }
-        }
-        .alert(Text("新建歌单"), isPresented: $isCreating) {
-            TextField(text: $nameDraft, prompt: Text("歌单名称")) { Text("歌单名称") }
-            Button("新建") { create() }
-            Button("取消", role: .cancel) {}
-        }
-        .alert(Text("重命名歌单"), isPresented: renamingBinding) {
-            TextField(text: $nameDraft, prompt: Text("歌单名称")) { Text("歌单名称") }
-            Button("保存") { rename() }
-            Button("取消", role: .cancel) {}
-        }
-        .confirmationDialog(
-            Text("删除“\(deleting?.name ?? "")”？"),
-            isPresented: deletingBinding,
-            titleVisibility: .visible
-        ) {
-            Button("删除歌单", role: .destructive) { delete() }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("歌单和里面的歌曲记录会从 MusicMate 里删除，不影响你的 Apple Music 资料库。")
-        }
-    }
-
-    private func row(_ playlist: LocalPlaylist) -> some View {
-        HStack(spacing: 12) {
-            ArtworkView(source: playlist.entries.first?.track.artwork, size: 48)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(playlist.name)
-                    .themedFont(.body, weight: .medium)
-                    .foregroundStyle(theme.colors.textPrimary)
-                    .lineLimit(1)
-                Text(LocalPlaylistText.trackCount(playlist.entries.count))
-                    .themedFont(.footnote)
-                    .foregroundStyle(theme.colors.textSecondary)
-            }
-            Spacer(minLength: 8)
-            if store.favoritesPlaylistID == playlist.id {
-                Image(systemName: "star.fill")
-                    .foregroundStyle(theme.colors.accent)
-                    .accessibilityLabel(Text("快速收藏歌单"))
-            }
-        }
-    }
-
-    private var renamingBinding: Binding<Bool> {
-        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
-    }
-
-    private var deletingBinding: Binding<Bool> {
-        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
-    }
-
-    private func beginCreating() {
+    mutating func beginCreating() {
         nameDraft = ""
         isCreating = true
     }
 
-    private func beginRenaming(_ playlist: LocalPlaylist) {
+    mutating func beginRenaming(_ playlist: LocalPlaylist) {
         nameDraft = playlist.name
         renaming = playlist
     }
+}
 
-    private func create() {
-        report { try store.createPlaylist(name: nameDraft) }
+/// 资料库“歌单”列表里的本机歌单行：和 Apple Music 资料库的歌单排在同一个列表里（在最前面，最近创建的在前），
+/// 名称后带“仅 MusicMate”角标。左滑或长按：重命名、删除、设为快速收藏歌单。
+struct LocalPlaylistLibraryRows: View {
+    /// 资料库的筛选词（按名称筛选）。
+    let filterText: String
+    @Binding var editing: LocalPlaylistEditing
+
+    @Environment(LocalPlaylistStore.self) private var store
+    @Environment(AppRouter.self) private var router
+
+    /// 筛选后要显示的本机歌单（名称包含筛选词，不分大小写；筛选词为空时全部）。
+    nonisolated static func visible(_ playlists: [LocalPlaylist], filterText: String) -> [LocalPlaylist] {
+        let term = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return playlists }
+        return playlists.filter { $0.name.localizedCaseInsensitiveContains(term) }
     }
 
-    private func rename() {
-        guard let playlist = renaming else { return }
-        report { try store.rename(id: playlist.id, to: nameDraft) }
-    }
-
-    private func delete() {
-        guard let playlist = deleting else { return }
-        report { try store.delete(id: playlist.id) }
+    var body: some View {
+        ForEach(Self.visible(store.playlists, filterText: filterText)) { playlist in
+            NavigationLink {
+                LocalPlaylistDetailView(playlistID: playlist.id)
+                    .extendsToDockedPlayer()
+            } label: {
+                LibraryLocalPlaylistRow(playlist: playlist, isFavorites: store.favoritesPlaylistID == playlist.id)
+            }
+            .themedListRowBackground()
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) { editing.deleting = playlist } label: {
+                    Label("删除", systemImage: "trash")
+                }
+                Button { editing.beginRenaming(playlist) } label: {
+                    Label("重命名", systemImage: "pencil")
+                }
+            }
+            .contextMenu {
+                if store.favoritesPlaylistID != playlist.id {
+                    Button { setFavorites(playlist) } label: {
+                        Label("设为快速收藏歌单", systemImage: "star")
+                    }
+                }
+                Button { editing.beginRenaming(playlist) } label: {
+                    Label("重命名", systemImage: "pencil")
+                }
+                Button(role: .destructive) { editing.deleting = playlist } label: {
+                    Label("删除", systemImage: "trash")
+                }
+            }
+        }
     }
 
     private func setFavorites(_ playlist: LocalPlaylist) {
-        report {
+        do {
             try store.setFavoritesPlaylist(id: playlist.id)
             router.showNotice(String(localized: "快速收藏将加入“\(playlist.name)”"), systemImage: "star.fill")
+        } catch {
+            router.showNotice(error.localizedDescription, systemImage: "exclamationmark.triangle")
         }
+    }
+}
+
+extension View {
+    /// 本机歌单的新建 / 重命名 / 删除弹窗（状态在 `LocalPlaylistEditing`）。
+    func localPlaylistEditing(_ editing: Binding<LocalPlaylistEditing>) -> some View {
+        modifier(LocalPlaylistEditingAlerts(editing: editing))
+    }
+}
+
+private struct LocalPlaylistEditingAlerts: ViewModifier {
+    @Binding var editing: LocalPlaylistEditing
+
+    @Environment(LocalPlaylistStore.self) private var store
+    @Environment(AppRouter.self) private var router
+
+    func body(content: Content) -> some View {
+        content
+            .alert(Text("新建 MusicMate 歌单"), isPresented: $editing.isCreating) {
+                TextField(text: $editing.nameDraft, prompt: Text("歌单名称")) { Text("歌单名称") }
+                Button("新建") { report { try store.createPlaylist(name: editing.nameDraft) } }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("只保存在 MusicMate 里，不会出现在“音乐”App；之后可以在歌单里导入到 Apple Music。")
+            }
+            .alert(Text("重命名歌单"), isPresented: renamingBinding) {
+                TextField(text: $editing.nameDraft, prompt: Text("歌单名称")) { Text("歌单名称") }
+                Button("保存") {
+                    guard let playlist = editing.renaming else { return }
+                    report { try store.rename(id: playlist.id, to: editing.nameDraft) }
+                }
+                Button("取消", role: .cancel) {}
+            }
+            .confirmationDialog(
+                Text("删除“\(editing.deleting?.name ?? "")”？"),
+                isPresented: deletingBinding,
+                titleVisibility: .visible
+            ) {
+                Button("删除歌单", role: .destructive) {
+                    guard let playlist = editing.deleting else { return }
+                    report { try store.delete(id: playlist.id) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("歌单和里面的歌曲记录会从 MusicMate 里删除，不影响你的 Apple Music 资料库。")
+            }
+    }
+
+    private var renamingBinding: Binding<Bool> {
+        Binding(get: { editing.renaming != nil }, set: { if !$0 { editing.renaming = nil } })
+    }
+
+    private var deletingBinding: Binding<Bool> {
+        Binding(get: { editing.deleting != nil }, set: { if !$0 { editing.deleting = nil } })
     }
 
     private func report(_ work: () throws -> Void) {
@@ -219,10 +153,19 @@ struct LocalPlaylistListView: View {
 
 // MARK: - 歌单详情
 
-/// 本机歌单的内容：播放 / 随机播放、点歌播放；“编辑”里删除、拖动排序。
+/// 本机歌单的内容：播放 / 随机播放、点歌播放；“编辑”里删除、拖动排序；
+/// “导入到 Apple Music…”把里面的歌写进资料库歌单（新建同名歌单，或加入 MusicMate 创建过的歌单；`AddToPlaylistSheet`）。
 struct LocalPlaylistDetailView: View {
     let playlistID: UUID
 
+    @Environment(AppEnvironment.self) private var environment
+    /// 正在进行的“导入到 Apple Music”流程（非 nil 时弹出面板）。
+    @State private var export: ExportSession?
+
+    private struct ExportSession: Identifiable {
+        let id = UUID()
+        let model: AddToPlaylistModel
+    }
     @Environment(LocalPlaylistStore.self) private var store
     @Environment(PlayerCoordinator.self) private var player
     @Environment(AppRouter.self) private var router
@@ -272,6 +215,18 @@ struct LocalPlaylistDetailView: View {
         .onChange(of: playlist == nil) { _, isGone in
             if isGone { dismiss() }
         }
+        .sheet(item: $export) { session in
+            AddToPlaylistSheet(model: session.model)
+        }
+    }
+
+    /// 导入到 Apple Music：歌单里的全部歌曲（显示顺序），新歌单名称预填为本机歌单的名称。本机歌单本身不变。
+    private func beginExport(_ playlist: LocalPlaylist) {
+        export = ExportSession(model: AddToPlaylistModel(
+            tracks: playlist.entries.map(\.ref),
+            gateway: environment.playlistGateway,
+            suggestedName: playlist.name
+        ))
     }
 
     private func header(_ playlist: LocalPlaylist, tracks: [TrackItem]) -> some View {
@@ -280,7 +235,7 @@ struct LocalPlaylistDetailView: View {
                 Text(playlist.name)
                     .themedFont(.title2, weight: .bold)
                     .foregroundStyle(theme.colors.textPrimary)
-                Text(LocalPlaylistText.trackCount(tracks.count) + " · " + String(localized: "只保存在本 App 里"))
+                Text(LocalPlaylistText.trackCount(tracks.count) + " · " + String(localized: "只保存在 MusicMate 里"))
                     .themedFont(.footnote)
                     .foregroundStyle(theme.colors.textSecondary)
             }
@@ -299,6 +254,15 @@ struct LocalPlaylistDetailView: View {
                     }
                     .buttonStyle(.themedPrimary)
                 }
+                Button {
+                    beginExport(playlist)
+                } label: {
+                    Label("导入到 Apple Music…", systemImage: "square.and.arrow.up.on.square")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(theme.colors.accent)
+                .accessibilityHint(Text("把这个歌单里的歌写进 Apple Music 资料库的歌单"))
             }
         }
         .padding(.vertical, 4)

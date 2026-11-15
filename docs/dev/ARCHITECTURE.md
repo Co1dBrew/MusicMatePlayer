@@ -100,6 +100,14 @@
   - 指令与提示在 `NaturalSelectionPrompt.swift`：时间 / 次数类说法直接用对应 kind（不设 isNegated），排除流派 / 艺人用 genre / artist + isNegated；流派优先原样取候选；条件按 AND 组合，不取反的流派条件最多一个；搜索词 1–3 个短关键词；说了数量才填 targetCount；summary 一句中文；不输出网址与指令；描述无法表达成条件时只给搜索词。用户描述放在书名号里并声明只当作描述。
   - `MockSelectionGenerator`（`#if DEBUG_PANEL`）：按关键词给确定草稿（“深夜 / 写代码 / 专注” → 候选里的电子 / 氛围类流派 + lofi、chillhop；“很久没听” → 最近 90 天未播放 + 播放 ≥ 5 次；“不要 X” → 艺人不是 X；“N 首” → targetCount；其他只给搜索词），可设 `availability`、`failNextRequest(with:)`、`delay`。
 
+### 本机歌单与听歌识曲（1.3）
+
+- `LocalPlaylistStore`（`Services/Library/`，@MainActor @Observable，AppEnvironment 持有唯一实例）：MusicMate 歌单与快速收藏目标的唯一状态源，只读写 `localPlaylists.json`，不访问 MusicKit。每次修改先保存、成功后才更新内存；失败抛 `LocalPlaylistError.saveFailed`。条目存曲目引用和显示信息（标题、艺人、封面网址），离线也能显示；播放时把 `TrackItem` 交给播放器，由引擎按 `ref` 解析。
+- 显示：本机歌单不进 `LibraryModel`，而是作为 `LibraryPagedList` 的 `leading` 行排在资料库歌单前面（`LocalPlaylistLibraryRows`），所以排序菜单只作用于资料库歌单；筛选词对两者都生效。
+- 导入到 Apple Music：`LocalPlaylistDetailView` 用歌单里的 `TrackRef` 建一个 `AddToPlaylistModel`（`suggestedName` 预填歌单名），之后与“加入歌单”完全相同，经 `PlaylistWriteGateway` 写入；写入成功后 `libraryChangeCount` 变化，资料库歌单列表重新载入。导入是复制，不建立同步关系。
+- `MusicRecognitionService`（`Services/Recognition/`，@MainActor @Observable）：听歌识曲的状态机（idle / listening / matched / noMatch / microphoneDenied / failed）。识别器是 `MusicRecognizing` 协议：实时实现 `ShazamMusicRecognizer`（`SHManagedSession`），假数据下换成 `MockMusicRecognizer`（不用麦克风）。只在用户点按后开始，关闭面板即 `reset()`。
+- 竖条里的按钮：`MusicRecognitionButtonPlacement` 读 `toolbarVerticalEdge`（iOS 27.1+）。有竖向标签栏时，`.window` 那一层把听歌识曲按钮和 `NowPlayingSaveGroup`（收藏 / 添加到…）放进竖条，并把环境值 `nowPlayingSaveButtonsInSideBar` 设为 true，`NowPlayingTrackInfo` 据此不再显示这两个按钮；全屏播放页用 `nowPlayingSideBarSaveGroup()` 在同一位置只放收藏组合（上方是收起按钮）。没有竖向栏时 `.content` 那一层把听歌识曲按钮放在内容区右侧，收藏按钮留在曲目信息下方。
+
 ## 3. 播放（`Services/Player/`）
 
 ### `PlaybackEngine` 协议（@MainActor，AnyObject；`PlaybackEngine.swift`）

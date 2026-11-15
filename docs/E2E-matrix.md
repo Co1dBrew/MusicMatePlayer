@@ -51,6 +51,17 @@ PRD 里程碑 M5（推荐）与 M6（自然语言选曲）的退出条件：空�
 | FR-REC-03 可解释的本地推荐（免费） | `Features/Recommendations/`（LocalRecommendationsModel / LocalRecommendationsSection：整页 Apple 推荐之后的“根据你的收听”分区，每张卡标“根据本地规则”并写明推荐原因与一行统计，LocalRecommendationDetailView 看全部曲目；日志未开启 / 不可用、记录不足 20 条、没有合格卡片时只给说明，整页只有 Apple Music 推荐；未开启且没邀请过时显示与设置页共用的 ListeningLogInvite，只邀请一次；读快照与计算在主线程外，不阻塞 Apple 推荐）；`Features/Home/`（HomeLocalRecommendationsEntry：日志开启时首页区块下方的入口）；Core `Recommendation/`（LocalRecommender：最近常听的艺人、收藏但最近没播放、完成率较高的流派、探索，门槛 `minimumEventCount` 20；RecommendationSource 的两种来源标签） | LocalRecommendationsModelTests、Core/Recommendation/LocalRecommenderTests、ListeningLogSettingsModelTests 与 Core/Models/AppPreferencesTests（邀请偏好 `showsListeningLogInvite`）、ListeningLogSampleGeneratorTests（示例日志在 Mock 资料库上至少出 2 张卡） | 真实资料库 + 1–2 周真实日志：卡片、原因、统计与收听记录对得上，≥ 5000 首资料库的耗时与取消（M0 C7）；“收藏但最近没播放”依赖的 playCount / lastPlayedDate 语义（M0 C8，关联 L2、L3） | 逻辑已覆盖，待真机 |
 | FR-REC-04 自然语言选曲（挑选与搜索免费，保存为智能歌单需 Pro；原定可顺延，已随 1.2 交付） | `Services/NaturalLanguage/`（NaturalSelectionService：去首尾空白后为空或超过 200 字在生成前拦下，`availability` 每次读取重新判断；FoundationModelsSelectionGenerator 调设备上的端上模型，只生成条件与搜索词；日志只记事件、数量、耗时与错误码，不记输入与生成内容；MockSelectionGenerator 仅 DEBUG_PANEL）；Core `NaturalLanguage/`（SelectionDraft、SelectionDraftValidator：校验模型草稿，得出待审核的条件、搜索词、数量与提示）；`Features/NaturalSelection/`（NaturalSelectionEntry：端上模型不可用时搜索页完全不显示入口；NaturalSelectionModel / NaturalSelectionView：输入 → 生成 → 审核页，三个操作都由用户点按：“在资料库中挑选”“搜索 Apple Music”不读 Pro，“保存为智能歌单”读 `isUnlocked(.smartRules)`，未解锁弹 Pro 页） | NaturalSelectionServiceTests（含 MockSelectionGeneratorTests）、NaturalSelectionMappingTests（含 GeneratedSelectionConversionTests、NaturalSelectionAvailabilityTests、NaturalSelectionErrorMappingTests）、NaturalSelectionModelTests、Core/NaturalLanguage/SelectionDraftValidatorTests | 可用性各状态与入口显示、改完系统设置回到 App 是否刷新（M0 N1）；中文 locale（N2）；典型描述的输出质量、一致性与耗时（N3）；guardrail 与注入（N4）；iOS 26.x 与 27.x 的模型差异（N5） | 逻辑已覆盖，待真机 |
 
+## 1.3 需求覆盖
+
+1.3 的功能来自用户反馈，PRD v1.1 里没有对应的 FR 编号，这里按功能列。
+
+| 功能 | 实现 | 自动化测试 | 需要真机 | 状态 |
+| --- | --- | --- | --- | --- |
+| MusicMate 歌单（只存本机，免费） | `Services/Library/LocalPlaylistStore`（`localPlaylists.json`；先保存、成功后才更新内存；同一首歌在一个歌单里只有一份，按 `TrackRef.match` 判断）；`Features/LocalPlaylists/`（LocalPlaylistLibraryRows：在 资料库 > 歌单 里排在资料库歌单前面，带“仅 MusicMate”角标，按筛选词过滤；LocalPlaylistDetailView：播放、编辑、导入；`localPlaylistEditing`：新建 / 重命名 / 删除弹窗）；`LibraryPagedList` 的 `leading` 行（资料库一侧载入中 / 为空 / 失败时本机歌单照常显示） | LocalPlaylistStoreTests、LocalPlaylistLibraryRowsTests | 重启后歌单与顺序保留；资料库歌单为空或未授权时的显示（M0 K1） | 逻辑已覆盖，待真机 |
+| 快速收藏与“添加到…”（免费） | `LocalPlaylistStore.toggleFavorite`（没选目标时自动新建“我的收藏”）；`NowPlayingSaveButtons` / `NowPlayingSaveGroup`（有竖向标签栏时在竖条里、听歌识曲按钮下方，全屏播放页同位置；否则在曲目信息下方）；`LocalPlaylistPickerSheet`；设置 > 快速收藏 | LocalPlaylistStoreTests | Duo 内屏横持、外屏竖持与普通 iPhone 上按钮的位置；电台曲目不可收藏的表现（M0 K2、K3） | 逻辑已覆盖，待真机 |
+| 导入到 Apple Music（免费） | `LocalPlaylistDetailView.beginExport` → `AddToPlaylistModel(suggestedName:)` → `PlaylistWriteGateway`（新建同名歌单，或加入本 App 创建、未绑定规则的歌单；确认、分批、重试同 FR-LIB-04） | AddToPlaylistModelTests、PlaylistWriteGatewayTests | 真实账号导入（含只有曲库 ID、不在资料库里的歌，参照 W11）；导入后资料库歌单列表刷新（M0 K4） | 逻辑已覆盖，待真机 |
+| 听歌识曲（免费） | `Services/Recognition/MusicRecognitionService`（`ShazamMusicRecognizer`：`SHManagedSession`；麦克风被拒、没有匹配、失败各有状态；MockMusicRecognizer 仅 DEBUG_PANEL）；`Features/Recognition/`（悬浮按钮按 `toolbarVerticalEdge` 放进竖条或内容区右侧；识别面板：播放、收藏、添加到…、在 Apple Music 中搜索、再识别一次） | MusicRecognitionServiceTests | 真实识别、是否打断正在播放的音乐、麦克风权限各状态（M0 K5、K6） | 逻辑已覆盖，待真机 |
+
 ## 缺口
 
 - **1.1 待定与未完成**：同步分支发布默认 B（只增不减），切到 A 要等 M0 W4 确认 `edit(_:items:)` 为替换语义。（收听日志“查看记录”已在 R5c 实现为按天分组的记录列表，不再是缺口。）

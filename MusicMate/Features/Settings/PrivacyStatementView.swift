@@ -87,6 +87,16 @@ nonisolated struct PrivacyStatementItem: Identifiable, Hashable, Sendable {
             detail: String(localized: "你输入的描述由设备上的 Apple 端上模型处理，不会上传，本 App 也不会保存或记录这段文字；只在支持的设备上显示该功能。")
         ),
         PrivacyStatementItem(
+            id: "recognition",
+            title: String(localized: "听歌识曲与麦克风"),
+            detail: String(localized: "只有在你轻点“听歌识曲”按钮时才会使用麦克风，一次识别结束即停止。声音在设备上转成识别特征，由系统的 ShazamKit 交给 Apple 的 Shazam 服务匹配，适用 Apple 的隐私政策；本 App 不保存、不上传录音，也不保留识别历史。你可以随时在系统设置里关闭本 App 的麦克风权限。")
+        ),
+        PrivacyStatementItem(
+            id: "localPlaylists",
+            title: String(localized: "MusicMate 歌单与快速收藏"),
+            detail: String(localized: "带“仅 MusicMate”角标的歌单和快速收藏只保存在本机，不会上传，也不会写入你的 Apple Music 资料库；只有你在歌单里选择“导入到 Apple Music…”并确认后，才会把里面的歌写进资料库的歌单。")
+        ),
+        PrivacyStatementItem(
             id: "themes",
             title: String(localized: "导入的主题"),
             detail: String(localized: "你导入的主题包只保存在本机，不会上传；可以随时在主题页删除。")

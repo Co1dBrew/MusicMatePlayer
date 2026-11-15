@@ -43,6 +43,19 @@
 
 推荐、电台、根据本地规则的推荐、自然语言选曲的挑选与搜索免费（电台需要 Apple Music 订阅，与 Pro 无关）；“保存为智能歌单”沿用 1.1 智能歌单的 Pro 权益；播放链路仍不受 Pro 影响。
 
+## 1.3 范围
+
+| 模块 | 1.3 交付 |
+| --- | --- |
+| MusicMate 歌单（本机歌单） | 只保存在 MusicMate 里的歌单，不写入 Apple Music 资料库，“音乐”App 和其他设备上看不到，所以可以随时增删、重命名、拖动排序。在 资料库 > 歌单 里和 Apple Music 的歌单排在同一个列表（本机歌单在前），名称后带“仅 MusicMate”角标；右上角“+”新建，左滑或长按可重命名、删除、设为快速收藏歌单 |
+| 快速收藏与“添加到…” | 播放器里的星标一键把正在播放的歌加入 / 移出快速收藏歌单（在 设置 > 快速收藏 里选；没选时第一次收藏自动新建“我的收藏”）；“添加到…”选一个或多个 MusicMate 歌单，也可以当场新建。有竖向标签栏时（iPhone Duo 内屏横持等）两个按钮是屏幕一侧竖条里的一个独立组合，在听歌识曲按钮下方，全屏播放器里位置相同；其他设备上在播放器的歌名下方。电台推送的歌曲没有可保存的标识，不能收藏 |
+| 导入到 Apple Music | MusicMate 歌单详情里的“导入到 Apple Music…”：把歌单里的歌写进 Apple Music 资料库，可以新建同名歌单（名称预填，可改），或加入 MusicMate 创建过的歌单；写入前确认，分批写入，失败可重试（沿用 1.1 的“加入歌单”流程与写入边界）。导入是一次性的复制：之后在 MusicMate 歌单里的增删不会同步过去，重复导入到同一个歌单会重复添加 |
+| 听歌识曲 | 圆形悬浮按钮（不在标签栏里）：有竖向标签栏时在屏幕一侧的竖条里、标签栏上方，其他设备上在内容区右侧约三分之一高度处。点按后用麦克风听周围的音乐，ShazamKit 识别；结果可以播放、收藏、添加到 MusicMate 歌单，或在 Apple Music 中搜索。只在点按后使用麦克风，不保存录音，不保留识别历史 |
+| 首页 | 右侧有常驻“正在播放”栏（宽布局）时，首页不再显示“上次播放 / 继续播放”卡片（常驻栏里已是同一首歌）；没有常驻栏时照常显示 |
+| 资料库刷新 | 资料库列表支持下拉刷新；本 App 新建歌单或往歌单里加歌后，歌单列表自动重新载入 |
+
+以上功能全部免费，不受 Pro 影响。真机验证项见 [M0 清单](docs/M0-device-verification.md) K 组。
+
 ## 环境要求
 
 - **Xcode 27.2 / iOS 27.2 SDK**，Swift 6 语言模式。
@@ -62,11 +75,14 @@ MusicMate/                  App 源码
 │  ├─ SmartRules/           1.1：智能歌单的规则列表、规则编辑器（含即时预览）与详情，以及同步为 Apple Music 歌单的流程
 │  ├─ ListeningLog/         1.1：收听日志的设置页、邀请卡和按天分组的记录列表
 │  ├─ Recommendations/      1.2：“为你推荐”整页：Apple Music 推荐、相似艺人、电台，以及“根据本地规则”的推荐分区与来源标注
-│  └─ NaturalSelection/     1.2：自然语言选曲：输入描述，确认模型给出的选曲结果后才执行
+│  ├─ NaturalSelection/     1.2：自然语言选曲：输入描述，确认模型给出的选曲结果后才执行
+│  ├─ LocalPlaylists/       1.3：MusicMate 歌单在资料库歌单列表里的行、详情页（含“导入到 Apple Music…”）、“添加到…”面板、播放器的收藏组合
+│  └─ Recognition/          1.3：听歌识曲的悬浮按钮（按有无竖向标签栏决定位置）与识别面板
 ├─ Services/                Music（MusicKit 仓库与 Mock）、Player（PlayerCoordinator 与播放引擎）、Theme、Store（StoreKit 2）、Icons、Logging
 │  ├─ Library/              1.1：资料库写入（建歌单、加歌，含 Mock）、App 创建的歌单记录、智能歌单同步服务与同步分支策略
 │  ├─ Listening/            1.1：ListeningRecorder，把本 App 内的播放记进收听日志
-│  └─ NaturalLanguage/      1.2：自然语言选曲服务：输入校验、可用性判断、提示词、FoundationModels 端上模型生成（含 Mock）
+│  ├─ NaturalLanguage/      1.2：自然语言选曲服务：输入校验、可用性判断、提示词、FoundationModels 端上模型生成（含 Mock）
+│  └─ Recognition/          1.3：MusicRecognitionService（ShazamKit 识别，含 Mock）；本机歌单的存储 LocalPlaylistStore 在 Library/ 里
 └─ Resources/               素材：App 图标与备用图标、图标预览、内置主题素材
 MusicMateTests/             App 单测（Swift Testing，模拟器运行）
 Packages/MusicMateCore/     与 UI 无关的核心包：Archive（ZIP）、Models、Persistence（JSONFileStore）、Theme（清单解析、校验、可读性、主题库）
@@ -202,4 +218,5 @@ xcrun simctl launch booted com.example.musicmate -MMDemoScreen nowPlaying:vinyl:
 | --- | --- |
 | 1.1（已完成） | 规则式智能歌单（Pro）、资料库整理（重复歌曲检测、批量加歌）、端侧收听日志，见 [1.1 范围](#11-范围)。同步发布默认分支 B（只增不减），M0 W4 真机确认 `edit` 为替换语义后可切到分支 A；E2E-08、09 的真机部分见 [E2E 对照表](docs/E2E-matrix.md)。 |
 | 1.2（已完成） | 推荐：Apple Music 个性化推荐、相似艺人与电台、可解释的本地推荐卡片（只用本机数据，在设备上计算）；自然语言选曲（设备上的端上模型把描述转成可审核的筛选条件与搜索词；FR-REC-04 原定“可顺延”到 1.3，已随 1.2 交付），见 [1.2 范围](#12-范围)。真机部分见 [M0 清单](docs/M0-device-verification.md) C 组、N 组与 [E2E 对照表](docs/E2E-matrix.md)的“1.2 需求覆盖”。 |
+| 1.3（已实现，待真机验证） | MusicMate 歌单（只存本机）、快速收藏与“添加到…”、导入到 Apple Music、听歌识曲（ShazamKit），见 [1.3 范围](#13-范围)。真机部分见 [M0 清单](docs/M0-device-verification.md) K 组与 [E2E 对照表](docs/E2E-matrix.md)的“1.3 需求覆盖”；提审前还要更新 App 隐私说明与麦克风用途文案的核对（[合规清单](docs/compliance-checklist.md)附录 A 第 7 条、附录 C）。 |
 | 之后（不承诺时间） | 主题编辑器与主题社区。歌词不进入任何已排期版本。 |
