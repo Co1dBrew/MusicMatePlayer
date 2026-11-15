@@ -45,12 +45,15 @@ struct SettingsView: View {
         #if DEBUG_PANEL
         .navigationDestination(isPresented: $isShowingDebugPanel) {
             DebugPanelView()
+                .extendsToDockedPlayer()
         }
         .navigationDestination(isPresented: $isShowingDemoDiagnostics) {
             DiagnosticsView()
+                .extendsToDockedPlayer()
         }
         .navigationDestination(isPresented: $isShowingDemoListeningLog) {
             ListeningLogSettingsView()
+                .extendsToDockedPlayer()
         }
         .onAppear(perform: applyDemoScreen)
         #endif
@@ -112,6 +115,7 @@ struct SettingsView: View {
             .themedListRowBackground()
             NavigationLink {
                 AppIconPickerView()
+                    .extendsToDockedPlayer()
             } label: {
                 SettingsNavigationLabel("App 图标", systemImage: "app.badge")
             }
@@ -140,6 +144,7 @@ struct SettingsView: View {
             )
             NavigationLink {
                 ProView()
+                    .extendsToDockedPlayer()
             } label: {
                 SettingsNavigationLabel(entitlements.isPro ? "查看 Pro" : "购买 Pro", systemImage: "cart")
             }
@@ -185,6 +190,7 @@ struct SettingsView: View {
         Section {
             NavigationLink {
                 ListeningLogSettingsView()
+                    .extendsToDockedPlayer()
             } label: {
                 SettingsNavigationLabel(
                     "收听日志",
@@ -233,12 +239,14 @@ struct SettingsView: View {
         Section {
             NavigationLink {
                 HelpView()
+                    .extendsToDockedPlayer()
             } label: {
                 SettingsNavigationLabel("使用帮助", systemImage: "questionmark.circle")
             }
             .themedListRowBackground()
             NavigationLink {
                 DiagnosticsView()
+                    .extendsToDockedPlayer()
             } label: {
                 SettingsNavigationLabel("诊断信息", systemImage: "stethoscope")
             }
@@ -271,6 +279,7 @@ struct SettingsView: View {
             .themedListRowBackground()
             NavigationLink {
                 PrivacyStatementView()
+                    .extendsToDockedPlayer()
             } label: {
                 SettingsNavigationLabel("隐私说明", systemImage: "hand.raised")
             }

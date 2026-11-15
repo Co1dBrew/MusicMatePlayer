@@ -395,17 +395,26 @@ struct LibraryAttributeFormatterTests {
     }
 
     @Test func missingValuesShowUnknownInsteadOfZero() {
-        #expect(formatter.genre([]) == "流派未知")
-        #expect(formatter.genre(["  "]) == "流派未知")
+        #expect(formatter.genre([]) == nil)
+        #expect(formatter.genre(["  "]) == nil)
         #expect(formatter.playCount(nil) == "播放次数未知")
         #expect(formatter.lastPlayed(nil) == "暂无播放记录")
         #expect(formatter.dateAdded(nil) == "加入时间未知")
 
         let track = makeSong(1)
         let lines = formatter.summaryLines(for: track)
-        #expect(lines == ["流派未知 · 播放次数未知", "暂无播放记录", "加入时间未知"])
+        #expect(lines == ["播放次数未知", "暂无播放记录", "加入时间未知"])
         #expect(!lines.joined().contains("0"))
-        #expect(formatter.accessibilityDescription(for: track) == "流派未知，播放次数未知，暂无播放记录，加入时间未知")
+        #expect(formatter.accessibilityDescription(for: track) == "播放次数未知，暂无播放记录，加入时间未知")
+    }
+
+    /// 真机反馈 UI5：流派未知时行尾与 VoiceOver 都不提流派（不显示“流派未知”），只剩播放次数等。
+    @Test func unknownGenreIsOmitted() {
+        let track = makeSong(3, genres: [" "], playCount: 2)
+        let lines = formatter.summaryLines(for: track)
+        #expect(lines.first == "播放 2 次")
+        #expect(!lines.joined().contains("流派"))
+        #expect(formatter.accessibilityDescription(for: track) == "播放 2 次，暂无播放记录，加入时间未知")
     }
 
     @Test func knownValuesUseChineseFormats() throws {

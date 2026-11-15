@@ -45,7 +45,7 @@ struct ThemeCenterView: View {
         .navigationTitle(Text("主题"))
         .navigationDestination(for: ThemeCenterRoute.self) { route in
             switch route {
-            case .appIcon: AppIconPickerView()
+            case .appIcon: AppIconPickerView().extendsToDockedPlayer()
             }
         }
         .sheet(item: $previewTarget) { target in

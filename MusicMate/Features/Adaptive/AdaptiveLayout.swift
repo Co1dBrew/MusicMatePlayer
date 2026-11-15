@@ -5,13 +5,16 @@ import CoreGraphics
 
 // MARK: - 常驻栏
 
-/// 宽布局策略：只看主界面**安全区内的可用宽度**，不看机型、不把 regular size class 当成 Duo 内屏。
+/// 宽布局策略：只看**标签内容区的可用宽度**（安全区内，已扣掉竖向标签栏 / 侧栏；`MainTabView` 在选中标签里量），
+/// 不看机型、不把 regular size class 当成 Duo 内屏。
 ///
 /// 阈值 860 pt 的取舍（常驻栏 300–380 pt，到阈值时取下限 300，内容区至少约 560 pt，比任何 iPhone 竖屏都宽）：
 /// - iPhone 竖屏 375–440；横屏扣掉两侧安全区约 750–830 → 不显示；
 /// - iPhone Duo 内屏竖持约 626 → 不显示；横持约 890 → 显示（PRD FR-AD-01、流程 C：内屏横持时常驻“正在播放 / 队列”栏）。
-///   890 时常驻栏 300、内容区约 590。regular 宽度下 `.sidebarAdaptable` 默认是顶部标签栏，不占内容宽度；
-///   用户手动展开侧栏时内容区会变窄，收起即恢复，不为此单独处理；
+///   890 时常驻栏 300、内容区约 590。Duo 内屏横持（iOS 27.1+）是竖向栏布局：状态栏在右侧竖条（trailing 安全区，已不计入宽度），
+///   标签栏是否摆进这条竖条由系统决定（`toolbarVerticalEdge`），前提是 TabView 贴着右缘（`MainTabView`）；不竖放时标签栏是
+///   内容底部的悬浮条，同样不占宽度（不是顶部标签栏）。iPad 上是顶部悬浮标签栏；用户展开侧栏挤窄内容区时按内容区宽度走
+///   （可能收起常驻栏），收起侧栏即恢复；
 /// - iPad 11 英寸级竖屏 744–834 → 不显示（内容区优先）；13 英寸竖屏 1024 / 1032 与所有 iPad 横屏 1133–1376 → 显示；
 /// - 阈值离 iPhone 横屏（最宽约 832）、11 英寸竖屏（834）与 Duo 横持（890）各有 26–30 pt 余量，安全区小幅变化不会来回切换；
 ///   Duo 横持的安全区内宽度以真机为准（M0 F5），低于 860 时要回头调整阈值。
@@ -22,8 +25,17 @@ nonisolated enum AdaptiveLayoutPolicy {
     /// 常驻栏宽度：可用宽度的 30%，限制在此范围内。
     static let dockedPlayerWidthRange: ClosedRange<CGFloat> = 300...380
 
+    /// 常驻栏已显示时，可用宽度低于这个值才收起（滞回，SEEK3）。Duo 内屏横持约 867，只比显示门槛多 7 pt：
+    /// 安全区、竖向栏、迷你播放条显隐带来的几 pt 变化不能让常驻栏来回切换（每次切换都重建常驻栏、打断栏内的拖动）。
+    static let dockedPlayerHideBelowWidth: CGFloat = 840
+
     static func showsDockedPlayer(availableWidth: CGFloat) -> Bool {
         availableWidth >= dockedPlayerMinimumWidth
+    }
+
+    /// 带滞回的显隐（`MainTabView` 用）：未显示时可用宽度 ≥ 860 才显示，已显示时 < 840 才收起，两者之间保持原状。
+    static func showsDockedPlayer(availableWidth: CGFloat, isShown: Bool) -> Bool {
+        isShown ? availableWidth >= dockedPlayerHideBelowWidth : showsDockedPlayer(availableWidth: availableWidth)
     }
 
     static func dockedPlayerWidth(availableWidth: CGFloat) -> CGFloat {
@@ -151,63 +163,30 @@ nonisolated struct DockedPlayerLayout: Equatable, Sendable {
     }
 }
 
-// MARK: - 常驻栏高度分配
+// MARK: - 常驻栏头部尺寸
 
-/// 常驻栏单列（`DockedPlayerLayout.secondary == nil`）时的高度分配：内容区高宽（扣掉上下内边距与左右边距）→ 封面形态与边长、预计留给队列卡片的高度。
-/// 曲目信息与控件区（进度、一行播放控制、音量与 AirPlay 一行）的高度由视图实测后传入（随字号、主题变化），标题行按 44 pt 算：
-/// - 先给队列留内容高度的 38%，且不少于 240 pt（紧凑队列卡片：标题行、两个分区标题 + 约 3 行）；
-/// - 剩下的给曲目信息上方的大封面，不超过内容宽度与 320 pt；不足 120 pt 时改为 56 pt 小图与曲目信息、“展开”按钮并排一行
-///   （标题行并入这一行），省下的高度全给队列。
-/// 默认字号下：Duo 内屏横持（内容约 268×611）并排、队列约 347 pt；11 英寸 iPad 横屏（约 326×766）刚好放下约 138 pt 的大封面；
-/// 13 英寸 iPad 竖屏（约 278×1276）大封面取满宽；内容高度低于约 736 pt 都走并排。
-/// 极矮（内容高约 410 以下）时并排后队列仍不到 35%，全部队列从“展开”看。
-/// 队列是弹性的，实际拿到剩下的全部；`queueHeight` 只用于判断与测试。
+/// 常驻栏单列（`DockedPlayerLayout.secondary == nil`）时播放器头部的尺寸。单列整栏是一个 List（播放器头部 + 队列一起上下滚动，
+/// 往上推时头部滚出视野、整栏变成队列），所以不再为队列预留高度：
+/// - 封面是方形大图，边长取 min(内容宽度, 栏高 × 45%)，限制在 120–320 pt（任何情况下都不超过内容宽度）；
+/// - 封面上方留 `topSpacing`（安全区之下 20 pt），不贴顶。
+/// 默认字号下：Duo 内屏横持（栏约 300×635，内容宽 268）封面 268（宽度先到，高度上限约 285），头部之下先露出队列标题行，往上推看队列；
+/// 13 英寸 iPad 竖屏（内容宽约 278、栏高约 1300）封面取满宽；iPad 横屏（内容宽 326–348）封面取上限 320；栏高低于约 267 pt 时封面停在 120。
 nonisolated struct DockedPanelSizing: Equatable, Sendable {
-    enum ArtworkPlacement: Equatable, Sendable {
-        /// 大封面在曲目信息上方，标题行单独一行。
-        case stacked
-        /// 小封面、曲目信息与“展开”按钮并排一行。
-        case inline
-    }
+    /// 封面边长相对栏高的上限比例。
+    static let artworkHeightShare: CGFloat = 0.45
+    /// 封面边长范围。
+    static let artworkRange: ClosedRange<CGFloat> = 120...320
+    /// 封面上方的留白（安全区之下）。
+    static let topSpacing: CGFloat = 20
 
-    /// 队列至少分到的内容高度比例。
-    static let queueShare: CGFloat = 0.38
-    /// 队列至少分到的高度（紧凑队列卡片：标题行、两个分区标题 + 约 3 行）。
-    static let queueMinimumHeight: CGFloat = 240
-    /// 大封面边长范围；算出来低于下限时改为并排。
-    static let stackedArtworkRange: ClosedRange<CGFloat> = 120...320
-    /// 并排时的小封面边长。
-    static let inlineArtworkSide: CGFloat = 56
-    /// 标题行高度（“展开”按钮的 44 pt 点按区）。
-    static let headerHeight: CGFloat = 44
-    /// 实测之前用的估计值（默认字号：曲目信息三行；控件区为进度、一行播放控制、音量与 AirPlay 一行，含间距）。
-    static let estimatedInfoHeight: CGFloat = 68
-    static let estimatedControlsHeight: CGFloat = 168
-
-    let placement: ArtworkPlacement
     let artworkSide: CGFloat
-    /// 预计留给队列卡片的高度（含卡片顶部内边距）。
-    let queueHeight: CGFloat
 
-    /// - `spacing`：各块之间的间距（常驻栏的 VStack spacing）。
-    init(height: CGFloat, width: CGFloat, infoHeight: CGFloat, controlsHeight: CGFloat, spacing: CGFloat) {
-        let height = max(0, height)
-        let queueTarget = min(height, max(height * Self.queueShare, Self.queueMinimumHeight))
-        // 大封面：标题行、封面、曲目信息、控件区、队列五块，四个间距。
-        let stackedChrome = Self.headerHeight + infoHeight + controlsHeight + 4 * spacing
-        let stackedSide = min(height - stackedChrome - queueTarget, max(0, width), Self.stackedArtworkRange.upperBound)
-            .rounded(.down)
-        if stackedSide >= Self.stackedArtworkRange.lowerBound {
-            placement = .stacked
-            artworkSide = stackedSide
-            queueHeight = height - stackedChrome - stackedSide
-        } else {
-            // 并排：一行（小封面、曲目信息、“展开”取最高）、控件区、队列三块，两个间距。
-            let row = max(Self.inlineArtworkSide, infoHeight, Self.headerHeight)
-            placement = .inline
-            artworkSide = Self.inlineArtworkSide
-            queueHeight = max(0, height - row - controlsHeight - 2 * spacing)
-        }
+    /// - `height`：栏高（安全区内，即单列 List 的可见高度）；`width`：内容宽度（栏宽减左右边距）。
+    init(height: CGFloat, width: CGFloat) {
+        let width = max(0, width)
+        let preferred = min(width, max(0, height) * Self.artworkHeightShare)
+        let clamped = min(max(preferred, Self.artworkRange.lowerBound), Self.artworkRange.upperBound)
+        artworkSide = min(clamped, width).rounded(.down)
     }
 }
 

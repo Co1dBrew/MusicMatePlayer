@@ -3,6 +3,7 @@ import SwiftUI
 
 /// 正在播放页布局模板（主题 `layoutId` 选择，只作用于本页）。每个模板自己实现 compact / wide / halfFold 三种形态，
 /// 控件复用 `NowPlayingControls.swift` 与 `QueueView`，背景用 `.themedBackground(decoration:)`（装饰图位置由模板决定）。
+/// 各区域显示什么（封面 / 队列、队列按钮、halfFold 内嵌队列）由 `context.regionPlan(layout:isAccessibilitySize:)` 决定，模板只负责摆放。
 /// 现有 `ClassicNowPlayingTemplate`、`VinylNowPlayingTemplate`；新增模板实现本协议并在 `NowPlayingView.template(_:)` 加分支
 /// （docs/themes/developer-guide.md 第 9 节）。
 protocol NowPlayingTemplate: View {
@@ -28,17 +29,36 @@ struct NowPlayingLayoutContext {
     let actions: NowPlayingActions
     /// 关闭完整播放器；示例内容模式为 nil（关闭按钮只做外观）。
     let onClose: (() -> Void)?
+    /// 队列开关（`NowPlayingView` 持有，两个模板共用）：打开时封面区换成队列，见 `NowPlayingRegionPlan`。
+    var isQueueShown = false
+    /// 切换队列开关（主题动效；Reduce Motion 时无动画）。
+    var toggleQueue: () -> Void = {}
 
     /// halfFold 时的分区（封面区 / 控件区，都避开折痕并留出间隙）。
     var halfFoldLayout: HalfFoldLayout? {
         form.halfFoldInfo.map { HalfFoldLayout(container: size, fold: $0) }
+    }
+
+    /// 本页各区域显示什么（模板传自己的 layoutId）。
+    func regionPlan(layout: ThemeLayoutID, isAccessibilitySize: Bool) -> NowPlayingRegionPlan {
+        NowPlayingRegionPlan(
+            layout: layout,
+            form: form,
+            container: size,
+            isAccessibilitySize: isAccessibilitySize,
+            isQueueShown: isQueueShown
+        )
     }
 }
 
 /// 正在播放页（PRD 4 节）：点迷你播放条后以覆盖层打开（`router.isNowPlayingPresented`，compact 下即全屏）。
 /// - 模板按 `theme.layoutId`（或 `preferredLayout`）选择；形态按水平尺寸类别与可用宽度 / 注入的折痕决定（或 `preferredForm`），
 ///   见 `NowPlayingForm.resolve(horizontalSizeClass:availableWidth:halfFold:)`；
-/// - `.live` 时外层 `.screenEdgeAvoidance()`：安全区之外再避开屏幕圆角与 occlusion 遮挡区，模板拿到的尺寸已扣掉它们。
+/// - 顶栏的收起按钮在右上（`NowPlayingTopBar`）；`.live` 且竖向栏（iOS 27.1+，iPhone Duo）时挪进状态栏所在的竖条、
+///   时钟下方（UI7，`nowPlayingSideBarCloseButton(onClose:)`）。队列按钮切换队列显示（状态在本层，`NowPlayingRegionPlan`），
+///   换模板 / 形态时保留；
+/// - `.live` 时外层 `.screenEdgeAvoidance()`：安全区之外再避开屏幕圆角与 occlusion 遮挡区，模板拿到的尺寸已扣掉它们
+///   （Duo 内屏横持时状态栏在 trailing 安全区的竖条里，模板内容在其左侧、不会压到）。
 /// - `.live`：数据全部来自 PlayerCoordinator，自带 `.appFeedbackHost()`（打开期间由它显示播放错误与订阅页）。
 /// - `.sample(.sample)`：示例内容（主题预览用），控件不触发播放，不挂反馈宿主。
 struct NowPlayingView: View {
@@ -51,6 +71,8 @@ struct NowPlayingView: View {
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.nowPlayingHalfFold) private var injectedHalfFold
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isQueueShown: Bool
 
     /// - Parameters:
     ///   - preferredForm: 指定形态（预览用）；halfFold 的折痕为本页坐标。nil 时自动决定。
@@ -59,17 +81,20 @@ struct NowPlayingView: View {
         self.mode = mode
         self.preferredForm = preferredForm
         self.preferredLayout = preferredLayout
+        _isQueueShown = State(initialValue: Self.initiallyShowsQueue(mode: mode))
     }
 
     var body: some View {
         GeometryReader { proxy in
-            let onClose: (() -> Void)? = mode.isLive ? { router.dismissNowPlaying() } : nil
+            let animation = reduceMotion ? nil : theme.motion.animation
             let context = NowPlayingLayoutContext(
                 form: form(in: proxy),
                 size: proxy.size,
                 source: NowPlayingSource(mode: mode, player: player),
                 actions: NowPlayingActions(mode: mode, sink: player),
-                onClose: onClose
+                onClose: onClose,
+                isQueueShown: isQueueShown,
+                toggleQueue: { withAnimation(animation) { isQueueShown.toggle() } }
             )
             template(context)
                 .modifier(NowPlayingArtworkColors(source: context.source))
@@ -84,7 +109,14 @@ struct NowPlayingView: View {
         }
         // 安全区之外再避让屏幕圆角与 occlusion（Duo 内屏横持时顶部安全区为 0、前摄挖孔在上沿）；预览缩略页不需要。
         .screenEdgeAvoidance(isEnabled: mode.isLive)
+        // 竖向栏时收起按钮放进状态栏所在的竖条（UI7）；挂在避让外面，读的是系统安全区。示例页（onClose == nil）不挂。
+        .nowPlayingSideBarCloseButton(onClose: onClose)
         .appFeedbackHost(isActive: mode.isLive)
+    }
+
+    /// 收起：实时模式关掉覆盖层；示例内容为 nil（按钮只做外观）。
+    private var onClose: (() -> Void)? {
+        mode.isLive ? { router.dismissNowPlaying() } : nil
     }
 
     @ViewBuilder
@@ -123,6 +155,15 @@ struct NowPlayingView: View {
         return NowPlayingForm.resolve(horizontalSizeClass: horizontalSizeClass, availableWidth: proxy.size.width, halfFold: fold)
     }
 
+    /// 队列开关的初始值：关闭；DEBUG_PANEL 截图钩子 `…:queue` 时一打开就显示队列（只作用于实时模式）。
+    private static func initiallyShowsQueue(mode: NowPlayingMode) -> Bool {
+        #if DEBUG_PANEL
+        return mode.isLive && demo?.showsQueue == true
+        #else
+        return false
+        #endif
+    }
+
     /// DEBUG_PANEL：画出折痕区域（模拟或注入的），没有折叠设备也能检查避让。
     @ViewBuilder
     private func creaseOverlay(_ form: NowPlayingForm) -> some View {
@@ -139,10 +180,10 @@ struct NowPlayingView: View {
     }
 
     #if DEBUG_PANEL
-    /// 截图钩子 `-MMDemoScreen nowPlaying:<classic|vinyl>:<compact|wide|halfFold>`（只作用于实时模式）。
-    private static let demo: (layout: ThemeLayoutID, form: NowPlayingDemoForm?)? = {
-        guard case let .nowPlaying(layout, form)? = AppDemoScreen.fromLaunchArguments() else { return nil }
-        return (layout, form)
+    /// 截图钩子 `-MMDemoScreen nowPlaying:<classic|vinyl>:<compact|wide|halfFold>[:queue]`（只作用于实时模式）。
+    private static let demo: (layout: ThemeLayoutID, form: NowPlayingDemoForm?, showsQueue: Bool)? = {
+        guard case let .nowPlaying(layout, form, showsQueue)? = AppDemoScreen.fromLaunchArguments() else { return nil }
+        return (layout, form, showsQueue)
     }()
     #endif
 }

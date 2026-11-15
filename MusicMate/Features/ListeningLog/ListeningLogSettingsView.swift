@@ -39,6 +39,7 @@ struct ListeningLogSettingsView: View {
         #if DEBUG_PANEL
         .navigationDestination(isPresented: $isShowingDemoRecords) {
             ListeningLogListView()
+                .extendsToDockedPlayer()
         }
         #endif
     }
@@ -120,6 +121,7 @@ struct ListeningLogSettingsView: View {
                 .themedListRowBackground()
             NavigationLink {
                 ListeningLogListView()
+                    .extendsToDockedPlayer()
             } label: {
                 SettingsNavigationLabel("查看记录", systemImage: "list.bullet.rectangle")
             }

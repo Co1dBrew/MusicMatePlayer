@@ -56,6 +56,21 @@ frame 在该 GeometryProxy 的坐标空间且含 margins（推断）。第三方
 ```
 iOS 27.0 起：`EnvironmentValues.isTabViewSidebarAvailable`、`defaultTabBarPlacement(_: AdaptableTabBarPlacement)`（.automatic/.tabBar/.sidebar）、`presentationPlacement(_:)`（至少 .automatic/.leading）。
 
+iOS 27.1 起，竖向栏（系统自己决定是否把标签栏 / 工具栏摆成竖条、放哪一边，**没有 API 能指定**）：
+```swift
+@Environment(\.toolbarVerticalEdge) var edge          // HorizontalEdge?（SwiftUICore，只读）：竖放时为所在边，否则 nil
+.toolbarVerticalBehavior(.automatic)                  // ToolbarVerticalBehavior：.automatic / .disabled——只能退出竖向栏，不能要求竖放
+.toolbarVerticalCompressionBehavior(.automatic)       // ToolbarVerticalCompressionBehavior：.automatic / .prefersToolbarItems / .prefersTabBar（后两者仅 iOS），竖条放不下时先保谁
+ToolbarItem(...) { ... }.axisBehavior(.automatic)     // ToolbarContent / CustomizableToolbarContent；ToolbarItemAxisBehavior：.automatic / .horizontalOnly / .verticalPreferred
+```
+- 资料（Apple Tech Talk 111462）：Duo 内屏横持沿用竖向栏，状态栏在右侧竖条（trailing 安全区）；**标签栏的容器要贴着显示边缘才会被竖放**。常驻栏放在 TabView 外面右侧时，TabView 不贴右缘，标签栏留在左半边底部（真机反馈 UI2）；现在 `MainTabView` 把常驻栏放进标签内容、TabView 铺到右缘。
+- 模拟器（iOS 27.2）：Duo 外屏横持标签栏在 leading 竖条，标签内容里读到 `toolbarVerticalEdge == .leading`（调试叠加层第二行）；命令行不能把 Duo 模拟器展开。**真机已确认（2026-11-14）**：TabView 铺到右缘后，内屏横持标签栏在右侧竖条；模拟器内屏（展开状态）同样，TabView 外层与全屏 cover 里读到的都是 `trailing`。
+- 竖向模式下 `UIWindowScene.statusBarManager?.statusBarFrame` **不能用来定位侧边状态栏**：Duo 内屏横持（窗口 951×669、右侧竖条宽 84pt）读到的是 `0,0 951×2`（顶部 2pt 横条），不是竖条里的时钟区域；全屏播放页的收起按钮因此用兜底位置（竖条水平居中、窗口高度约 1/3、离顶 ≥122pt，见 `NowPlayingCloseButtonPlacement`）。
+- 竖向栏模式下 `.tabBarMinimizeBehavior(.onScrollDown)` 会让标签栏收起后跑到铺满全宽的 TabView 底部正中（屏幕中间，用户真机反馈）→ 该模式下改 `.never`。
+- 安全区已含竖条，按安全区量的宽度自然扣掉它；横向 ScrollView 会沿滚动方向铺进竖条，需要时按 `toolbarVerticalEdge` 裁切（`VerticalToolbarShelfClip`）。
+- NavigationStack 会把竖向栏的 trailing inset 加给栈里的每个页面，即使导航栈本身不贴右缘：常驻栏在它右侧时，页面根视图仍量到 trailing 84 pt（模拟器 Duo 内屏横持；真机截图同样在常驻栏左侧留出约 84 pt 空白，GAP1）。在导航栈外层 `ignoresSafeArea(.container, edges: .trailing)` 无效（模拟器实测，这份 inset 是栈在里面加的），要挂在栈里的页面上，根页面与推入页各挂一次（`extendsToDockedPlayer()`，见 `App/MainTabView.swift`）。
+- 在 Tab 内容上 `.toolbarVerticalBehavior(.disabled)` 会让标签栏回到底部横排（模拟器实测），不能用它去掉上面那份 inset。
+
 ### 1.5 UIKit 对应（27.1，一般用不到）
 `UIHinge`（status/angle 弧度）、`UIHingeInteraction`、`UIView.reservedRegions(ofKind:)`、`UIArrangementViewController`、`UISplitArrangement`、`UIOverlayArrangement`。
 

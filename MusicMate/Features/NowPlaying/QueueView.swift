@@ -12,12 +12,18 @@ import SwiftUI
 /// 编辑模式下、电台（`QueueEditingPolicy` 的 `.jump`）与示例内容不跳转。点按与左滑删除、拖动排序互不影响。
 /// 紧凑样式（`isCompact`，常驻栏用）：标题行更矮；“正在播放 / 接下来”改成同一分区里的矮标签行（小字、不吸顶，
 /// 省掉 plain List 分区标题上方的系统留白）；曲目行高不变（保证点按区域）。
+/// 带头部行（`init(source:actions:rowInset:leadingRow:)`，常驻栏单列用）：头部是同一个 List 的第一行（不可编辑、无分隔线、透明背景），
+/// 标题行、电台说明、空队列与曲目行都在这个 List 里，整个 List 一起滚动（队列没有自己的滚动区）；编辑模式只影响队列行。
 struct QueueView: View {
     let source: NowPlayingSource
     let actions: NowPlayingActions
     /// 以 sheet 打开时的“完成”；内嵌在页面里时为 nil。
     let onDone: (() -> Void)?
     let isCompact: Bool
+    /// 放在同一个 List 最前面的一行（常驻栏单列的播放器头部）；nil 时标题行在 List 之外、只有曲目行滚动。
+    private let leadingRow: AnyView?
+    /// 左右内边距（与头部行对齐时由调用方给）；nil 时取 `horizontalInset`。
+    private let rowInset: CGFloat?
 
     @Environment(\.theme) private var theme
     @State private var editMode: EditMode = .inactive
@@ -28,6 +34,19 @@ struct QueueView: View {
         self.actions = actions
         self.onDone = onDone
         self.isCompact = isCompact
+        self.leadingRow = nil
+        self.rowInset = nil
+    }
+
+    /// 常驻栏单列：`leadingRow` 作为 List 的第一行，后面接紧凑样式的队列，没有卡片、整栏一起滚动。
+    /// `rowInset` 是头部与队列各行共用的左右内边距。
+    init(source: NowPlayingSource, actions: NowPlayingActions, rowInset: CGFloat, @ViewBuilder leadingRow: () -> some View) {
+        self.source = source
+        self.actions = actions
+        self.onDone = nil
+        self.isCompact = true
+        self.leadingRow = AnyView(leadingRow())
+        self.rowInset = rowInset
     }
 
     /// 标题行按钮（“编辑”“完成”）的高度：常规 44 pt；紧凑 32 pt（宽度仍至少 44）。
@@ -40,7 +59,7 @@ struct QueueView: View {
         max(12, CGFloat(spacing))
     }
 
-    private var inset: CGFloat { Self.horizontalInset(spacing: theme.shape.spacing) }
+    private var inset: CGFloat { rowInset ?? Self.horizontalInset(spacing: theme.shape.spacing) }
 
     var body: some View {
         let queue = source.queue
@@ -51,20 +70,49 @@ struct QueueView: View {
         let editable = actions.isInteractive && policy.allowsQueueEditing
         let canEdit = editable && !upcoming.isEmpty
         let canJump = actions.isInteractive && policy.allows(.jump)
-        VStack(spacing: 0) {
-            header(canEdit: canEdit, station: policy.station)
-            if let note = policy.queueNote {
-                Text(note)
-                    .themedFont(.footnote)
-                    .foregroundStyle(theme.colors.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, inset)
-                    .padding(.bottom, 6)
-            }
-            if queue.isEmpty {
-                emptyState
+        let current = currentIndex.map { queue[$0] }
+        Group {
+            if let leadingRow {
+                // 头部、标题行、说明、空队列与曲目行都在同一个 List 里，一起滚动。
+                List {
+                    Section {
+                        leadingRow
+                            .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
+                            .staticQueueRow()
+                        header(canEdit: canEdit, station: policy.station)
+                            .listRowInsets(EdgeInsets(top: 4, leading: inset, bottom: 0, trailing: inset))
+                            .staticQueueRow()
+                        if let note = policy.queueNote {
+                            noteText(note)
+                                .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 6, trailing: inset))
+                                .staticQueueRow()
+                        }
+                        if queue.isEmpty {
+                            emptyState
+                                .listRowInsets(EdgeInsets())
+                                .staticQueueRow()
+                        } else {
+                            compactRows(current: current, upcoming: upcoming, start: start, editable: editable, canJump: canJump)
+                        }
+                    }
+                    .listSectionSeparator(.hidden)
+                }
+                .queueListStyle(isCompact: true)
             } else {
-                list(current: currentIndex.map { queue[$0] }, upcoming: upcoming, start: start, editable: editable, canJump: canJump)
+                VStack(spacing: 0) {
+                    header(canEdit: canEdit, station: policy.station)
+                        .padding(.horizontal, inset)
+                    if let note = policy.queueNote {
+                        noteText(note)
+                            .padding(.horizontal, inset)
+                            .padding(.bottom, 6)
+                    }
+                    if queue.isEmpty {
+                        emptyState
+                    } else {
+                        list(current: current, upcoming: upcoming, start: start, editable: editable, canJump: canJump)
+                    }
+                }
             }
         }
         .environment(\.editMode, $editMode)
@@ -94,6 +142,8 @@ struct QueueView: View {
                         .frame(minWidth: 44, minHeight: Self.headerButtonHeight(isCompact: isCompact))
                         .contentShape(Rectangle())
                 }
+                // 标题行放进 List 时（带头部行）只响应按钮自己的点按区。
+                .buttonStyle(.borderless)
                 .foregroundStyle(theme.colors.accent)
             }
             if let onDone {
@@ -106,7 +156,13 @@ struct QueueView: View {
                 .foregroundStyle(theme.colors.accent)
             }
         }
-        .padding(.horizontal, inset)
+    }
+
+    private func noteText(_ note: String) -> some View {
+        Text(note)
+            .themedFont(.footnote)
+            .foregroundStyle(theme.colors.textSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// 电台时的标题：小字“电台”+ 电台名（直播电台加“直播”）。
@@ -132,18 +188,10 @@ struct QueueView: View {
     }
 
     private func list(current: QueueItem?, upcoming: [QueueItem], start: Int, editable: Bool, canJump: Bool) -> some View {
-        let compact = isCompact
-        return List {
-            if compact {
-                // 紧凑：plain List 的分区标题上方有一段系统留白（Duo 常驻栏实测每个约 25 pt），
-                // 改成两行矮的标签行、全在一个分区里（不吸顶）；曲目行不变。
+        List {
+            if isCompact {
                 Section {
-                    if let current {
-                        compactSectionLabel("正在播放")
-                        currentRow(current, editable: editable)
-                    }
-                    compactSectionLabel("接下来")
-                    upcomingContent(upcoming, start: start, editable: editable, canJump: canJump)
+                    compactRows(current: current, upcoming: upcoming, start: start, editable: editable, canJump: canJump)
                 }
             } else {
                 if let current {
@@ -160,12 +208,19 @@ struct QueueView: View {
                 }
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        // 紧凑：标签行不按系统的最小行高（44）撑高；曲目行本身高于 44，不受影响。
-        .transformEnvironment(\.defaultMinListRowHeight) { height in
-            if compact { height = 0 }
+        .queueListStyle(isCompact: isCompact)
+    }
+
+    /// 紧凑样式的曲目部分：plain List 的分区标题上方有一段系统留白（Duo 常驻栏实测每个约 25 pt），
+    /// 改成两行矮的标签行、与曲目行同在一个分区里（不吸顶）；曲目行不变。
+    @ViewBuilder
+    private func compactRows(current: QueueItem?, upcoming: [QueueItem], start: Int, editable: Bool, canJump: Bool) -> some View {
+        if let current {
+            compactSectionLabel("正在播放")
+            currentRow(current, editable: editable)
         }
+        compactSectionLabel("接下来")
+        upcomingContent(upcoming, start: start, editable: editable, canJump: canJump)
     }
 
     @ViewBuilder
@@ -314,5 +369,24 @@ struct QueueView: View {
     private func showHint(_ message: String) {
         hint = message
         AccessibilityNotification.Announcement(message).post()
+    }
+}
+
+private extension View {
+    /// List 里不属于队列条目的静态行（头部、标题行、说明、空队列）：透明背景、无分隔线、不能删除或拖动。
+    func staticQueueRow() -> some View {
+        listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .deleteDisabled(true)
+            .moveDisabled(true)
+    }
+
+    /// 队列 List 的共同样式：plain、透明背景；紧凑时标签行不按系统的最小行高（44）撑高（曲目行本身高于 44，不受影响）。
+    func queueListStyle(isCompact: Bool) -> some View {
+        listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .transformEnvironment(\.defaultMinListRowHeight) { height in
+                if isCompact { height = 0 }
+            }
     }
 }

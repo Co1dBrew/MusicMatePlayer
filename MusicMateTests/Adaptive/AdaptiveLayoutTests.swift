@@ -31,6 +31,27 @@ struct AdaptiveLayoutTests {
         }
     }
 
+    /// SEEK3：显隐带滞回（860 显示、840 收起）。宽度在两个门槛之间来回时保持原状，不抖动。
+    @Test func dockedPlayerVisibilityHasHysteresis() {
+        func run(_ widths: [CGFloat], from initial: Bool) -> [Bool] {
+            var shown = initial
+            return widths.map { width in
+                shown = AdaptiveLayoutPolicy.showsDockedPlayer(availableWidth: width, isShown: shown)
+                return shown
+            }
+        }
+        // 未显示：到 860 才显示；Duo 内屏横持 867 显示
+        #expect(run([0, 850, 859.5, 860], from: false) == [false, false, false, true])
+        #expect(run([867], from: false) == [true])
+        // 显示后在 840–860 之间来回（如 867 ↔ 851、845 ↔ 865）不收起，低于 840 才收起
+        #expect(run([851, 867, 851, 867, 845, 865, 840], from: true) == Array(repeating: true, count: 7))
+        #expect(run([839.5], from: true) == [false])
+        // 收起后在 840–860 之间来回不重新显示
+        #expect(run([845, 855, 841, 859, 845], from: false) == Array(repeating: false, count: 5))
+        // 跨过两侧门槛来回才切换
+        #expect(run([870, 830, 870, 830], from: false) == [true, false, true, false])
+    }
+
     @Test func dockedPlayerWidthLeavesRoomForContent() {
         for width: CGFloat in [860, 890, 1032, 1133, 1210, 1376] {
             let dock = AdaptiveLayoutPolicy.dockedPlayerWidth(availableWidth: width)
@@ -178,80 +199,53 @@ struct AdaptiveLayoutTests {
         #expect(column.primary.minX >= vertical.maxX)
     }
 
-    // MARK: 常驻栏高度分配
-
-    /// 默认字号的实测值：曲目信息三行 68、控件区 168（进度、一行播放控制、音量与 AirPlay 一行），间距 14。
-    private func sizing(height: CGFloat, width: CGFloat, info: CGFloat = 68, controls: CGFloat = 168) -> DockedPanelSizing {
-        DockedPanelSizing(height: height, width: width, infoHeight: info, controlsHeight: controls, spacing: 14)
-    }
+    // MARK: 常驻栏头部尺寸
 
     /// 常驻栏内容宽度：栏宽减左右各 16。
     private func dockedContentWidth(availableWidth: CGFloat) -> CGFloat {
         AdaptiveLayoutPolicy.dockedPlayerWidth(availableWidth: availableWidth) - 32
     }
 
-    @Test func duoLandscapePanelGoesInlineAndQueueGetsItsShare() {
-        // Duo 内屏横持：可用约 890×635 → 栏宽 300，内容约 268×611。旧分配（封面 30%、标题行单列、音量与 AirPlay 两行）队列不到 40 pt；
-        // Q2 播放控制两行时约 291 pt，Q1a 播放控制并成一行后约 347 pt（紧凑队列卡片约露出 3 行）。
-        let height: CGFloat = 611
-        let result = sizing(height: height, width: dockedContentWidth(availableWidth: 890))
-        #expect(result.placement == .inline)
-        #expect(result.artworkSide == DockedPanelSizing.inlineArtworkSide)
-        #expect(result.queueHeight == height - 68 - 168 - 2 * 14)
-        #expect(result.queueHeight - sizing(height: height, width: 268, controls: 224).queueHeight == 56)
-        #expect(result.queueHeight >= height * DockedPanelSizing.queueShare)
-        #expect(result.queueHeight >= DockedPanelSizing.queueMinimumHeight)
+    @Test func duoLandscapePanelUsesWidthLimitedLargeArtwork() {
+        // Duo 内屏横持：可用约 890×635 → 栏宽 300，内容宽 268。整栏一起滚动，不再为队列留高度：
+        // 封面不再缩成 56 pt 并排小图，取满内容宽（高度上限 635 × 45% ≈ 285 更大）。
+        let width = dockedContentWidth(availableWidth: 890)
+        let result = DockedPanelSizing(height: 635, width: width)
+        #expect(width == 268)
+        #expect(result.artworkSide == 268)
+        #expect(result.artworkSide < 635 * DockedPanelSizing.artworkHeightShare)
     }
 
     @Test func tallIPadPortraitPanelKeepsFullWidthArtwork() {
-        // 13 英寸 iPad 竖屏：可用 1032×约 1300 → 栏宽约 310，内容约 278×1276；封面受宽度限制，多余高度给队列。
-        let height: CGFloat = 1276
+        // 13 英寸 iPad 竖屏：可用 1032×约 1300 → 栏宽约 310，内容宽约 278；封面受宽度限制。
         let width = dockedContentWidth(availableWidth: 1032)
-        let result = sizing(height: height, width: width)
-        #expect(result.placement == .stacked)
+        let result = DockedPanelSizing(height: 1300, width: width)
         #expect(result.artworkSide == width.rounded(.down))
-        #expect(result.queueHeight == height - (44 + 68 + 168 + 4 * 14) - result.artworkSide)
-        #expect(result.queueHeight >= height * DockedPanelSizing.queueShare)
+        #expect(DockedPanelSizing.artworkRange.contains(result.artworkSide))
     }
 
-    @Test func mediumHeightShrinksArtworkAndKeepsQueueShare() {
-        // 13 英寸 iPad 横屏：可用 1376×1032 → 栏宽 380，内容约 348×964；封面缩到范围内，队列约 38%。
-        let height: CGFloat = 964
-        let result = sizing(height: height, width: dockedContentWidth(availableWidth: 1376))
-        #expect(result.placement == .stacked)
-        #expect(DockedPanelSizing.stackedArtworkRange.contains(result.artworkSide))
-        #expect(result.artworkSide < 300)
-        #expect(result.queueHeight >= height * DockedPanelSizing.queueShare)
-        #expect(result.queueHeight < height * DockedPanelSizing.queueShare + 1)
-        // 11 英寸 iPad 横屏（内容约 326×766）：播放控制一行后刚好放下下限附近的大封面（约 138 pt）；再矮约 30 pt 就改为并排。
-        let eleven = sizing(height: 766, width: dockedContentWidth(availableWidth: 1194))
-        #expect(eleven.placement == .stacked)
-        #expect(eleven.artworkSide == 138)
-        #expect(sizing(height: 735, width: dockedContentWidth(availableWidth: 1194)).placement == .inline)
-        // 控件区按两行（旧估计 224）算时同样高度放不下，仍是并排。
-        #expect(sizing(height: 766, width: dockedContentWidth(availableWidth: 1194), controls: 224).placement == .inline)
+    @Test func wideLandscapePanelCapsArtworkAtUpperBound() {
+        // 13 英寸 iPad 横屏：栏宽 380、内容宽 348、栏高约 990 → 封面取上限 320，不铺满宽度。
+        let thirteen = DockedPanelSizing(height: 990, width: dockedContentWidth(availableWidth: 1376))
+        #expect(thirteen.artworkSide == DockedPanelSizing.artworkRange.upperBound)
+        // 11 英寸 iPad 横屏：内容宽约 326、栏高约 790（45% ≈ 355）→ 同样取上限。
+        let eleven = DockedPanelSizing(height: 790, width: dockedContentWidth(availableWidth: 1194))
+        #expect(eleven.artworkSide == 320)
     }
 
-    @Test func veryShortPanelStaysInlineAndNeverGoesNegative() {
-        let short = sizing(height: 476, width: 268)
-        #expect(short.placement == .inline)
-        #expect(short.queueHeight == CGFloat(476 - 68 - 168 - 2 * 14))
-        let tiny = sizing(height: 200, width: 268)
-        #expect(tiny.placement == .inline)
-        #expect(tiny.queueHeight == 0)
-        #expect(sizing(height: -10, width: 268).queueHeight == 0)
+    @Test func shortPanelLimitsArtworkByHeightThenLowerBound() {
+        // 栏高先到：500 × 45% = 225。
+        #expect(DockedPanelSizing(height: 500, width: 348).artworkSide == 225)
+        // 再矮停在下限 120（头部超出可见高度时整栏可滚动）。
+        #expect(DockedPanelSizing(height: 200, width: 268).artworkSide == 120)
+        #expect(DockedPanelSizing(height: -10, width: 268).artworkSide == 120)
+        // 任何情况下不超过内容宽度，也不为负。
+        #expect(DockedPanelSizing(height: 600, width: 100).artworkSide == 100)
+        #expect(DockedPanelSizing(height: 600, width: -5).artworkSide == 0)
     }
 
-    @Test func tallerMeasuredChromeSwitchesToInlineSooner() {
-        // 大字号：曲目信息与控件区实测变高，同样 964 高也改为并排，并排行取曲目信息的高度。
-        let result = sizing(height: 964, width: 348, info: 160, controls: 420)
-        #expect(result.placement == .inline)
-        #expect(result.queueHeight == CGFloat(964 - 160 - 420 - 2 * 14))
-        // 曲目信息并排时更高只会让大封面更难放下：不会在两种形态之间来回切换。
-        let stacked = sizing(height: 964, width: 348, info: 68)
-        let tallerInfo = sizing(height: 964, width: 348, info: 68 + 60)
-        #expect(stacked.placement == .stacked)
-        #expect(tallerInfo.artworkSide < stacked.artworkSide)
+    @Test func artworkLeavesTopSpacingBelowSafeArea() {
+        #expect((16...24).contains(DockedPanelSizing.topSpacing))
     }
 
     // MARK: 铰链

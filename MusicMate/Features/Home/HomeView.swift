@@ -1,10 +1,11 @@
 import MusicMateCore
 import SwiftUI
 
-/// “首页”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）：继续播放、最近播放、为你推荐（1.2）、今日主题推荐。
+/// “首页”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）：继续播放、最近播放、为你推荐（1.2）。
+/// （原“今日主题推荐”区块按真机反馈 UI5 删除。）
 /// - 进入首页、下拉刷新只读数据，不发任何播放命令；只有用户点“继续播放”、某首歌或电台卡片才开播（冷启动恢复的队列保持暂停）。
 /// - “最近播放”与“为你推荐”需要音乐权限，各自单独包一个 `MusicAccessGate`（嵌入样式：没有权限时只在该区块显示一张紧凑的说明卡片）；
-///   继续播放卡片和主题推荐位没有权限也显示。
+///   继续播放卡片没有权限也显示。
 /// - “为你推荐”区块（`HomeRecommendationsSection`）只显示 Apple Music 推荐第一个货架的前几项，“查看全部”推入整页 `RecommendationsView`；
 ///   状态用 `RecommendationsModel`（只加载 Apple 那一块），下拉刷新与最近播放一起刷新。
 struct HomeView: View {
@@ -32,8 +33,6 @@ struct HomeView: View {
                 }
                 recentlyPlayed
                 HomeRecommendationsSection(model: recommendations)
-                HomeThemeRecommendationSection()
-                    .padding(.horizontal)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 12)
@@ -87,7 +86,7 @@ struct HomeView: View {
         }
     }
 
-    /// 下拉刷新：两张卡片直接读播放器与主题，随时是新的；最近播放与“为你推荐”同时重新读取（各自保留旧内容到新结果回来）。
+    /// 下拉刷新：继续播放卡片直接读播放器，随时是新的；最近播放与“为你推荐”同时重新读取（各自保留旧内容到新结果回来）。
     /// 没有音乐权限时都不请求。
     private func refresh() async {
         let access = MusicAccessStatus.resolve(
@@ -222,69 +221,5 @@ private struct HomeRecentlyPlayedSection: View {
         .scrollIndicators(.hidden)
         .contentMargins(.horizontal, 16, for: .scrollContent)
         .modifier(VerticalToolbarShelfClip())
-    }
-}
-
-// MARK: - 主题推荐
-
-/// 今日主题推荐：一套与当前主题不同的内置主题（按日期轮换）。卡片本身用当前 App 主题的配色与字体（`.themedCard()`），
-/// 推荐主题的配色只在左侧色样里展示——整卡用推荐主题画时，浅色主题（如纸本）在系统深色下会让压在卡片上的玻璃迷你播放条、
-/// 标签栏白字看不清。“去看看”切到主题标签。
-/// 只读 ThemeStore：不应用主题、不读 Pro 状态。
-private struct HomeThemeRecommendationSection: View {
-    @Environment(ThemeStore.self) private var themes
-    @Environment(AppRouter.self) private var router
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        if let pick = HomeThemeRecommendation.pick(from: themes.builtInThemes, activeThemeID: themes.activeThemeID, on: .now) {
-            let tokens = themes.resolvedTokens(for: pick, systemIsDark: colorScheme == .dark)
-            VStack(alignment: .leading, spacing: 12) {
-                ShelfSectionHeader(title: "今日主题推荐")
-                HomeThemeRecommendationCard(definition: pick, tokens: tokens) {
-                    router.selectedTab = .themes
-                }
-            }
-        }
-    }
-}
-
-private struct HomeThemeRecommendationCard: View {
-    let definition: ThemeDefinition
-    /// 推荐主题的 Token，只给色样用。
-    let tokens: ResolvedThemeTokens
-    let onOpen: () -> Void
-    /// 当前 App 主题（卡片本身的配色与字体），不是推荐的主题。
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 16) {
-                ThemeSwatchView(tokens: tokens, size: CGSize(width: 96, height: 64))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(definition.displayName)
-                        .themedFont(.title3, weight: .semibold)
-                        .foregroundStyle(theme.colors.textPrimary)
-                    if let summary = definition.manifest.description, !summary.isEmpty {
-                        Text(summary)
-                            .themedFont(.footnote)
-                            .foregroundStyle(theme.colors.textSecondary)
-                            .lineLimit(2)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .accessibilityElement(children: .combine)
-
-            Button(action: onOpen) {
-                Label("去看看", systemImage: "arrow.right.circle")
-            }
-            .buttonStyle(.themedPrimary)
-            .accessibilityLabel(Text("去看看主题“\(definition.displayName)”"))
-            .accessibilityHint(Text("切到主题标签"))
-        }
-        .themedCard()
-        .frame(maxWidth: 600, alignment: .leading)
     }
 }

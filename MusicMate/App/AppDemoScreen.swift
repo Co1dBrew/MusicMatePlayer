@@ -7,11 +7,12 @@ import MusicMateCore
 /// - `onboarding`：强制显示首启引导页
 /// - `search:<关键词>`：跳过首启、使用假数据，切到搜索标签并预填关键词立即搜索（`SearchView` 读取）
 /// - `library:<songs|albums|artists|playlists>`：跳过首启、使用假数据，切到资料库标签并显示对应种类（`LibraryView` 读取）
-/// - `nowPlaying:<classic|vinyl>:<compact|wide|halfFold>`：跳过首启、使用假数据，装入示例队列（只准备、不播放）并打开正在播放页；
-///   模板与形态由 `NowPlayingView` 读取（halfFold 注入模拟折痕并画出折痕区域），省略的部分为 classic / 自动形态
+/// - `nowPlaying:<classic|vinyl>:<compact|wide|halfFold>[:queue]`：跳过首启、使用假数据，装入示例队列（只准备、不播放）并打开正在播放页；
+///   模板与形态由 `NowPlayingView` 读取（halfFold 注入模拟折痕并画出折痕区域），省略的部分为 classic / 自动形态；
+///   末尾 `queue` 表示一打开就是“队列已打开”（封面区换成队列，命令行不能点按，截图用）
 /// - `stationNowPlaying`：跳过首启、使用假数据，播放假数据推荐里的直播电台（Mock 引擎，没有声音）并打开正在播放页
 ///   （电台标签、队列页标题与说明、禁用的随机 / 重复）
-/// - `home`：同 `main`（假数据 + 暂停的示例队列，只准备、不播放），停在首页：继续播放卡片、最近播放、为你推荐、今日主题推荐
+/// - `home`：同 `main`（假数据 + 暂停的示例队列，只准备、不播放），停在首页：继续播放卡片、最近播放、为你推荐
 /// - `settings`：跳过首启，切到设置标签
 /// - `diagnostics`：同 `settings`，再推入“诊断信息”页（`SettingsView` 读取）
 /// - `debugPanel`：同 `settings`，再推入调试面板（`SettingsView` 读取）
@@ -38,7 +39,7 @@ enum AppDemoScreen: Equatable {
     case onboarding
     case search(String)
     case library(LibraryContentKind)
-    case nowPlaying(layout: ThemeLayoutID, form: NowPlayingDemoForm?)
+    case nowPlaying(layout: ThemeLayoutID, form: NowPlayingDemoForm?, showsQueue: Bool = false)
     case stationNowPlaying
     case settings
     case diagnostics
@@ -58,6 +59,8 @@ enum AppDemoScreen: Equatable {
     static let searchPrefix = "search:"
     static let libraryPrefix = "library:"
     static let nowPlayingKey = "nowPlaying"
+    /// `nowPlaying:<模板>:<形态>:queue` 的末段：队列已打开。
+    static let nowPlayingQueueSuffix = "queue"
     static let recommendationsKey = "recommendations"
     static let naturalSelectionKey = "naturalSelection"
     /// `naturalSelection` 输入页预填的描述。
@@ -118,10 +121,10 @@ enum AppDemoScreen: Equatable {
         }
     }
 
-    /// `nowPlaying[:<模板>[:<形态>]]`；写了但认不出的部分 → nil。
+    /// `nowPlaying[:<模板>[:<形态>[:queue]]]`；写了但认不出的部分 → nil。
     private static func parseNowPlaying(_ value: String) -> AppDemoScreen? {
         let parts = value.split(separator: ":", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
-        guard parts.first == nowPlayingKey, parts.count <= 3 else { return nil }
+        guard parts.first == nowPlayingKey, parts.count <= 4 else { return nil }
         var layout = ThemeLayoutID.classic
         if parts.count > 1 {
             guard let parsed = ThemeLayoutID(rawValue: parts[1]) else { return nil }
@@ -132,7 +135,12 @@ enum AppDemoScreen: Equatable {
             guard let parsed = NowPlayingDemoForm(rawValue: parts[2]) else { return nil }
             form = parsed
         }
-        return .nowPlaying(layout: layout, form: form)
+        var showsQueue = false
+        if parts.count > 3 {
+            guard parts[3] == nowPlayingQueueSuffix else { return nil }
+            showsQueue = true
+        }
+        return .nowPlaying(layout: layout, form: form, showsQueue: showsQueue)
     }
 
     /// `recommendations[:<normal|empty|failed|local>]`；写了但认不出的部分 → nil。
@@ -163,7 +171,7 @@ enum RecommendationsDemoMode: String, Equatable {
     var writesSampleListeningLog: Bool { self == .local }
 }
 
-/// `-MMDemoScreen nowPlaying:<模板>:<形态>` 的形态部分。
+/// `-MMDemoScreen nowPlaying:<模板>:<形态>[:queue]` 的形态部分。
 enum NowPlayingDemoForm: String, Equatable {
     case compact
     case wide

@@ -36,7 +36,7 @@
 
 | 模块 | 1.2 交付 |
 | --- | --- |
-| 为你推荐 | 首页“最近播放”与“今日主题推荐”之间新增“为你推荐”区块，点“查看全部”进入整页：Apple Music 个性化推荐货架（每个货架标“来自 Apple Music 推荐”）、相似艺人、电台；推荐为空时说明 Apple Music 暂时没有给出推荐、这不代表你没有偏好，失败可重试（PRD FR-REC-02） |
+| 为你推荐 | 首页“最近播放”下方新增“为你推荐”区块，点“查看全部”进入整页：Apple Music 个性化推荐货架（每个货架标“来自 Apple Music 推荐”）、相似艺人、电台；推荐为空时说明 Apple Music 暂时没有给出推荐、这不代表你没有偏好，失败可重试（PRD FR-REC-02） |
 | 电台 | 推荐里的电台点按即播，需要 Apple Music 订阅（未订阅时打开官方订阅页）；电台播放期间队列不可编辑，随机 / 重复不可用；直播电台标“直播” |
 | 根据本地规则的推荐 | “为你推荐”整页的“根据你的收听”分区，每张卡标“根据本地规则”并写明推荐原因：最近常听的艺人、收藏但最近没播放、完成率较高的流派、探索；只用本机的收听日志和资料库数据，在设备上计算；收听日志未开启或不足 20 条记录时只显示 Apple Music 推荐，不编造；首次进入“为你推荐”时邀请开启收听日志（与设置页同一邀请，只邀请一次）（PRD FR-REC-03） |
 | 自然语言选曲 | 搜索页“用一句话描述想听的”（最多 200 字）：设备上的 Apple 端上模型（FoundationModels）把描述转成筛选条件与搜索词，用户审核后才执行“在资料库中挑选”“搜索 Apple Music”或“保存为智能歌单”（Pro）；设备或系统不支持端上模型时不显示入口；输入原文不写日志、不保存、不上传（PRD FR-REC-04，原定可顺延，已随 1.2 交付） |
@@ -138,7 +138,7 @@ xcrun simctl launch booted com.example.musicmate -MMDemoScreen nowPlaying:vinyl:
 | `onboarding` | 强制显示首启引导页 |
 | `search:<关键词>` | 假数据，切到搜索并立即搜索该词 |
 | `library:<kind>` | 假数据，切到资料库的对应种类；kind 为 `songs`、`albums`、`artists`、`playlists` |
-| `nowPlaying[:<模板>[:<形态>]]` | 假数据示例队列（只准备、不播放），打开正在播放页；模板为 `classic` 或 `vinyl`（省略时为 `classic`），形态为 `compact`、`wide`、`halfFold`（省略时按窗口自动选择；`halfFold` 注入模拟折痕） |
+| `nowPlaying[:<模板>[:<形态>[:queue]]]` | 假数据示例队列（只准备、不播放），打开正在播放页；模板为 `classic` 或 `vinyl`（省略时为 `classic`），形态为 `compact`、`wide`、`halfFold`（省略时按窗口自动选择；`halfFold` 注入模拟折痕）；末段 `queue` 时一打开就是“队列已打开”（封面区换成队列，如 `nowPlaying:classic:wide:queue`） |
 | `themeCenter` | 主题中心 |
 | `themePreview:<主题 ID>` | 主题中心 + 指定主题的预览页 |
 | `iconPicker` | 主题中心 → App 图标选择页 |

@@ -49,6 +49,8 @@ struct RecommendationsView: View {
             }
         }
         .navigationTitle(Text("为你推荐"))
+        // 首页“查看全部”与截图钩子都推入本页，在页面里挂一次（常驻栏旁铺满，GAP1）。
+        .extendsToDockedPlayer()
     }
 
     /// 根据本地规则（N2）：卡片的来源标签为 `RecommendationSourceBadge(source: .localRules)`。

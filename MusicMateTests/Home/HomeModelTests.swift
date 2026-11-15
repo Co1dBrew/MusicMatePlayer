@@ -278,52 +278,6 @@ struct HomeModelTests {
         #expect(model.recentPhase == .loaded(expected))
     }
 
-    // MARK: 主题推荐
-
-    private static let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
-        return calendar
-    }()
-
-    private func day(_ day: Int, hour: Int = 9) -> Date {
-        Self.calendar.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour))!
-    }
-
-    private func recommendation(active: String, on date: Date) -> String? {
-        HomeThemeRecommendation.pick(from: BuiltInThemes.all, activeThemeID: active, on: date, calendar: Self.calendar)?.id
-    }
-
-    @Test(arguments: BuiltInThemes.all.map(\.id))
-    func themeRecommendationNeverPicksActiveTheme(activeID: String) {
-        for date in (1 ... 30).map({ day($0) }) {
-            let pick = recommendation(active: activeID, on: date)
-            #expect(pick != nil)
-            #expect(pick != activeID)
-        }
-    }
-
-    @Test func themeRecommendationRotatesByDate() {
-        let active = BuiltInThemes.all[0].id
-        // 同一天不同时刻推荐同一套。
-        #expect(recommendation(active: active, on: day(13, hour: 0)) == recommendation(active: active, on: day(13, hour: 23)))
-
-        // 连续几天依次轮到其余每一套（相邻两天不同），之后循环。
-        let others = BuiltInThemes.all.count - 1
-        let picks = (0 ... others).map { recommendation(active: active, on: day(13 + $0)) }
-        #expect(Set(picks.prefix(others).compactMap { $0 }).count == others)
-        #expect(picks[others] == picks[0])
-        for index in 1 ..< picks.count {
-            #expect(picks[index] != picks[index - 1])
-        }
-    }
-
-    @Test func noThemeRecommendationWithoutOtherThemes() {
-        let only = BuiltInThemes.all[0]
-        #expect(HomeThemeRecommendation.pick(from: [only], activeThemeID: only.id, on: .now) == nil)
-        #expect(HomeThemeRecommendation.pick(from: [], activeThemeID: only.id, on: .now) == nil)
-    }
-
     // MARK: 截图钩子
 
     @Test func demoScreenHomeParses() {
