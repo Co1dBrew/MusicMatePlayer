@@ -12,14 +12,17 @@ nonisolated enum MusicDetailRoute: Hashable, Sendable {
 }
 
 extension View {
-    /// 为所在 NavigationStack 注册 `MusicDetailRoute` 的目的页。
+    /// 为所在 NavigationStack 注册 `MusicDetailRoute` 的目的页；目的页挂 `.extendsToDockedPlayer()`（常驻栏旁铺满，GAP1）。
     func musicDetailDestinations() -> some View {
         navigationDestination(for: MusicDetailRoute.self) { route in
-            switch route {
-            case .album(let album): AlbumDetailView(album: album)
-            case .playlist(let playlist): PlaylistDetailView(playlist: playlist)
-            case .artist(let artist): ArtistDetailView(artist: artist)
+            Group {
+                switch route {
+                case .album(let album): AlbumDetailView(album: album)
+                case .playlist(let playlist): PlaylistDetailView(playlist: playlist)
+                case .artist(let artist): ArtistDetailView(artist: artist)
+                }
             }
+            .extendsToDockedPlayer()
         }
     }
 }

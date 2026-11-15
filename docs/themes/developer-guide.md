@@ -211,12 +211,12 @@ Application Support/MusicMate/
 3. **App**：每个模板都要实现正在播放页的三种形态：compact（普通 iPhone）、wide（宽屏，常驻“正在播放 / 队列”栏）、halfFold（Duo 半折叠）。形态按可用宽度和折痕判断，不按机型（ARCHITECTURE 第 6 节）。**工作量按“模板数 × 3”估**：加一个模板就是 3 套界面；改一处公共交互，要在所有模板的 3 种形态里各改一遍。
 4. **主题中心**：预览页（`ThemePreviewView` 里的 `ThemeNowPlayingPreview`）直接渲染 `NowPlayingView(mode: .sample(.sample), preferredForm: .compact)`，做完第 6 步就自动用上新模板；卡片缩略图（`ThemeCardView` 里的 `MiniNowPlayingSketch`）和布局标签文案（`ThemeCardState`）按 layoutId 分支，要补上新模板。
 5. **兼容**：旧版 App 遇到新的 layoutId 会按 classic 显示并出警告，不会拒绝导入。离不开新模板的主题要写 `minAppVersion`。新模板如果需要新的图片槽位，就是 manifest 字段的兼容新增，同样走第 2 步的同步流程。
-6. **模板文件**：放在 `MusicMate/Features/NowPlaying/`，文件与类型同名 `<Layout>NowPlayingTemplate`（如 `VinylNowPlayingTemplate.swift`），实现 `NowPlayingTemplate` 协议（`init(context: NowPlayingLayoutContext)`：form、size、source、actions、onClose、`halfFoldLayout`）。步骤：
+6. **模板文件**：放在 `MusicMate/Features/NowPlaying/`，文件与类型同名 `<Layout>NowPlayingTemplate`（如 `VinylNowPlayingTemplate.swift`），实现 `NowPlayingTemplate` 协议（`init(context: NowPlayingLayoutContext)`：form、size、source、actions、onClose、`isQueueShown` / `toggleQueue`、`halfFoldLayout`）。步骤：
    1. `switch context.form` 写出 compact / wide / halfFold；halfFold 按 `context.halfFoldLayout` 的封面区 / 控件区摆放（为 nil 时退回 compact）。分区尽量写成纯函数（如 `VinylLayoutPlan`），方便单测。
-   2. 控件只用 `NowPlayingControls.swift`（顶栏、曲目信息、进度、播放控制、音量 / AirPlay）与 `QueueView` 组合，不另写控件；触控区与无障碍标签由它们保证，模板自己的图形（如唱片）对 VoiceOver 隐藏。
+   2. 控件只用 `NowPlayingControls.swift`（顶栏——收起按钮在右上、曲目信息、进度、播放控制、音量 + AirPlay 一行、队列按钮 `NowPlayingQueueToggle`、队列面板 `NowPlayingQueuePanel`）与 `QueueView` 组合，不另写控件；各区域显示什么按 `context.regionPlan(layout:isAccessibilitySize:)`（`NowPlayingRegionPlan`）：队列打开时把封面区（wide 左栏、compact / halfFold 主区的封面位置）换成队列面板，halfFold 次区够高时改为控件下方内嵌队列、不放按钮；队列开关状态在 `NowPlayingView`，模板不要自己存；触控区与无障碍标签由它们保证，模板自己的图形（如唱片）对 VoiceOver 隐藏。
    3. 背景用 `.themedBackground(decoration:)`，装饰图方位由模板定，放在不压控件的一侧；动画先看 `theme.motion.isEnabled`（Reduce Motion 时为 false），示例内容（`context.source.isSample`）不做持续动画。
    4. 在 `NowPlayingView.template(_:)` 的 `switch` 里加分支（动态封面配色由 `NowPlayingView` 统一注入，模板不用管）。
-   5. 测试仿照 `MusicMateTests/NowPlaying/VinylNowPlayingTests.swift`：三种形态下控件区不压折痕、图形与控件不重叠；再用 `-MMDemoScreen nowPlaying:<layoutId>:<compact|wide|halfFold>` 截图目测。
+   5. 测试仿照 `MusicMateTests/NowPlaying/VinylNowPlayingTests.swift`：三种形态下控件区不压折痕、图形与控件不重叠；再用 `-MMDemoScreen nowPlaying:<layoutId>:<compact|wide|halfFold>[:queue]` 截图目测（`queue`：队列已打开）。
 
 ## 10. 测试与工具
 

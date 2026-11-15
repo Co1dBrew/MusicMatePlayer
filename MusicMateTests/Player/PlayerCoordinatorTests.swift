@@ -115,6 +115,24 @@ private final class Harness {
             scheduler.advance(by: .milliseconds(500))
         }
     }
+
+    /// 按 100 ms 一步推进 `milliseconds`（引擎只在播放中前进）；每步之后把显示的进度交给 `sample`。
+    func run(milliseconds: Int, sample: (TimeInterval) -> Void = { _ in }) {
+        for _ in 0 ..< milliseconds / 100 {
+            engine.advance(by: 0.1)
+            scheduler.advance(by: .milliseconds(100))
+            sample(player.position)
+        }
+    }
+
+    /// 假引擎模拟真机设置进度的语义（SEEK2），与协调器共用手动计时器。默认各次设置交替 350 ms / 50 ms 才落地
+    /// （可乱序完成），上一次被采用的设置后 250 ms 内的新设置被忽略；打开与真机引擎相同的串行化与合并。
+    func simulateDeviceSeeks(
+        latencies: [Duration] = [.milliseconds(350), .milliseconds(50)],
+        throttle: Duration? = .milliseconds(250)
+    ) {
+        engine.simulateDeviceSeeks(scheduler: scheduler, latencies: latencies, throttle: throttle)
+    }
 }
 
 private func catalogTrack(_ number: Int, duration: TimeInterval = 100) -> TrackItem {
@@ -1072,3 +1090,255 @@ struct PlayerCoordinatorStationTests {
     }
 }
 #endif
+
+// MARK: - 拖动进度（UI1）
+
+@MainActor
+extension PlayerCoordinatorTests {
+    @Test func consecutiveSeeksWhilePlayingAllTakeEffect() async {
+        let harness = Harness()
+        await harness.player.play([catalogTrack(1, duration: 200)])
+        // 真机：seek 后引擎要过一会儿才报告新进度
+        harness.engine.seekReportsStaleTime = true
+        for target in [70.0, 20, 150, 5, 100] {
+            harness.player.seek(to: target)
+            #expect(harness.player.position == target)
+            // 轮询时引擎仍报告旧进度：不跳回旧值
+            harness.scheduler.advance(by: .milliseconds(500))
+            #expect(harness.player.position == target + 0.5)
+            harness.play(for: 1)
+            #expect(harness.engine.playbackTime == target + 1)
+            #expect(harness.player.position == target + 1)
+        }
+    }
+
+    @Test func seeksWhilePausedTakeEffectWithoutJumpingBack() async {
+        let harness = Harness()
+        await harness.player.play([catalogTrack(1, duration: 200)])
+        harness.play(for: 5)
+        await harness.player.togglePlayPause()
+        #expect(harness.player.status == .paused)
+        // 真机：暂停中 seek 后读回的仍是旧进度
+        harness.engine.seekReportsStaleTime = true
+        for target in [30.0, 120, 10, 160, 60] {
+            harness.player.seek(to: target)
+            #expect(harness.player.position == target)
+        }
+        harness.player.syncWithEngine()
+        #expect(harness.player.position == 60)
+        harness.player.persistNow()
+        #expect(harness.savedSnapshot?.positionSeconds == 60)
+
+        await harness.player.togglePlayPause()
+        #expect(harness.engine.playbackTime == 60)
+        harness.play(for: 1)
+        #expect(harness.player.position == 61)
+    }
+
+    @Test func seeksBeforeRestoreIsPreparedAllApplyOnPlay() async throws {
+        let (first, songs) = try await savedSession(position: 42)
+        let second = first.relaunch()
+        second.repository.failNextRequest(with: .network)
+        second.player.restoreFromSnapshot()
+        let preparation = try #require(second.player.restorePreparation)
+        await #expect(throws: PlayerError.network) { try await preparation.value }
+
+        second.player.seek(to: 10)
+        #expect(second.player.position == 10)
+        second.player.seek(to: 25)
+        #expect(second.player.position == 25)
+        await second.player.togglePlayPause()
+        #expect(second.player.status == .playing)
+        #expect(second.player.nowPlaying == songs[1])
+        #expect(second.engine.playbackTime == 25)
+    }
+
+    @Test func firstAndSecondSeekAfterColdStartRestoreReachEngine() async throws {
+        let (first, songs) = try await savedSession(position: 42)
+        let second = first.relaunch()
+        second.player.restoreFromSnapshot()
+        let preparation = try #require(second.player.restorePreparation)
+        try await preparation.value
+        #expect(second.player.isRestoredSnapshot)
+        // 真机：暂停中 seek 后读回的仍是旧进度
+        second.engine.seekReportsStaleTime = true
+
+        second.player.seek(to: 10)
+        #expect(second.player.position == 10)
+        second.player.seek(to: 50)
+        #expect(second.player.position == 50)
+        second.player.persistNow()
+        #expect(second.savedSnapshot?.positionSeconds == 50)
+
+        await second.player.togglePlayPause()
+        #expect(second.engine.playbackTime == 50)
+        #expect(second.player.nowPlaying == songs[1])
+        second.play(for: 1)
+        #expect(second.player.position == 51)
+    }
+
+    @Test func seekWhileRestoreSetQueueIsInFlightIsHandedToEngine() async throws {
+        let (first, _) = try await savedSession(position: 42)
+        let second = first.relaunch()
+        second.engine.resolveDelay = .milliseconds(300)
+        second.player.restoreFromSnapshot()
+        let preparation = try #require(second.player.restorePreparation)
+        // 准备已进行到 setQueue（用的是保存的 42 s）时拖动
+        try await waitUntil { second.engine.setQueueCallCount == 1 }
+        second.player.seek(to: 10)
+        second.player.seek(to: 15)
+        #expect(second.player.position == 15)
+
+        try await preparation.value
+        #expect(second.engine.playbackTime == 15)
+        #expect(second.player.position == 15)
+        await second.player.togglePlayPause()
+        #expect(second.engine.playbackTime == 15)
+        second.play(for: 1)
+        #expect(second.player.position == 16)
+    }
+
+    @Test func droppedSeekWhilePlayingIsRetriedAndLaterSeeksStillWork() async {
+        let harness = Harness()
+        await harness.player.play([catalogTrack(1, duration: 200)])
+        harness.play(for: 10)
+        // 引擎没采用这次 seek：界面仍显示目标，约 2 s 后从显示的位置重发一次
+        harness.engine.failNextSeek()
+        harness.player.seek(to: 50)
+        #expect(harness.player.position == 50)
+        #expect(harness.engine.playbackTime == 10)
+        harness.play(for: 3)
+        #expect(harness.engine.playbackTime == 53)
+        #expect(harness.player.position == 53)
+
+        harness.player.seek(to: 120)
+        #expect(harness.engine.playbackTime == 120)
+        #expect(harness.player.position == 120)
+
+        // 暂停中：没生效的一次不挡住下一次
+        await harness.player.togglePlayPause()
+        harness.engine.failNextSeek()
+        harness.player.seek(to: 30)
+        #expect(harness.player.position == 30)
+        harness.player.seek(to: 40)
+        #expect(harness.engine.playbackTime == 40)
+        #expect(harness.player.position == 40)
+    }
+
+    @Test func droppedSeekWhilePausedIsRetriedAfterPlay() async {
+        let harness = Harness()
+        await harness.player.play([catalogTrack(1, duration: 200)])
+        harness.play(for: 4)
+        await harness.player.togglePlayPause()
+        harness.engine.failNextSeek()
+        harness.player.seek(to: 30)
+        #expect(harness.player.position == 30)
+        #expect(harness.engine.playbackTime == 4)
+
+        await harness.player.togglePlayPause()
+        #expect(harness.player.position == 30)
+        harness.play(for: 3)
+        #expect(harness.engine.playbackTime == 33)
+        #expect(harness.player.position == 33)
+    }
+}
+
+// MARK: - 快速连续拖动（SEEK2）
+
+@MainActor
+extension PlayerCoordinatorTests {
+    /// 播放中 100 ms 间隔连续 5 次 seek（真机语义：设置过一会儿才落地、可乱序完成，短时间内多次设置只采用第一次）：
+    /// 最终停在第 5 次的目标，界面不回跳，第 5 次之后没有发出旧目标，协调器也没有重发。
+    @Test func rapidSeeksWhilePlayingLandOnLastTarget() async {
+        let harness = Harness()
+        await harness.player.play([catalogTrack(1, duration: 200)])
+        harness.play(for: 10)
+        harness.simulateDeviceSeeks()
+        let targets: [TimeInterval] = [70, 20, 150, 5, 100]
+        var issuedBeforeLast = 0
+        for target in targets {
+            if target == targets.last { issuedBeforeLast = harness.engine.playerSeekTargets.count }
+            harness.player.seek(to: target)
+            #expect(harness.player.position == target)
+            harness.run(milliseconds: 100)
+        }
+        var shown: [TimeInterval] = []
+        harness.run(milliseconds: 3000) { shown.append($0) }
+        // 第 5 次之后显示的进度从不早于它的目标（不回跳到旧目标或旧进度）
+        #expect(shown.allSatisfy { $0 >= 100 })
+        harness.player.syncWithEngine()
+        #expect(harness.engine.playbackTime > 100 && harness.engine.playbackTime < 104)
+        #expect(harness.player.position == harness.engine.playbackTime)
+        #expect(Array(harness.engine.playerSeekTargets[issuedBeforeLast...]) == [100])
+        #expect(harness.engine.seekRequests == targets)
+    }
+
+    @Test func rapidSeeksWhilePausedStartFromLastTargetOnPlay() async {
+        let harness = Harness()
+        await harness.player.play([catalogTrack(1, duration: 200)])
+        harness.play(for: 5)
+        await harness.player.togglePlayPause()
+        #expect(harness.player.status == .paused)
+        harness.simulateDeviceSeeks()
+        for target in [30.0, 120, 10, 160, 60] {
+            harness.player.seek(to: target)
+            #expect(harness.player.position == target)
+            harness.run(milliseconds: 100)
+        }
+        #expect(harness.player.position == 60)
+        harness.player.persistNow()
+        #expect(harness.savedSnapshot?.positionSeconds == 60)
+
+        // 最后的目标可能还在合并等待中就开播
+        await harness.player.togglePlayPause()
+        #expect(harness.player.status == .playing)
+        var shown: [TimeInterval] = []
+        harness.run(milliseconds: 3000) { shown.append($0) }
+        #expect(shown.allSatisfy { $0 >= 60 })
+        harness.player.syncWithEngine()
+        #expect(harness.engine.playbackTime > 60 && harness.engine.playbackTime < 64)
+        #expect(harness.engine.playerSeekTargets.last == 60)
+    }
+
+    @Test func rapidSeeksAfterColdStartRestoreStartFromLastTarget() async throws {
+        let (first, songs) = try await savedSession(position: 42)
+        let second = first.relaunch()
+        second.player.restoreFromSnapshot()
+        let preparation = try #require(second.player.restorePreparation)
+        try await preparation.value
+        #expect(second.player.isRestoredSnapshot)
+        second.simulateDeviceSeeks()
+        for target in [10.0, 40, 25, 55, 30] {
+            second.player.seek(to: target)
+            #expect(second.player.position == target)
+            second.run(milliseconds: 100)
+        }
+        await second.player.togglePlayPause()
+        #expect(second.player.nowPlaying == songs[1])
+        var shown: [TimeInterval] = []
+        second.run(milliseconds: 3000) { shown.append($0) }
+        #expect(shown.allSatisfy { $0 >= 30 })
+        second.player.syncWithEngine()
+        #expect(second.engine.playbackTime > 30 && second.engine.playbackTime < 34)
+        #expect(second.engine.playerSeekTargets.last == 30)
+    }
+
+    /// 连拖过程中较早的设置较晚落地（迟到值，落地后读回也滞后）：显示不被它覆盖，最终停在最后一次的目标，不重发。
+    @Test func lateLandingOfEarlierSeekDoesNotOverrideLatest() async {
+        let harness = Harness()
+        await harness.player.play([catalogTrack(1, duration: 200)])
+        harness.play(for: 10)
+        harness.simulateDeviceSeeks(latencies: [.milliseconds(900), .milliseconds(50)], throttle: nil)
+        harness.engine.seekReportsStaleTime = true
+        harness.player.seek(to: 40)
+        harness.run(milliseconds: 100)
+        harness.player.seek(to: 160)
+        var shown: [TimeInterval] = []
+        harness.run(milliseconds: 4000) { shown.append($0) }
+        #expect(shown.allSatisfy { $0 >= 160 })
+        harness.player.syncWithEngine()
+        #expect(harness.engine.playbackTime > 160 && harness.engine.playbackTime < 166)
+        #expect(harness.engine.playerSeekTargets == [40, 160])
+        #expect(harness.engine.seekRequests == [40, 160])
+    }
+}

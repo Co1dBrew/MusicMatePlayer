@@ -162,7 +162,7 @@ struct LibraryGenreChips: View {
     }
 }
 
-/// 资料库歌曲行：TrackRow + 行尾属性（流派、播放次数、上次播放、加入时间；没有的显示“未知 / 暂无记录”）。
+/// 资料库歌曲行：TrackRow + 行尾属性（流派、播放次数、上次播放、加入时间；流派未知时不显示流派，其余没有的显示“未知 / 暂无记录”）。
 struct LibrarySongRow: View {
     let tracks: [TrackItem]
     let index: Int

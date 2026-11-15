@@ -134,30 +134,111 @@ struct NowPlayingTests {
         #expect(!NowPlayingTimeFormatter.spoken(75).isEmpty)
     }
 
-    @Test func draggingOnlyUpdatesDisplayAndSeeksOnceOnRelease() {
+    /// SEEK3：一次触摸几十次移动只改显示，松手只提交 1 次、为最后的值；之后回到显示播放器进度。
+    @Test func dragWithManyMovesCommitsOnceOnRelease() {
         let spy = CommandSpy()
         let actions = NowPlayingActions(mode: .live, sink: spy)
         var scrubber = ProgressScrubber()
 
-        #expect(scrubber.editingChanged(true, currentPosition: 30) == nil)
+        scrubber.touchBegan(at: 30)
         #expect(scrubber.isDragging)
-        for value in [40.0, 70, 95] {
-            if let target = scrubber.valueChanged(to: value) { actions.seek(to: target) }
+        for step in 1...40 {
+            scrubber.touchMoved(to: 30 + Double(step) * 2.5)
         }
+        #expect(scrubber.displayedPosition(playerPosition: 31) == 130)
         #expect(spy.calls.isEmpty)
-        #expect(scrubber.displayedPosition(playerPosition: 31) == 95)
 
-        if let target = scrubber.editingChanged(false, currentPosition: 95) { actions.seek(to: target) }
-        #expect(spy.calls == [.seek(95)])
-        #expect(scrubber.editingChanged(false, currentPosition: 95) == nil)
+        let commit = scrubber.touchEnded(at: 130)
+        #expect(commit == ProgressScrubber.Commit(target: 130, reason: .release))
+        if let commit { actions.seek(to: commit.target) }
+        #expect(spy.calls == [.seek(130)])
+        #expect(!scrubber.isDragging)
         #expect(scrubber.displayedPosition(playerPosition: 31) == 31)
-        #expect(spy.calls.count == 1)
+        // 重复的松手、松手后才送到的值都不再提交
+        #expect(scrubber.touchEnded(at: 130) == nil)
+        scrubber.touchMoved(to: 131)
+        #expect(scrubber.touchEnded(at: 131) == nil)
+        #expect(scrubber.displayedPosition(playerPosition: 31) == 31)
     }
 
-    @Test func accessibilityAdjustmentSeeksImmediately() {
+    /// SEEK3：移动中途触摸被取消只提交 1 次（最后的值）；取消后继续送来的移动不提交、不改显示。
+    @Test func cancelledTouchCommitsOnceAndIgnoresLaterMoves() {
         var scrubber = ProgressScrubber()
-        #expect(scrubber.valueChanged(to: 50) == 50)
+        scrubber.touchBegan(at: 50)
+        scrubber.touchMoved(to: 60)
+        scrubber.touchMoved(to: 75)
+        #expect(scrubber.touchCancelled(at: 75) == ProgressScrubber.Commit(target: 75, reason: .cancel))
+        for value in stride(from: 76.0, through: 120, by: 2) {
+            scrubber.touchMoved(to: value)
+        }
+        #expect(scrubber.displayedPosition(playerPosition: 75) == 75)
+        #expect(scrubber.touchCancelled(at: 120) == nil)
+        #expect(scrubber.touchEnded(at: 120) == nil)
         #expect(!scrubber.isDragging)
+    }
+
+    /// 没有按下就送来的取值（旧规则当成 VoiceOver 调节逐个提交）一律不提交；按住不动再松手也不 seek。
+    @Test func valuesOutsideTouchAndTouchWithoutMovementNeverCommit() {
+        var scrubber = ProgressScrubber()
+        var commits: [ProgressScrubber.Commit] = []
+        for value in stride(from: 10.0, through: 90, by: 2) {
+            scrubber.touchMoved(to: value)
+        }
+        #expect(scrubber.displayedPosition(playerPosition: 5) == 5)
+        scrubber.touchBegan(at: 40)
+        if let commit = scrubber.touchEnded(at: 40) { commits.append(commit) }
+        #expect(commits.isEmpty)
+    }
+
+    /// 快速连拖 5 次（每次几十次移动）：每次松手各提交 1 次，顺序与拖动一致；上一次没收到松手时新的按下取代它（不提交）。
+    @Test func rapidDragsCommitOncePerRelease() {
+        var scrubber = ProgressScrubber()
+        var commits: [TimeInterval] = []
+        var start = 20.0
+        for target in [70.0, 20, 150, 5, 100] {
+            scrubber.touchBegan(at: start)
+            for step in 1...30 {
+                scrubber.touchMoved(to: start + (target - start) * Double(step) / 30)
+            }
+            if let commit = scrubber.touchEnded(at: target) { commits.append(commit.target) }
+            start = target
+        }
+        #expect(commits == [70, 20, 150, 5, 100])
+
+        scrubber.touchBegan(at: 10)
+        scrubber.touchMoved(to: 40)
+        scrubber.touchBegan(at: 40)
+        scrubber.touchMoved(to: 80)
+        #expect(scrubber.touchEnded(at: 80) == ProgressScrubber.Commit(target: 80, reason: .release))
+        #expect(!scrubber.isDragging)
+    }
+
+    /// VoiceOver 快速连续调节合并成一次提交（最后的值）；显示立刻跟随；相隔够久的调节各提交一次。
+    @Test func accessibilityAdjustmentsCoalesce() {
+        let delay = ProgressScrubber.accessibilityCoalescingDelay
+        var scrubber = ProgressScrubber()
+        scrubber.accessibilityAdjusted(to: 50, now: 0)
+        #expect(scrubber.displayedPosition(playerPosition: 30) == 50)
+        #expect(scrubber.flushAccessibility(now: delay / 2) == nil)
+        scrubber.accessibilityAdjusted(to: 60, now: 0.1)
+        let due = scrubber.accessibilityAdjusted(to: 70, now: 0.2)
+        #expect(due == 0.2 + delay)
+        #expect(scrubber.flushAccessibility(now: 0.1 + delay) == nil)
+        #expect(scrubber.displayedPosition(playerPosition: 30) == 70)
+        #expect(scrubber.flushAccessibility(now: due) == ProgressScrubber.Commit(target: 70, reason: .accessibility))
+        #expect(scrubber.flushAccessibility(now: due + 1) == nil)
+        #expect(scrubber.displayedPosition(playerPosition: 70) == 70)
+
+        // 相隔超过合并窗口：每次调节各提交一次
+        scrubber.accessibilityAdjusted(to: 80, now: 5)
+        #expect(scrubber.flushAccessibility(now: 5 + delay)?.target == 80)
+        scrubber.accessibilityAdjusted(to: 90, now: 6)
+        #expect(scrubber.flushAccessibility(now: 6 + delay)?.target == 90)
+
+        // 按下取代还没提交的调节
+        scrubber.accessibilityAdjusted(to: 100, now: 8)
+        scrubber.touchBegan(at: 90)
+        #expect(scrubber.flushAccessibility(now: 9) == nil)
     }
 
     // MARK: 命令
@@ -245,10 +326,144 @@ struct NowPlayingTests {
 
     @Test func demoScreenParsing() {
         #expect(AppDemoScreen.parse("nowPlaying:classic:compact") == .nowPlaying(layout: .classic, form: .compact))
-        #expect(AppDemoScreen.parse("nowPlaying:classic:wide") == .nowPlaying(layout: .classic, form: .wide))
+        #expect(AppDemoScreen.parse("nowPlaying:classic:wide") == .nowPlaying(layout: .classic, form: .wide, showsQueue: false))
         #expect(AppDemoScreen.parse("nowPlaying:vinyl:halfFold") == .nowPlaying(layout: .vinyl, form: .halfFold))
         #expect(AppDemoScreen.parse("nowPlaying") == .nowPlaying(layout: .classic, form: nil))
         #expect(AppDemoScreen.parse("nowPlaying:retro:wide") == nil)
         #expect(AppDemoScreen.parse("nowPlaying:classic:tall") == nil)
+        // 末段 `queue`：队列已打开（截图用）。
+        #expect(AppDemoScreen.parse("nowPlaying:classic:wide:queue") == .nowPlaying(layout: .classic, form: .wide, showsQueue: true))
+        #expect(AppDemoScreen.parse("nowPlaying:vinyl:compact:queue") == .nowPlaying(layout: .vinyl, form: .compact, showsQueue: true))
+        #expect(AppDemoScreen.parse("nowPlaying:classic:wide:list") == nil)
+        #expect(AppDemoScreen.parse("nowPlaying:classic:wide:queue:more") == nil)
+    }
+
+    // MARK: 区域内容（队列开关，UI4）
+
+    /// compact / wide：没有内嵌队列，总有队列按钮；开关打开时封面区（封面 / 唱片）换成队列，无障碍字号也一样（不再用 sheet）。
+    @Test(arguments: [ThemeLayoutID.classic, .vinyl], [NowPlayingForm.compact, .wide])
+    func queueToggleSwapsCoverRegion(_ layout: ThemeLayoutID, _ form: NowPlayingForm) {
+        let size = form == .wide ? CGSize(width: 1032, height: 1300) : CGSize(width: 393, height: 760)
+        let cover: NowPlayingRegionPlan.Cover = layout == .classic ? .artwork : .vinylDisc
+        for isAccessibilitySize in [false, true] {
+            let closed = NowPlayingRegionPlan(
+                layout: layout, form: form, container: size, isAccessibilitySize: isAccessibilitySize, isQueueShown: false
+            )
+            #expect(closed.cover == cover)
+            #expect(closed.showsQueueToggle)
+            #expect(!closed.showsInlineQueue)
+
+            let open = NowPlayingRegionPlan(
+                layout: layout, form: form, container: size, isAccessibilitySize: isAccessibilitySize, isQueueShown: true
+            )
+            #expect(open.cover == .queue)
+            #expect(open.showsQueueToggle)
+            #expect(!open.showsInlineQueue)
+        }
+    }
+
+    /// halfFold：次区够高（≥ 480 pt、非无障碍字号）时保持内嵌队列分区、没有按钮，开关打开也不换封面（不出现两份队列）；
+    /// 否则同 compact / wide，用按钮把主区的封面换成队列。
+    @Test(arguments: [ThemeLayoutID.classic, .vinyl])
+    func halfFoldKeepsInlineQueueOnlyWhenSecondaryIsTall(_ layout: ThemeLayoutID) {
+        let cover: NowPlayingRegionPlan.Cover = layout == .classic ? .artwork : .vinylDisc
+        // 左右分（竖直折痕）：次区与页面同高。
+        let sideBySide = CGSize(width: 890, height: 626)
+        let vertical = NowPlayingForm.halfFold(
+            HalfFoldInfo(creaseFrame: CGRect(x: 437, y: 0, width: 16, height: 626), orientation: .vertical)
+        )
+        for isQueueShown in [false, true] {
+            let plan = NowPlayingRegionPlan(
+                layout: layout, form: vertical, container: sideBySide, isAccessibilitySize: false, isQueueShown: isQueueShown
+            )
+            #expect(plan.showsInlineQueue)
+            #expect(!plan.showsQueueToggle)
+            #expect(plan.cover == cover)
+        }
+        let large = NowPlayingRegionPlan(
+            layout: layout, form: vertical, container: sideBySide, isAccessibilitySize: true, isQueueShown: true
+        )
+        #expect(!large.showsInlineQueue)
+        #expect(large.showsQueueToggle)
+        #expect(large.cover == .queue)
+
+        // 上下分（横向折痕）：次区约 425 pt，不够内嵌。
+        let stacked = CGSize(width: 626, height: 890)
+        let horizontal = NowPlayingForm.halfFold(
+            HalfFoldInfo(creaseFrame: CGRect(x: 0, y: 437, width: 626, height: 16), orientation: .horizontal)
+        )
+        let closed = NowPlayingRegionPlan(
+            layout: layout, form: horizontal, container: stacked, isAccessibilitySize: false, isQueueShown: false
+        )
+        #expect(!closed.showsInlineQueue)
+        #expect(closed.showsQueueToggle)
+        #expect(closed.cover == cover)
+        let open = NowPlayingRegionPlan(
+            layout: layout, form: horizontal, container: stacked, isAccessibilitySize: false, isQueueShown: true
+        )
+        #expect(open.cover == .queue)
+    }
+
+    /// 队列按钮的无障碍标签随开关切换。
+    @Test func queueToggleTitleFollowsState() {
+        #expect(NowPlayingQueueToggle.title(isOn: false) == String(localized: "播放队列"))
+        #expect(NowPlayingQueueToggle.title(isOn: true) == String(localized: "关闭播放队列"))
+        #expect(NowPlayingQueueToggle.title(isOn: false) != NowPlayingQueueToggle.title(isOn: true))
+    }
+}
+
+/// 收起按钮位置（UI7）：竖向栏时放进该边的竖条、状态栏内容下方，否则留在顶栏。
+struct NowPlayingCloseButtonPlacementTests {
+    private typealias Placement = NowPlayingCloseButtonPlacement
+    /// Duo 外屏竖持量级的窗口（466×678），右侧竖条 62 pt。
+    private let container = CGSize(width: 466, height: 678)
+
+    @Test func staysInTopBarWithoutVerticalBar() {
+        #expect(Placement.resolve(verticalEdge: nil, edgeInset: 62, container: container, statusBarFrame: nil) == .topBar)
+    }
+
+    @Test func staysInTopBarWhenStripIsTooNarrow() {
+        #expect(Placement.resolve(verticalEdge: .trailing, edgeInset: 43, container: container, statusBarFrame: nil) == .topBar)
+        #expect(Placement.resolve(verticalEdge: .trailing, edgeInset: 0, container: container, statusBarFrame: nil) == .topBar)
+    }
+
+    @Test func trailingStripPlacesButtonBelowStatusBar() {
+        let statusBar = CGRect(x: 404, y: 0, width: 62, height: 90)
+        let placement = Placement.resolve(verticalEdge: .trailing, edgeInset: 62, container: container, statusBarFrame: statusBar)
+        #expect(placement == .sideBar(center: CGPoint(x: 435, y: 90 + Placement.statusBarGap + 22)))
+    }
+
+    @Test func leadingStripCentersButtonInStrip() {
+        let statusBar = CGRect(x: 0, y: 0, width: 62, height: 90)
+        let placement = Placement.resolve(verticalEdge: .leading, edgeInset: 62, container: container, statusBarFrame: statusBar)
+        #expect(placement == .sideBar(center: CGPoint(x: 31, y: 90 + Placement.statusBarGap + 22)))
+    }
+
+    @Test func missingStatusBarFrameFallsBackToAThirdOfTheHeight() {
+        let placement = Placement.resolve(verticalEdge: .trailing, edgeInset: 62, container: container, statusBarFrame: nil)
+        #expect(placement == .sideBar(center: CGPoint(x: 435, y: container.height * Placement.fallbackHeightFraction)))
+    }
+
+    /// 顶部横条（宽过竖条）、整条竖条、空矩形、不在竖条里的矩形都不可信，改用兜底位置。
+    @Test(arguments: [
+        CGRect(x: 0, y: 0, width: 466, height: 54),
+        CGRect(x: 404, y: 0, width: 62, height: 678),
+        CGRect.zero,
+        CGRect(x: 0, y: 0, width: 62, height: 90),
+    ])
+    func untrustworthyStatusBarFrameFallsBack(statusBar: CGRect) {
+        let placement = Placement.resolve(verticalEdge: .trailing, edgeInset: 62, container: container, statusBarFrame: statusBar)
+        #expect(placement == .sideBar(center: CGPoint(x: 435, y: container.height * Placement.fallbackHeightFraction)))
+    }
+
+    @Test func fallbackKeepsClearOfStatusItemsInShortWindows() {
+        let short = CGSize(width: 600, height: 300)
+        let placement = Placement.resolve(verticalEdge: .trailing, edgeInset: 62, container: short, statusBarFrame: nil)
+        #expect(placement == .sideBar(center: CGPoint(x: 569, y: Placement.fallbackMinimumCenterY)))
+    }
+
+    @Test func staysInTopBarWhenStripCannotFitButton() {
+        let tiny = CGSize(width: 400, height: 140)
+        #expect(Placement.resolve(verticalEdge: .trailing, edgeInset: 62, container: tiny, statusBarFrame: nil) == .topBar)
     }
 }

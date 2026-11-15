@@ -3,6 +3,11 @@ import SwiftUI
 /// “资料库”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）。
 ///
 /// - 顶部切换 歌曲 / 专辑 / 艺人 / 歌单；右上角排序菜单（只列该种类支持的排序）与方向；搜索框过滤当前列表；歌曲另有流派标签。
+/// - 固定头部（真机反馈 UI5）：大号“资料库”标题 + 分段栏（+ 流派条）在列表之上、不参与滚动，只有下面的列表上下滚动；
+///   导航栏 inline 且不显示标题（`toolbar(removing: .title)`，只留工具栏按钮），没有大标题收缩、不会被分段栏盖住，也不会出现两个标题；
+///   搜索固定为右上角按钮（`DefaultToolbarItem(kind: .search, placement: .topBarTrailing)` + `.searchToolbarBehavior(.minimize)`），
+///   否则 iPhone 默认把搜索框放进导航栏抽屉，排到固定标题上面。
+///   `navigationTitle` 仍设为“资料库”（返回按钮、无权限时 `MusicAccessGate` 的说明页用）。
 /// - 列表分页懒加载（`LibraryModel`，每页 100，滚到末尾自动加载下一页）。
 /// - 专辑、歌单、艺人经 `MusicDetailRoute` 推入详情页（本视图注册 `.musicDetailDestinations()`）。
 /// - 1.1 起左上角有“智能歌单”入口（Pro，`SmartRulesEntryButton`），规则歌单的写入在 `Features/SmartRules/` 里经同步服务完成；
@@ -12,6 +17,7 @@ import SwiftUI
 ///   切换种类、离开本页（切标签、推入其他页、失去权限）、换数据仓库时退出选择模式并清空。
 struct LibraryView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.theme) private var theme
     @State private var model = LibraryModel()
     @State private var selection = TrackSelectionModel()
     /// 最近一次弹出的加入歌单流程（关闭后保留到下次弹出，`onDismiss` 据此决定是否退出选择模式）。
@@ -49,25 +55,34 @@ struct LibraryView: View {
     }
 
     private var content: some View {
-        listContent
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .themedBackground()
-            .safeAreaBar(edge: .top) { header }
-            .safeAreaBar(edge: .bottom) {
-                if selection.isSelecting {
-                    TrackSelectionBar(selection: selection, displayedTracks: model.songs.items) { tracks in
-                        presentAddToPlaylist(tracks)
-                    }
+        // 头部与列表上下排开：头部不在滚动区里，列表只在自己的区域内滚动（不会滚到标题下面）。
+        VStack(spacing: 0) {
+            header
+            listContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .themedBackground()
+        .safeAreaBar(edge: .bottom) {
+            if selection.isSelecting {
+                TrackSelectionBar(selection: selection, displayedTracks: model.songs.items) { tracks in
+                    presentAddToPlaylist(tracks)
                 }
             }
-            .searchable(text: $model.filterText, prompt: Text("筛选\(model.selectedKind.displayName)"))
-            .toolbar { toolbarContent }
-            .navigationDestination(isPresented: $isShowingSmartRules) {
-                SmartRuleListView(presentsSampleEditor: presentsSampleEditor)
-            }
-            .navigationDestination(isPresented: $isShowingDuplicates) {
-                DuplicateTracksView()
-            }
+        }
+        // 标题由头部显示：导航栏 inline、去掉系统标题，只留工具栏按钮（不收缩、不重复）。
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(removing: .title)
+        .searchable(text: $model.filterText, prompt: Text("筛选\(model.selectedKind.displayName)"))
+        .searchToolbarBehavior(.minimize)
+        .toolbar { toolbarContent }
+        .navigationDestination(isPresented: $isShowingSmartRules) {
+            SmartRuleListView(presentsSampleEditor: presentsSampleEditor)
+                .extendsToDockedPlayer()
+        }
+        .navigationDestination(isPresented: $isShowingDuplicates) {
+            DuplicateTracksView()
+                .extendsToDockedPlayer()
+        }
     }
 
     @ToolbarContentBuilder
@@ -95,26 +110,40 @@ struct LibraryView: View {
             }
             ToolbarItem(placement: .topBarTrailing) { sortMenu }
         }
+        // 搜索固定为右上角按钮（iPad 原本如此）：iPhone 默认放在导航栏抽屉里，会排到固定的“资料库”标题上面。
+        DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
     }
 
+    /// 固定头部：大号标题、分段栏、流派条（歌曲种类且有已知流派时）。不参与列表滚动，选择模式下照常显示。
     private var header: some View {
-        VStack(spacing: 4) {
-            Picker(selection: kindBinding) {
-                ForEach(LibraryContentKind.allCases, id: \.self) { kind in
-                    Text(kind.displayName).tag(kind)
-                }
-            } label: {
-                Text("资料库内容")
-            }
-            .pickerStyle(.segmented)
-            .controlSize(.large)
-            .padding(.horizontal, 16)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("资料库")
+                .themedFont(.largeTitle, weight: .bold)
+                .foregroundStyle(theme.colors.textPrimary)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 16)
 
-            if model.selectedKind == .songs, !model.songs.genreOptions.isEmpty {
-                LibraryGenreChips(list: model.songs)
+            VStack(spacing: 4) {
+                Picker(selection: kindBinding) {
+                    ForEach(LibraryContentKind.allCases, id: \.self) { kind in
+                        Text(kind.displayName).tag(kind)
+                    }
+                } label: {
+                    Text("资料库内容")
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.large)
+                .padding(.horizontal, 16)
+
+                if model.selectedKind == .songs, !model.songs.genreOptions.isEmpty {
+                    LibraryGenreChips(list: model.songs)
+                }
             }
         }
-        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
     }
 
     /// 切换种类即退出选择模式（选择只在歌曲种类）。

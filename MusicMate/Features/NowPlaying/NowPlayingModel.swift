@@ -52,6 +52,52 @@ nonisolated enum NowPlayingForm: Equatable, Sendable {
     }
 }
 
+// MARK: - 区域内容
+
+/// 正在播放页各区域显示什么（纯函数，classic 与 vinyl 共用，单测覆盖）。队列开关的状态由 `NowPlayingView` 持有，
+/// 经 `NowPlayingLayoutContext.isQueueShown` 传给模板：
+/// - 封面区（compact 的封面位置、wide 的左栏、halfFold 主区的封面位置）：队列打开时换成可滚动的完整 `QueueView`，
+///   否则为封面（classic）或唱片（vinyl）；控件区（信息、进度、播放控制、音量 + AirPlay）始终可用；
+/// - halfFold 次区够高（非无障碍字号且 ≥ `halfFoldInlineQueueMinimumHeight`，按 `HalfFoldLayout` 算，主区与次区判断一致）时
+///   保持原来的内嵌队列分区：队列常驻在控件下方、不显示队列按钮，封面区始终是封面（开关仍为打开也不会出现两份队列）；
+/// - 其余情况在控件区下方显示队列按钮（打开时高亮）。
+nonisolated struct NowPlayingRegionPlan: Equatable, Sendable {
+    nonisolated enum Cover: Equatable, Sendable {
+        case artwork
+        case vinylDisc
+        case queue
+    }
+
+    /// halfFold 次区内嵌队列所需的最小高度。
+    static let halfFoldInlineQueueMinimumHeight: CGFloat = 480
+
+    /// 封面区显示的内容。
+    let cover: Cover
+    /// 控件下方内嵌队列（只有 halfFold 次区够高时）。
+    let showsInlineQueue: Bool
+    /// 控件区下方显示队列按钮。
+    let showsQueueToggle: Bool
+
+    /// - Parameter container: 本页可用尺寸（halfFold 按 `HalfFoldLayout` 算次区高度）。
+    init(layout: ThemeLayoutID, form: NowPlayingForm, container: CGSize, isAccessibilitySize: Bool, isQueueShown: Bool) {
+        var inlineQueue = false
+        if let fold = form.halfFoldInfo, !isAccessibilitySize {
+            let controlsHeight = HalfFoldLayout(container: container, fold: fold).controlsRegion.height
+            inlineQueue = controlsHeight >= Self.halfFoldInlineQueueMinimumHeight
+        }
+        showsInlineQueue = inlineQueue
+        showsQueueToggle = !inlineQueue
+        if isQueueShown && !inlineQueue {
+            cover = .queue
+        } else {
+            switch layout {
+            case .classic: cover = .artwork
+            case .vinyl: cover = .vinylDisc
+            }
+        }
+    }
+}
+
 /// 半折时的折痕（铰链 / 屏幕分界）区域与方向，供布局避让。
 nonisolated struct HalfFoldInfo: Equatable, Sendable {
     nonisolated enum Orientation: Equatable, Sendable {
@@ -368,34 +414,87 @@ nonisolated enum NowPlayingTimeFormatter {
     }
 }
 
-/// 进度条拖动逻辑（纯数据，单测覆盖）：拖动中只更新本地显示，松手才跳转且只跳一次；
-/// 不在拖动时的取值变化（VoiceOver 调节）立即跳转。
+/// 进度条提交规则（纯数据，单测覆盖；SEEK3）：
+/// - 一次触摸（按下 → 移动 → 松手或被取消）只提交一次，用最后的值（`Commit.reason` 为 `.release` / `.cancel`）；
+///   移动只改本地显示；按下后没有移动（值未变）不提交，免得按住不动松手时把进度拉回按下时的位置。
+/// - 不在触摸中送来的取值（松手 / 被打断后才到的值）一律不提交——SwiftUI `Slider` 分不出这些值和 VoiceOver 调节，
+///   旧规则把它们逐个当成调节提交，真机快速连拖时一次拖动几十次 seek（日志一串 `seek coalesced`）。
+/// - VoiceOver 调节单独走 `accessibilityAdjusted`：显示立刻换成新值（下一次调节从这里继续），提交在
+///   `accessibilityCoalescingDelay` 之后；期间再调节就顺延，只提交最后的值（`.accessibility`）。
+/// 新的按下取代上一次没收到松手的触摸（不提交），也丢掉还没提交的 VoiceOver 调节。
 nonisolated struct ProgressScrubber: Equatable, Sendable {
-    private(set) var draggingValue: TimeInterval?
+    enum CommitReason: String, Equatable, Sendable {
+        case release, cancel, accessibility
+    }
 
-    var isDragging: Bool { draggingValue != nil }
+    struct Commit: Equatable, Sendable {
+        var target: TimeInterval
+        var reason: CommitReason
+    }
+
+    /// 连续 VoiceOver 调节的合并窗口：最后一次调节之后这么久才提交。
+    static let accessibilityCoalescingDelay: TimeInterval = 0.35
+
+    private struct Touch: Equatable, Sendable {
+        var start: TimeInterval
+        var value: TimeInterval
+    }
+
+    private struct PendingAdjustment: Equatable, Sendable {
+        var value: TimeInterval
+        var due: TimeInterval
+    }
+
+    private var touch: Touch?
+    private var pendingAdjustment: PendingAdjustment?
+
+    var isDragging: Bool { touch != nil }
 
     func displayedPosition(playerPosition: TimeInterval) -> TimeInterval {
-        draggingValue ?? playerPosition
+        touch?.value ?? pendingAdjustment?.value ?? playerPosition
     }
 
-    /// Slider 的 onEditingChanged：开始拖动时记下当前位置（返回 nil）；松手返回要跳转的位置（只一次）。
-    mutating func editingChanged(_ isEditing: Bool, currentPosition: TimeInterval) -> TimeInterval? {
-        if isEditing {
-            draggingValue = currentPosition
-            return nil
-        }
-        defer { draggingValue = nil }
-        return draggingValue
+    /// 按下：记下当前位置。
+    mutating func touchBegan(at value: TimeInterval) {
+        touch = Touch(start: value, value: value)
+        pendingAdjustment = nil
     }
 
-    /// 取值变化：拖动中只更新显示（返回 nil）；否则返回要跳转的位置。
-    mutating func valueChanged(to value: TimeInterval) -> TimeInterval? {
-        if isDragging {
-            draggingValue = value
-            return nil
-        }
-        return value
+    /// 触摸中的移动：只改显示；不在触摸中（松手、取消之后）的值忽略。
+    mutating func touchMoved(to value: TimeInterval) {
+        guard touch != nil else { return }
+        touch?.value = value
+    }
+
+    /// 松手：提交一次（值未变则不提交）。
+    mutating func touchEnded(at value: TimeInterval) -> Commit? {
+        finishTouch(at: value, reason: .release)
+    }
+
+    /// 触摸被取消（外层手势抢走、视图被移出等）：同样只提交一次最后的值，之后送来的移动不再提交。
+    mutating func touchCancelled(at value: TimeInterval) -> Commit? {
+        finishTouch(at: value, reason: .cancel)
+    }
+
+    private mutating func finishTouch(at value: TimeInterval, reason: CommitReason) -> Commit? {
+        guard let finished = touch else { return nil }
+        touch = nil
+        return abs(value - finished.start) > 0.001 ? Commit(target: value, reason: reason) : nil
+    }
+
+    /// VoiceOver 调节到 `value`（`now` 为单调时钟秒数）：显示立刻跟随；返回可以提交的时刻，到时调用 `flushAccessibility`。
+    @discardableResult
+    mutating func accessibilityAdjusted(to value: TimeInterval, now: TimeInterval) -> TimeInterval {
+        let due = now + Self.accessibilityCoalescingDelay
+        pendingAdjustment = PendingAdjustment(value: value, due: due)
+        return due
+    }
+
+    /// 合并窗口结束后提交最后一次调节的值（只一次）；窗口内又有调节（顺延了）或没有待提交的值时返回 nil。
+    mutating func flushAccessibility(now: TimeInterval) -> Commit? {
+        guard let pending = pendingAdjustment, now >= pending.due else { return nil }
+        pendingAdjustment = nil
+        return Commit(target: pending.value, reason: .accessibility)
     }
 }
 

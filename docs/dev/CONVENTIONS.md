@@ -63,6 +63,7 @@ docs/                       文档；docs/dev/ 为开发内部文档
 - 文案用中文，写成 `LocalizedStringKey` / `String(localized:)`。
 - 可交互控件触控区域 ≥ 44×44 pt，必须有 `accessibilityLabel`；支持 Dynamic Type；尊重 Reduce Motion（关掉旋转、视差等动画）。
 - 导航用标准容器（`TabView` + `.sidebarAdaptable`、`NavigationSplitView`、`NavigationStack`），不按机型/固定宽度判断布局；不把 regular size class 等同于 Duo 内屏。
+- 标签导航栈里推入的新页面（`NavigationLink` / `navigationDestination` 的目的页，不是 label），必须在页面自己的根视图挂 `.extendsToDockedPlayer()`（挂在 NavigationStack 外层无效；sheet / fullScreenCover 里的页面不用挂）：Duo 内屏横持显示常驻“正在播放”栏时，导航栈会把竖向标签栏的 trailing 安全区（约 84 pt）传给栈里每个页面，不挂则内容停在常驻栏左侧约 84 pt 处。
 - 不使用真实专辑封面做示例、预览、Mock：Mock 封面用代码生成的渐变占位图。
 - 产品名、文案不出现 "Apple Music" 作为本 App 名称（可以说"来自 Apple Music"描述数据来源）。
 

@@ -239,6 +239,61 @@ struct MockPlaybackEngineTests {
         #expect(engine.playbackTime == 0)
     }
 
+    /// SEEK2：模拟真机设置进度的语义——不串行化时较早的设置会最后落地、短时间内的后续设置被忽略（快速连拖失败的根因）；
+    /// 串行化与合并后以最后一次为准、中间的目标不发出，切歌丢弃没发出的目标。
+    @Test func deviceSeekSemanticsAndSequencing() async throws {
+        // 乱序完成：第一次设置 400 ms 后才落地，第二次 50 ms
+        let (outOfOrder, _) = makeEngine()
+        let scheduler1 = ManualPlayerScheduler()
+        try await outOfOrder.setQueue(Self.tracks(2), startAt: 0, position: 0)
+        outOfOrder.simulateDeviceSeeks(
+            scheduler: scheduler1, latencies: [.milliseconds(400), .milliseconds(50)], throttle: nil, sequencing: false
+        )
+        outOfOrder.seek(to: 70)
+        outOfOrder.seek(to: 90)
+        scheduler1.advance(by: .milliseconds(500))
+        #expect(outOfOrder.playbackTime == 70)
+
+        // 节流：短时间内多次设置只采用第一次
+        let (throttled, _) = makeEngine()
+        let scheduler2 = ManualPlayerScheduler()
+        try await throttled.setQueue(Self.tracks(2), startAt: 0, position: 0)
+        throttled.simulateDeviceSeeks(scheduler: scheduler2, latencies: [], throttle: .milliseconds(250), sequencing: false)
+        throttled.seek(to: 70)
+        scheduler2.advance(by: .milliseconds(100))
+        throttled.seek(to: 90)
+        scheduler2.advance(by: .milliseconds(500))
+        #expect(throttled.playbackTime == 70)
+
+        // 串行化与合并：最后一次为准，中间的不发出
+        let (engine, _) = makeEngine()
+        let scheduler = ManualPlayerScheduler()
+        try await engine.setQueue(Self.tracks(2), startAt: 0, position: 0)
+        engine.simulateDeviceSeeks(scheduler: scheduler, latencies: [.milliseconds(400), .milliseconds(50)], throttle: .milliseconds(250))
+        engine.seek(to: 70)
+        #expect(!engine.hasPendingSeek)
+        engine.seek(to: 80)
+        #expect(engine.hasPendingSeek)
+        scheduler.advance(by: .milliseconds(100))
+        engine.seek(to: 85)
+        scheduler.advance(by: .milliseconds(100))
+        engine.seek(to: 90)
+        scheduler.advance(by: .seconds(2))
+        #expect(engine.playbackTime == 90)
+        #expect(engine.playerSeekTargets == [70, 90])
+        #expect(engine.seekRequests == [70, 80, 85, 90])
+        #expect(!engine.hasPendingSeek)
+
+        // 切歌丢弃没发出的目标，进行中的设置之后落地也不再生效
+        engine.seek(to: 30)
+        engine.seek(to: 60)
+        try await engine.skipToNext()
+        scheduler.advance(by: .seconds(2))
+        #expect(engine.playbackTime == 0)
+        #expect(!engine.hasPendingSeek)
+        #expect(engine.playerSeekTargets == [70, 90, 30])
+    }
+
     @Test func callbacksOnlyForStateChanges() async throws {
         let (engine, recorder) = makeEngine()
         try await engine.setQueue(Self.tracks(2), startAt: 0, position: 0)

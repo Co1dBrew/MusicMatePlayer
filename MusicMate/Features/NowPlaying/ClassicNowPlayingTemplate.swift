@@ -2,38 +2,30 @@ import MusicMateCore
 import SwiftUI
 
 /// `classic` 模板：
-/// - compact：封面在上 → 曲目信息 → 进度 → 播放控制 → 底部音量 / AirPlay / 队列按钮（队列以 sheet 打开）；
-/// - wide：封面在左，信息、控件与队列在右；
-/// - halfFold：封面与信息在折痕一侧（上 / 左），控件与队列在另一侧（下 / 右），两侧按 `HalfFoldLayout` 离折痕留出间隙。
-/// 封面尺寸按 `theme.shape.artworkScale`，圆角与阴影由 `ArtworkView` 取主题；放不下（如最大无障碍字号）时滚动，队列改为 sheet。
+/// - compact：顶栏（收起按钮在右上）→ 封面 → 曲目信息 → 进度 → 播放控制 → 音量 + AirPlay 一行 → 队列按钮；
+/// - wide：封面在左，信息、控件与队列按钮在右；
+/// - halfFold：封面与信息在折痕一侧（上 / 左），控件在另一侧（下 / 右），两侧按 `HalfFoldLayout` 离折痕留出间隙；次区够高时控件下方内嵌队列。
+/// 队列按钮打开队列时，封面的位置（compact 的封面、wide 的左栏、halfFold 主区的封面）换成可滚动的 `NowPlayingQueuePanel`，
+/// 再点恢复封面（`NowPlayingRegionPlan`，开关状态在 `NowPlayingView`）。
+/// 封面尺寸按 `theme.shape.artworkScale`，圆角与阴影由 `ArtworkView` 取主题；放不下（如最大无障碍字号）时滚动。
 struct ClassicNowPlayingTemplate: NowPlayingTemplate {
     let context: NowPlayingLayoutContext
 
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.layoutDirection) private var layoutDirection
-    @State private var isQueuePresented = false
 
     init(context: NowPlayingLayoutContext) {
         self.context = context
     }
 
     var body: some View {
-        Group {
-            switch context.form {
-            case .compact:
-                compact
-            case .wide:
-                wide
-            case .halfFold:
-                halfFold
-            }
-        }
-        .sheet(isPresented: $isQueuePresented) {
-            QueueView(source: context.source, actions: context.actions, onDone: { isQueuePresented = false })
-                .padding(.top, 12)
-                .presentationDetents([.medium, .large])
-                .themedBackground()
+        switch context.form {
+        case .compact:
+            compact
+        case .wide:
+            wide
+        case .halfFold:
+            halfFold
         }
     }
 
@@ -43,6 +35,9 @@ struct ClassicNowPlayingTemplate: NowPlayingTemplate {
     private var spacing: CGFloat { min(CGFloat(theme.shape.spacing), 16) }
     private var margin: CGFloat { max(16, CGFloat(theme.shape.spacing) + 4) }
     private var isAccessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var regions: NowPlayingRegionPlan {
+        context.regionPlan(layout: .classic, isAccessibilitySize: isAccessibilitySize)
+    }
 
     private func artworkSide(width: CGFloat, height: CGFloat) -> CGFloat {
         max(96, min(width * CGFloat(theme.shape.artworkScale), height))
@@ -56,20 +51,37 @@ struct ClassicNowPlayingTemplate: NowPlayingTemplate {
             .animation(theme.motion.animation, value: isPlaying)
     }
 
+    /// 封面区：封面，或队列打开时的队列面板（填满所给区域）。切换动效由 `NowPlayingView` 的 `withAnimation` 驱动。
+    @ViewBuilder
+    private func cover(_ regions: NowPlayingRegionPlan, side: CGFloat) -> some View {
+        if regions.cover == .queue {
+            NowPlayingQueuePanel(source: context.source, actions: context.actions)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
+        } else {
+            artwork(side: side)
+                .transition(.opacity)
+        }
+    }
+
     // MARK: compact
 
     private var compact: some View {
         let size = context.size
         let side = artworkSide(width: size.width - margin * 2, height: size.height * (isAccessibilitySize ? 0.28 : 0.4))
+        let regions = self.regions
         return fitOrScroll(
             VStack(spacing: spacing) {
                 NowPlayingTopBar(onClose: context.onClose)
-                artwork(side: side)
+                // 队列与封面占同样高度，切换时下面的控件不跳动。
+                cover(regions, side: side)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: side)
                 NowPlayingTrackInfo(source: context.source, actions: context.actions)
                 NowPlayingProgressBar(source: context.source, actions: context.actions)
                 NowPlayingTransportControls(source: context.source, actions: context.actions)
                 Spacer(minLength: 0)
-                NowPlayingOutputControls(isLive: !context.source.isSample, onShowQueue: { isQueuePresented = true })
+                outputAndQueueToggle(regions)
             }
             .padding(.horizontal, margin)
             .padding(.bottom, 4)
@@ -81,17 +93,19 @@ struct ClassicNowPlayingTemplate: NowPlayingTemplate {
 
     private var wide: some View {
         let size = context.size
-        // 两栏：平分，控件栏至少 320 pt（强制 wide 的窄宽度下由封面栏让出宽度，控件与队列不被挤到贴边）。
+        // 两栏：平分，控件栏至少 320 pt（强制 wide 的窄宽度下由封面栏让出宽度，控件不被挤到贴边）。
         let columns = NowPlayingForm.wideColumns(width: size.width, margin: margin)
         let side = artworkSide(width: columns.artwork, height: size.height - 44 - margin * 2)
+        let regions = self.regions
         return VStack(spacing: 0) {
             NowPlayingTopBar(onClose: context.onClose)
                 .padding(.horizontal, margin)
             HStack(spacing: margin) {
-                artwork(side: side)
+                // 队列打开时左栏整栏换成队列（从顶栏下到底边），右栏控件照常可用。
+                cover(regions, side: side)
                     .frame(width: columns.artwork)
                     .frame(maxHeight: .infinity)
-                controlsColumn(includesInfo: true, inlineQueue: !isAccessibilitySize)
+                controlsColumn(includesInfo: true, regions: regions)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .padding([.horizontal, .bottom], margin)
@@ -115,7 +129,7 @@ struct ClassicNowPlayingTemplate: NowPlayingTemplate {
         }
     }
 
-    /// 主区：顶栏、封面与信息。
+    /// 主区：顶栏、封面（或队列）与信息。
     func halfFoldPrimary(size: CGSize) -> some View {
         let reserved: CGFloat = 44 + (isAccessibilitySize ? 220 : 96) + spacing * 3
         let side = artworkSide(width: size.width - margin * 2, height: size.height - reserved)
@@ -123,7 +137,9 @@ struct ClassicNowPlayingTemplate: NowPlayingTemplate {
             VStack(spacing: spacing) {
                 NowPlayingTopBar(onClose: context.onClose)
                 Spacer(minLength: 0)
-                artwork(side: side)
+                cover(regions, side: side)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: side)
                 NowPlayingTrackInfo(source: context.source, actions: context.actions)
                 Spacer(minLength: 0)
             }
@@ -131,35 +147,42 @@ struct ClassicNowPlayingTemplate: NowPlayingTemplate {
         )
     }
 
-    /// 次区：进度、播放控制、音量 / AirPlay，高度够时接内嵌队列。
+    /// 次区：进度、播放控制、音量 + AirPlay；够高时接内嵌队列，否则下面是队列按钮。
     func halfFoldSecondary(size: CGSize) -> some View {
-        controlsColumn(includesInfo: false, inlineQueue: !isAccessibilitySize && size.height >= 480)
+        controlsColumn(includesInfo: false, regions: regions)
             .padding(.horizontal, margin)
             .padding(.vertical, spacing / 2)
     }
 
     // MARK: 共用
 
-    /// 信息（可选）+ 进度 + 播放控制 + 音量 / AirPlay；`inlineQueue` 时下面接内嵌队列，否则居中、放不下就滚动，队列改用按钮打开 sheet。
+    /// 音量 + AirPlay 一行，下面按需接队列按钮。
     @ViewBuilder
-    private func controlsColumn(includesInfo: Bool, inlineQueue: Bool) -> some View {
-        let showQueue: (() -> Void)? = inlineQueue ? nil : { isQueuePresented = true }
+    private func outputAndQueueToggle(_ regions: NowPlayingRegionPlan) -> some View {
+        NowPlayingOutputControls(isLive: !context.source.isSample)
+        if regions.showsQueueToggle {
+            NowPlayingQueueToggle(isOn: context.isQueueShown, action: context.toggleQueue)
+        }
+    }
+
+    /// 信息（可选）+ 进度 + 播放控制 + 音量 / AirPlay（+ 队列按钮）；`showsInlineQueue`（halfFold 次区够高）时下面接内嵌队列，
+    /// 否则居中、放不下就滚动。
+    @ViewBuilder
+    private func controlsColumn(includesInfo: Bool, regions: NowPlayingRegionPlan) -> some View {
         let controls = VStack(spacing: spacing) {
             if includesInfo {
                 NowPlayingTrackInfo(source: context.source, actions: context.actions, alignment: .leading)
             }
             NowPlayingProgressBar(source: context.source, actions: context.actions)
             NowPlayingTransportControls(source: context.source, actions: context.actions)
-            NowPlayingOutputControls(isLive: !context.source.isSample, onShowQueue: showQueue)
+            outputAndQueueToggle(regions)
         }
-        if inlineQueue {
+        if regions.showsInlineQueue {
             VStack(spacing: spacing) {
-                // 与卡片里的队列行同一左右内边距：控件与队列左右对齐，都不贴卡片边。
+                // 与队列行同一左右内边距：控件与队列左右对齐。
                 controls
                     .padding(.horizontal, QueueView.horizontalInset(spacing: theme.shape.spacing))
-                QueueView(source: context.source, actions: context.actions)
-                    .padding(.top, 8)
-                    .themedCard(padded: false)
+                NowPlayingQueuePanel(source: context.source, actions: context.actions)
             }
         } else {
             fitOrScroll(controls.frame(maxHeight: .infinity))

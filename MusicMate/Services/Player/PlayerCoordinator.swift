@@ -145,6 +145,16 @@ final class PlayerCoordinator {
     nonisolated static let progressInterval: Duration = .milliseconds(500)
     /// 每这么多次进度刷新（5 s）让引擎重新读取底层状态。
     nonisolated static let calibrationTicks = 10
+    /// seek 后引擎报告的进度与目标相差在这个范围内即视为已生效（UI1）。
+    nonisolated static let seekTolerance: TimeInterval = 1.5
+    /// 播放中 seek 后最多等这么多次进度刷新（2 s）让引擎追上目标：没追上就重发一次，再等这么多次仍没追上就改用引擎的进度。
+    /// 引擎还有没发出的目标（`hasPendingSeek`，连续 seek 被合并，SEEK2）时不计入，最多不计 `seekConfirmTicks * 2` 次。
+    nonisolated static let seekConfirmTicks = 4
+    /// `progressInterval` 的秒数。
+    nonisolated static var progressSeconds: TimeInterval {
+        let parts = progressInterval.components
+        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
+    }
     /// 每这么多次进度刷新（10 s）保存一次快照。
     nonisolated static let persistTicks = 20
     /// 队列变化后保存快照的去抖时间。
@@ -188,6 +198,11 @@ final class PlayerCoordinator {
     @ObservationIgnored private var lastEngineEntryID: String?
     @ObservationIgnored private var progressTick: PlayerScheduledTask?
     @ObservationIgnored private var tickCount = 0
+    /// 等待引擎确认的 seek（UI1）：引擎报告的进度追上目标之前，界面显示目标而不是读回的旧值（见 `adoptEngineTime`）。
+    @ObservationIgnored private var seekHold: SeekHold?
+    /// 用户最近一次 seek（UI1）：冷启动恢复的 `setQueue` 进行中拖过进度时，队列交给引擎后补一次（见 `prepareRestore`）。
+    @ObservationIgnored private var lastUserSeek: UserSeek?
+    @ObservationIgnored private var userSeekSerial = 0
     @ObservationIgnored private var persistDebounce: PlayerScheduledTask?
     @ObservationIgnored private var lastPersistKey = PersistKey()
     /// 本次运行是否已接管快照（恢复过或保存过）。接管前不删除快照，免得启动早期把上次的队列删掉。
@@ -265,6 +280,7 @@ final class PlayerCoordinator {
         for track in playable { knownTracks[track.id] = track }
         // 冷启动恢复的队列被新队列取代；新队列建立失败时仍显示恢复的队列。
         cancelRestorePreparation()
+        seekHold = nil
         log.info(.player, "play: \(playable.count)/\(tracks.count) tracks, start \(playableStart)")
         // 换新列表 = 切歌：新队列开播时按 started 发出，不当作自然换曲。没换成（仍是原条目）时恢复。
         let observedEntryID = activityEntryID
@@ -297,6 +313,7 @@ final class PlayerCoordinator {
         // 保留现有队列的曲目：电台队列建立失败时引擎仍是旧队列。
         knownTracks = Dictionary(queue.map { ($0.track.id, $0.track) }, uniquingKeysWith: { first, _ in first })
         cancelRestorePreparation()
+        seekHold = nil
         log.info(.player, "play station (live: \(station.isLive))")
         // 换成电台 = 切歌：电台的第一首按 started 发出。没换成（仍是原条目）时恢复。
         let observedEntryID = activityEntryID
@@ -345,6 +362,7 @@ final class PlayerCoordinator {
             return
         }
         endActivityEntry(with: .skippedToNext)
+        seekHold = nil
         do {
             try await engine.skipToNext()
         } catch {
@@ -362,7 +380,9 @@ final class PlayerCoordinator {
             return
         }
         endActivityEntry(with: .skippedToPrevious)
-        if currentTime > Self.restartThreshold {
+        let restarts = currentTime > Self.restartThreshold
+        seekHold = nil
+        if restarts {
             engine.restartCurrentEntry()
             reportStartIfPlaying()
             syncPosition()
@@ -423,21 +443,37 @@ final class PlayerCoordinator {
         await resume()
     }
 
-    /// 跳到当前曲目的 `time` 秒（夹到 0…时长）。
+    /// 跳到当前曲目的 `time` 秒（夹到 0…时长）。界面立即显示目标（UI1）：每次都交给引擎（不受上一次是否生效影响；
+    /// 快速连续 seek 由引擎合并、以最后一次为准，SEEK2）并取代上一次待确认的目标与重发计时，
+    /// 引擎报告的进度追上目标之前不被读回的旧值覆盖（见 `adoptEngineTime`）。冷启动恢复的队列还没交给引擎时记在待恢复队列里，
+    /// 恢复准备的 `setQueue` 已在进行时，交给引擎后补一次（见 `prepareRestore`）。
     func seek(to time: TimeInterval) {
         beginUserCommand()
         var target = time.isFinite ? max(0, time) : 0
         if let duration { target = min(target, duration) }
+        userSeekSerial += 1
         if var pending = pendingRestore {
             pending.position = target
             pendingRestore = pending
+            lastUserSeek = UserSeek(serial: userSeekSerial, time: target, entryID: pending.entries[pending.currentIndex].item.entryID)
             setPosition(target)
         } else {
-            guard engine.state.currentEntry != nil else { return }
-            engine.seek(to: target)
-            syncPosition()
+            guard let entryID = engine.state.currentEntry?.id else {
+                log.error(.player, "seek ignored: no current entry")
+                return
+            }
+            lastUserSeek = UserSeek(serial: userSeekSerial, time: target, entryID: entryID)
+            seekEngine(to: target)
         }
         schedulePersist()
+    }
+
+    /// 把 seek 交给引擎并记下目标：之后读引擎进度时，追上目标前仍显示目标（见 `adoptEngineTime`）。
+    private func seekEngine(to target: TimeInterval) {
+        seekHold = SeekHold(target: target, entryID: engine.state.currentEntryID)
+        setPosition(target)
+        engine.seek(to: target)
+        adoptEngineTime()
     }
 
     /// 打开或关闭随机播放（当前曲目不动，其余打乱；关闭时恢复原顺序）。
@@ -861,7 +897,7 @@ final class PlayerCoordinator {
                 playbackFailure = nil
             }
             if isActive || state.status != previousStatus || state.currentEntryID != previousEntryID {
-                setPosition(engine.playbackTime)
+                adoptEngineTime()
             }
         }
         if isActive, !wasActive {
@@ -1042,12 +1078,61 @@ final class PlayerCoordinator {
     /// 从引擎读取进度（`playbackTime` 不在引擎状态里，跳转、重播不会触发回调）。
     private func syncPosition() {
         guard pendingRestore == nil else { return }
-        setPosition(engine.playbackTime)
+        adoptEngineTime()
     }
 
-    /// 当前进度：播放中直接读引擎，其他时候用显示的进度（暂停时两者一致）。
+    /// 用引擎的进度更新 `position`。有待确认的 seek（`seekHold`，UI1）时：引擎进度追上目标、或换了条目才采用；
+    /// 没在播放时一直显示目标（有的引擎暂停中、开播前读回旧值）；播放中显示按刷新次数前进的目标，等 `seekConfirmTicks`
+    /// 次刷新仍没追上就从当前显示的位置重发一次 seek，再没追上就改用引擎的进度——不会因为一次没生效一直卡住。
+    /// SEEK2：引擎还有没发出的目标（`hasPendingSeek`，快速连拖被合并）时，读回的进度只可能来自更早的目标：
+    /// 不据此确认，也不计入重发前的等待（重发只针对已交给播放器的最新目标）。
+    private func adoptEngineTime(isTick: Bool = false) {
+        let time = engine.playbackTime
+        guard var hold = seekHold else {
+            setPosition(time)
+            return
+        }
+        let state = engine.state
+        let isActive = Self.isActive(state.status)
+        let elapsed = isActive ? Double(hold.ticks) * Self.progressSeconds : 0
+        let enginePending = engine.hasPendingSeek
+        let caughtUp = !enginePending
+            && time >= hold.target - Self.seekTolerance && time <= hold.target + elapsed + Self.seekTolerance
+        if state.currentEntryID != hold.entryID || caughtUp {
+            seekHold = nil
+            setPosition(time)
+            return
+        }
+        guard isActive, isTick else {
+            setPosition(hold.target + elapsed)
+            return
+        }
+        hold.ticks += 1
+        if !enginePending || hold.ticks > Self.seekConfirmTicks * 2 {
+            hold.waitTicks += 1
+        }
+        let expected = hold.target + Double(hold.ticks) * Self.progressSeconds
+        guard hold.waitTicks >= Self.seekConfirmTicks else {
+            seekHold = hold
+            setPosition(expected)
+            return
+        }
+        if hold.hasRetried {
+            log.error(.player, "seek not confirmed by engine")
+            seekHold = nil
+            setPosition(time)
+            return
+        }
+        log.info(.player, "seek not confirmed, retrying")
+        let retryTarget = duration.map { min(expected, $0) } ?? expected
+        seekHold = SeekHold(target: retryTarget, entryID: hold.entryID, hasRetried: true)
+        setPosition(retryTarget)
+        engine.seek(to: retryTarget)
+    }
+
+    /// 当前进度：播放中直接读引擎（等待引擎确认 seek 时用显示的目标），其他时候用显示的进度（暂停时两者一致）。
     private var currentTime: TimeInterval {
-        Self.isActive(engine.state.status) ? engine.playbackTime : position
+        Self.isActive(engine.state.status) && seekHold == nil ? engine.playbackTime : position
     }
 
     // MARK: 内部：进度计时
@@ -1069,7 +1154,7 @@ final class PlayerCoordinator {
         progressTick = nil
         tickCount += 1
         let tick = tickCount
-        setPosition(engine.playbackTime)
+        adoptEngineTime(isTick: true)
         if tick % Self.calibrationTicks == 0 {
             engine.refreshState()
         }
@@ -1077,6 +1162,25 @@ final class PlayerCoordinator {
             persistNow()
         }
         updateProgressTimer()
+    }
+
+    /// 等待引擎确认的 seek（UI1）。
+    private nonisolated struct SeekHold {
+        let target: TimeInterval
+        /// 发出 seek 时引擎的当前条目；换了条目即作废。
+        let entryID: String?
+        /// 播放中已等待的进度刷新次数。
+        var ticks = 0
+        /// 其中引擎已把目标交给播放器之后的次数（SEEK2）：据此决定重发、放弃。
+        var waitTicks = 0
+        var hasRetried = false
+    }
+
+    /// 用户的一次 seek（UI1）。`entryID`：待恢复队列的条目 id，或引擎条目 id。
+    private nonisolated struct UserSeek {
+        let serial: Int
+        let time: TimeInterval
+        let entryID: String
     }
 
     // MARK: 内部：冷启动恢复
@@ -1186,9 +1290,12 @@ final class PlayerCoordinator {
             // 当前曲目解析不到时从后面第一首能播的开头开始，后面都没有就用前面最近的一首。
             let start: Int
             var startPosition: TimeInterval = 0
+            // 从待恢复队列的当前曲目开始时它的条目 id（识别 setQueue 进行中对它的 seek）。
+            var startEntryID: String?
             if let index = trackIndexForEntry[pending.currentIndex] {
                 start = index
                 startPosition = pending.position
+                startEntryID = pending.entries[pending.currentIndex].item.entryID
             } else if let index = ((pending.currentIndex + 1) ..< pending.entries.count).lazy
                 .compactMap({ trackIndexForEntry[$0] }).first {
                 start = index
@@ -1199,15 +1306,20 @@ final class PlayerCoordinator {
             for track in tracks { knownTracks[track.id] = track }
             if engine.state.repeatMode != pending.repeatMode { engine.setRepeatMode(pending.repeatMode) }
             if engine.state.shuffle != pending.shuffle { engine.setShuffle(pending.shuffle) }
+            let seekSerial = userSeekSerial
             try await engine.setQueue(tracks, startAt: start, position: startPosition)
             if pendingRestore != nil {
                 discardPendingRestore()
                 apply(engine.state)
             }
-            if !Self.isActive(engine.state.status) {
-                // 有的引擎开播前读不到设置好的进度：显示上沿用要求的进度（开播时引擎会补设）。
-                let time = engine.playbackTime
-                setPosition(time > 0 || startPosition == 0 ? time : startPosition)
+            if let late = lastUserSeek, late.serial > seekSerial, let currentID = engine.state.currentEntry?.id,
+               late.entryID == startEntryID || late.entryID == currentID {
+                // setQueue 进行中用户拖过进度（UI1）：setQueue 用的是之前的进度，队列交给引擎后补一次。
+                seekEngine(to: late.time)
+            } else if !Self.isActive(engine.state.status), startPosition > 0 {
+                // 有的引擎开播前读不到设置好的进度：引擎报告追上之前显示要求的进度（开播时引擎会补设）。
+                seekHold = SeekHold(target: startPosition, entryID: engine.state.currentEntryID)
+                adoptEngineTime()
             }
             log.info(.player, "restore prepared: \(tracks.count)/\(pending.entries.count) entries")
         } catch is CancellationError {

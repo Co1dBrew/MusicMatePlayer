@@ -6,7 +6,8 @@ import UIKit
 extension View {
     /// 布局调试叠加层（只在 DEBUG_PANEL 构建）：由 `DebugLayoutSettings.shared.showsCreaseOverlay` 开关（启动参数 `-MMCreaseOverlay`，
     /// 调试面板接同一个开关）。红色半透明 = division（激活实心、未激活虚线框），黄色半透明 = occlusion，绿色虚线 = 安全区，
-    /// 顶部一行：窗口尺寸、安全区（上 / 前 / 下 / 后）、区域数。其他构建原样返回。
+    /// 顶部一行：窗口尺寸、安全区（上 / 前 / 下 / 后）、区域数；iOS 27.1+ 第二行为 `toolbarVerticalEdge`（系统是否把标签栏摆成竖向栏、
+    /// 在哪一边，读的是叠加层所在位置的环境——主界面挂在标签内容里）。其他构建原样返回。
     @ViewBuilder
     func layoutDebugOverlay() -> some View {
         #if DEBUG_PANEL
@@ -108,12 +109,17 @@ private struct LayoutDebugOverlay: View {
             }
             .frame(width: window.width, height: window.height)
             .overlay(alignment: .top) {
-                Text(verbatim: Self.caption(window: window, insets: insets, regions: regions))
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.white)
-                    .padding(4)
-                    .background(.black.opacity(0.65), in: .rect(cornerRadius: 4))
-                    .padding(.top, insets.top + 2)
+                VStack(spacing: 0) {
+                    Text(verbatim: Self.caption(window: window, insets: insets, regions: regions))
+                    if #available(iOS 27.1, *) {
+                        ToolbarVerticalEdgeCaption()
+                    }
+                }
+                .font(.caption2.monospaced())
+                .foregroundStyle(.white)
+                .padding(4)
+                .background(.black.opacity(0.65), in: .rect(cornerRadius: 4))
+                .padding(.top, insets.top + 2)
             }
             .offset(x: -insets.leading, y: -insets.top)
         }
@@ -142,6 +148,22 @@ private struct LayoutDebugOverlay: View {
         }
         text += "  occlusion \(regions.occlusions.count)"
         return text
+    }
+}
+
+/// 竖向栏（iOS 27.1）：系统把标签栏 / 工具栏摆成竖条时为所在边，否则 nil（只读，没有 API 能指定）；
+/// 后接状态栏矩形（`SceneStatusBar`，窗口坐标；全屏播放页按它把收起按钮放在竖条里的时钟下方，见 `NowPlayingCloseButtonPlacement`）。
+@available(iOS 27.1, *)
+private struct ToolbarVerticalEdgeCaption: View {
+    @Environment(\.toolbarVerticalEdge) private var edge
+
+    var body: some View {
+        let statusBar = SceneStatusBar.frame().map { frame in
+            func n(_ value: CGFloat) -> String { String(Int(value.rounded())) }
+            return "\(n(frame.minX)),\(n(frame.minY)) \(n(frame.width))×\(n(frame.height))"
+        } ?? "nil"
+        Text(verbatim: "toolbarVerticalEdge " + (edge.map { $0 == .leading ? "leading" : "trailing" } ?? "nil")
+            + "  状态栏 " + statusBar)
     }
 }
 #endif

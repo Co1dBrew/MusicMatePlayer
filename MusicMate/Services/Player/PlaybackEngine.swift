@@ -142,7 +142,13 @@ protocol PlaybackEngine: AnyObject {
     func skipToEntry(id: String) throws
     /// 从头播放当前条目（"上一首"在播放超过几秒时的行为由调用方决定）。
     func restartCurrentEntry()
+    /// 跳到当前条目的 `time` 秒，立即返回（UI1）。播放、暂停都要生效：底层播放器未准备好时先准备再设置，暂停中设置的
+    /// 进度若开播时没被采用要补设；之后 `playbackTime` 可能过一会儿才报告新进度，调用方不要立即读回覆盖显示。
+    /// 连续 seek 以最后一次为准（SEEK2）：同一时间只有一个进行中的设置，期间到来的只保留最新目标，之后再设置。
     func seek(to time: TimeInterval)
+    /// 还有没交给底层播放器的 seek 目标（SEEK2：连续 seek 被合并在等待、或正在为它准备播放器）。此时读回的进度
+    /// 只可能来自更早的目标，调用方不应据此确认 seek 已生效。
+    var hasPendingSeek: Bool { get }
     func setRepeatMode(_ mode: RepeatMode)
     /// 打开随机播放时当前条目保持不动，其余条目打乱；关闭时恢复原顺序。
     func setShuffle(_ enabled: Bool)

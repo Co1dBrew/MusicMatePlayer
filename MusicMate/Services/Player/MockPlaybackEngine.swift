@@ -6,7 +6,8 @@ import MusicMateCore
 ///
 /// - 计时器按 `tickInterval` 推进进度；单元测试关掉计时器（`autoAdvance: false`），用 `advance(by:)` 手动推进。
 /// - 播完一首按重复规则处理：不重复时自动下一首、播完队尾停止；单曲循环从头再播；列表循环回到队首。
-/// - 可注入故障：打断、耳机拔出 / 蓝牙断开、远程控制命令、下一次播放或建队列失败、解析耗时。
+/// - 可注入故障：打断、耳机拔出 / 蓝牙断开、远程控制命令、下一次播放或建队列失败、解析耗时、seek 的真机语义
+///   （落地耗时、乱序完成、节流，`simulateDeviceSeeks`）。
 /// - 没有时长的歌曲按 `defaultTrackDuration` 计。不可播放的条目不进队列（与真实引擎一致）。
 @MainActor
 final class MockPlaybackEngine: PlaybackEngine {
@@ -22,7 +23,32 @@ final class MockPlaybackEngine: PlaybackEngine {
     nonisolated static let defaultTrackDuration: TimeInterval = 180
 
     private(set) var state = EngineState.empty
-    private(set) var playbackTime: TimeInterval = 0
+    /// 引擎报告的进度：一般就是实际进度；`seekReportsStaleTime` 时 seek 后先报告 seek 前的值（模拟真机，UI1）。
+    var playbackTime: TimeInterval { staleTime ?? actualTime }
+    /// 实际进度。改动时（播放推进、换曲、重播、新队列）不再报告旧值。
+    private var actualTime: TimeInterval = 0 { didSet { staleTime = nil } }
+    private var staleTime: TimeInterval?
+    /// 模拟真机（UI1）：seek 后 `playbackTime` 仍报告 seek 前的值，直到播放推进（`advance(by:)`）、`play()` 或换曲。
+    var seekReportsStaleTime = false
+    private var failsNextSeek = false
+    /// 每次 `seek(to:)` 收到的目标（含被 `failNextSeek()` 忽略的）：单测据此确认没有重发旧目标（SEEK2）。
+    private(set) var seekRequests: [TimeInterval] = []
+    /// 经 seek 串行化后交给（模拟的）底层播放器的目标，含被节流忽略的（SEEK2）。
+    private(set) var playerSeekTargets: [TimeInterval] = []
+    /// 模拟真机设置进度的语义（`simulateDeviceSeeks`）：计时器、各次设置的落地耗时（循环取用）、节流窗口。
+    private var deviceSeekScheduler: (any PlayerScheduler)?
+    private var seekLatencies: [Duration] = []
+    private var seekLatencyIndex = 0
+    private var seekThrottle: Duration?
+    private var isSeekThrottled = false
+    /// 与真机引擎相同的 seek 串行化与合并；默认不合并（每次立即设置），`simulateDeviceSeeks` 打开。
+    private lazy var seekSequencer: SeekSequencer = {
+        let sequencer = SeekSequencer(timing: .immediate, scheduler: TaskPlayerScheduler(), log: nil)
+        sequencer.host = self
+        return sequencer
+    }()
+    /// `setQueue(_:startAt:position:)` 被调用的次数（单测据此确认恢复准备已进行到 setQueue）。
+    private(set) var setQueueCallCount = 0
     var onStateChange: ((EngineState) -> Void)?
 
     /// 计时器每次推进的秒数。
@@ -71,6 +97,7 @@ final class MockPlaybackEngine: PlaybackEngine {
     // MARK: 播放命令
 
     func setQueue(_ items: [TrackItem], startAt startIndex: Int, position: TimeInterval) async throws {
+        setQueueCallCount += 1
         guard !items.isEmpty else { throw PlayerError.queueEmpty }
         queueGeneration += 1
         let generation = queueGeneration
@@ -90,11 +117,12 @@ final class MockPlaybackEngine: PlaybackEngine {
             newEntries.append(makeEntry(item))
         }
         station = nil
+        seekSequencer.cancel()
         entries = newEntries
         currentIndex = newCurrent
         unshuffledOrder = nil
         if isShuffled { shuffleEntries() }
-        playbackTime = clamped(position, to: entries[currentIndex ?? 0].track)
+        actualTime = clamped(position, to: entries[currentIndex ?? 0].track)
         status = .paused
         updateTimer()
         publish()
@@ -114,12 +142,13 @@ final class MockPlaybackEngine: PlaybackEngine {
         }
 
         self.station = station
+        seekSequencer.cancel()
         stationSerial = 0
         entries = []
         currentIndex = 0
         topUpStation()
         unshuffledOrder = nil
-        playbackTime = 0
+        actualTime = 0
         status = .paused
         updateTimer()
         publish()
@@ -156,14 +185,46 @@ final class MockPlaybackEngine: PlaybackEngine {
 
     func restartCurrentEntry() {
         guard currentIndex != nil else { return }
-        playbackTime = 0
+        seekSequencer.cancel()
+        actualTime = 0
         publish()
     }
 
     func seek(to time: TimeInterval) {
         guard let currentIndex else { return }
-        playbackTime = clamped(time, to: entries[currentIndex].track)
-        publish()
+        seekRequests.append(time)
+        if failsNextSeek {
+            failsNextSeek = false
+            return
+        }
+        let target = clamped(time, to: entries[currentIndex].track)
+        seekSequencer.submit(SeekSequencer.Target(time: target, entryID: entries[currentIndex].id, queueGeneration: queueGeneration))
+    }
+
+    var hasPendingSeek: Bool { seekSequencer.hasPendingTarget }
+
+    /// 模拟真机设置进度的语义（SEEK2），计时都用 `scheduler`（单测传手动计时器）：
+    /// - 每次交给播放器的设置过 `latencies`（依次循环取用）才落地，可让较早的设置较晚落地（乱序完成）；
+    /// - `throttle` 不为 nil 时，上一次被采用的设置之后这段时间内的新设置被静默忽略（短时间内多次设置只采用第一次）；
+    /// - `sequencing` 为 true 时打开与真机引擎相同的 seek 串行化与合并（`SeekSequencer.Timing.musicKit`），
+    ///   为 false 时每次 seek 直接交给播放器（复现没有串行化时的问题）。
+    func simulateDeviceSeeks(
+        scheduler: any PlayerScheduler,
+        latencies: [Duration],
+        throttle: Duration?,
+        sequencing: Bool = true
+    ) {
+        deviceSeekScheduler = scheduler
+        seekLatencies = latencies
+        seekLatencyIndex = 0
+        seekThrottle = throttle
+        seekSequencer.scheduler = scheduler
+        seekSequencer.timing = sequencing ? .musicKit : .immediate
+    }
+
+    /// 模拟真机上没生效的 seek（如未准备好的播放器忽略 `playbackTime`，UI1）：下一次 `seek(to:)` 被静默忽略。
+    func failNextSeek() {
+        failsNextSeek = true
     }
 
     func setRepeatMode(_ mode: RepeatMode) {
@@ -198,7 +259,7 @@ final class MockPlaybackEngine: PlaybackEngine {
             station = nil
             entries = newEntries
             currentIndex = 0
-            playbackTime = 0
+            actualTime = 0
             status = .paused
             unshuffledOrder = isShuffled ? newIDs : nil
             publish()
@@ -251,7 +312,7 @@ final class MockPlaybackEngine: PlaybackEngine {
     /// 推进播放进度（只在播放中生效）。播完一首按重复规则处理，可一次跨过多首。
     func advance(by seconds: TimeInterval) {
         guard status == .playing, var index = currentIndex, seconds > 0 else { return }
-        var time = playbackTime + seconds
+        var time = actualTime + seconds
         while time >= Self.duration(of: entries[index].track) {
             time -= Self.duration(of: entries[index].track)
             if let station, repeatMode != .one {
@@ -269,7 +330,7 @@ final class MockPlaybackEngine: PlaybackEngine {
                 guard index + 1 < entries.count else {
                     // 播完队尾：停止，停在最后一首的开头。
                     currentIndex = index
-                    playbackTime = 0
+                    actualTime = 0
                     status = .stopped
                     updateTimer()
                     publish()
@@ -280,7 +341,7 @@ final class MockPlaybackEngine: PlaybackEngine {
         }
         currentIndex = index
         topUpStation()
-        playbackTime = time
+        actualTime = time
         publish()
     }
 
@@ -339,6 +400,8 @@ final class MockPlaybackEngine: PlaybackEngine {
     // MARK: 内部
 
     private func performPlay() throws {
+        // 开播后报告实际进度（真机暂停中 seek 后读回旧值，开播后才更新）。
+        staleTime = nil
         if let error = pendingPlayError {
             pendingPlayError = nil
             throw error
@@ -357,7 +420,7 @@ final class MockPlaybackEngine: PlaybackEngine {
             moveToEntry(at: 0)
         } else {
             // 队尾且不循环：停止，停在最后一首的开头。
-            playbackTime = 0
+            actualTime = 0
             status = .stopped
         }
         topUpStation()
@@ -381,8 +444,9 @@ final class MockPlaybackEngine: PlaybackEngine {
 
     /// 切到某一条目的开头；从停止状态切换时变为暂停（有当前条目可播）。
     private func moveToEntry(at index: Int) {
+        seekSequencer.cancel()
         currentIndex = index
-        playbackTime = 0
+        actualTime = 0
         if status == .stopped {
             status = .paused
         }
@@ -496,6 +560,57 @@ final class MockPlaybackEngine: PlaybackEngine {
         guard newState != state else { return }
         state = newState
         onStateChange?(newState)
+    }
+}
+
+// MARK: - seek 串行化与真机语义模拟（SEEK2）
+
+extension MockPlaybackEngine: SeekSequencerHost {
+    var seekNeedsPrepare: Bool { false }
+
+    func prepareForSeek() async throws {}
+
+    func applySeek(_ target: SeekSequencer.Target) -> Bool {
+        guard isCurrentSeekTarget(target) else { return false }
+        playerSeekTargets.append(target.time)
+        guard let scheduler = deviceSeekScheduler else {
+            landSeek(at: target.time)
+            return true
+        }
+        // 节流：上一次被采用的设置之后窗口内的新设置被忽略
+        if isSeekThrottled { return true }
+        if let throttle = seekThrottle {
+            isSeekThrottled = true
+            _ = scheduler.schedule(after: throttle) { [weak self] in self?.isSeekThrottled = false }
+        }
+        let latency = seekLatencies.isEmpty ? Duration.zero : seekLatencies[seekLatencyIndex % seekLatencies.count]
+        seekLatencyIndex += 1
+        guard latency > .zero else {
+            landSeek(at: target.time)
+            return true
+        }
+        _ = scheduler.schedule(after: latency) { [weak self] in
+            guard let self, isCurrentSeekTarget(target) else { return }
+            landSeek(at: target.time)
+        }
+        return true
+    }
+
+    func isSeekSettled(at time: TimeInterval, elapsed: TimeInterval) -> Bool {
+        SeekSequencer.isSettled(readback: playbackTime, target: time, elapsed: elapsed, isPlaying: status == .playing, tolerance: 1)
+    }
+
+    private func isCurrentSeekTarget(_ target: SeekSequencer.Target) -> Bool {
+        guard let currentIndex else { return false }
+        return entries[currentIndex].id == target.entryID && queueGeneration == target.queueGeneration
+    }
+
+    /// 设置落地；`seekReportsStaleTime` 时之后先报告落地前的值。
+    private func landSeek(at time: TimeInterval) {
+        let reported = playbackTime
+        actualTime = time
+        if seekReportsStaleTime { staleTime = reported }
+        publish()
     }
 }
 #endif

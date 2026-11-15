@@ -44,6 +44,7 @@ struct LocalRecommendationsSection: View {
             LocalRecommendationsNote(systemImage: "clock.arrow.circlepath", title: String(localized: "收听日志未开启"), message: LocalRecommendationsText.disabledNote) {
                 NavigationLink {
                     ListeningLogSettingsView()
+                        .extendsToDockedPlayer()
                 } label: {
                     Label("收听日志设置", systemImage: "gearshape")
                         .themedFont(.subheadline, weight: .semibold)
@@ -184,6 +185,7 @@ private struct LocalRecommendationCardView: View {
         VStack(alignment: .leading, spacing: 12) {
             NavigationLink {
                 LocalRecommendationDetailView(card: card)
+                    .extendsToDockedPlayer()
             } label: {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -219,6 +221,7 @@ private struct LocalRecommendationCardView: View {
             if card.items.count > card.previewItems.count {
                 NavigationLink {
                     LocalRecommendationDetailView(card: card)
+                        .extendsToDockedPlayer()
                 } label: {
                     Text("查看全部 \(card.items.count) 首")
                         .themedFont(.subheadline, weight: .semibold)

@@ -95,6 +95,7 @@ private struct DebugPanelContent: View {
             SettingsValueRow("端上模型", value: environment.liveNaturalSelectionAvailability.explanation)
             NavigationLink {
                 DebugThemeReportView()
+                    .extendsToDockedPlayer()
             } label: {
                 SettingsValueRow("当前主题", value: "\(themes.activeTheme.displayName)（\(themes.activeThemeID)）")
             }
@@ -193,6 +194,7 @@ private struct DebugPanelContent: View {
         Section {
             NavigationLink {
                 PlaylistCapabilityView(model: model)
+                    .extendsToDockedPlayer()
             } label: {
                 Label("API 能力矩阵（歌单写入）", systemImage: "checklist")
                     .themedFont(.body)
@@ -243,6 +245,7 @@ private struct DebugPanelContent: View {
         Section {
             NavigationLink {
                 DebugLogView(log: environment.log)
+                    .extendsToDockedPlayer()
             } label: {
                 Label("最近日志（筛选与导出）", systemImage: "doc.text.magnifyingglass")
                     .themedFont(.body)

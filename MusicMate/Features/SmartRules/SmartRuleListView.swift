@@ -111,6 +111,7 @@ struct SmartRuleListView: View {
                         ForEach(model.rules) { rule in
                             NavigationLink {
                                 SmartRuleDetailView(rule: rule)
+                                    .extendsToDockedPlayer()
                             } label: {
                                 SmartRuleRow(rule: rule, status: model.statuses[rule.id])
                             }

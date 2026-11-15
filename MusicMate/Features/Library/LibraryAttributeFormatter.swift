@@ -3,6 +3,7 @@ import Foundation
 /// 资料库歌曲属性（流派、播放次数、上次播放、加入时间）的显示文字（纯函数，可单测）。
 ///
 /// 可空字段为 nil 时显示“未知 / 暂无记录”，**不显示 0**（CONVENTIONS：可空字段不得当 0）。
+/// 流派例外：没有时整段不显示（行尾与 VoiceOver 都不提流派；真机反馈 UI5：真机资料库常拿不到流派，满屏“流派未知”没有信息量）。
 /// 播放次数确实为 0 时显示“未播放过”。日期：今天 / 昨天 / N 天前（一周内），更早显示日期。
 nonisolated struct LibraryAttributeFormatter {
     var now: Date
@@ -15,10 +16,9 @@ nonisolated struct LibraryAttributeFormatter {
         self.locale = locale
     }
 
-    /// 第一个流派；没有时“流派未知”。
-    func genre(_ genreNames: [String]) -> String {
-        guard let name = Self.firstGenre(genreNames) else { return String(localized: "流派未知") }
-        return name
+    /// 第一个流派；没有时为 nil（不显示流派）。
+    func genre(_ genreNames: [String]) -> String? {
+        Self.firstGenre(genreNames)
     }
 
     /// “播放 12 次”；0 次“未播放过”；nil“播放次数未知”。
@@ -42,19 +42,20 @@ nonisolated struct LibraryAttributeFormatter {
         return day.isRelative ? String(localized: "\(day.text)加入") : String(localized: "\(day.text) 加入")
     }
 
-    /// 行尾三行：流派 · 播放次数；上次播放；加入时间（分行，窄屏也不截掉“播放 / 加入”字样）。
+    /// 行尾三行：流派 · 播放次数（流派未知时只有播放次数）；上次播放；加入时间（分行，窄屏也不截掉“播放 / 加入”字样）。
     func summaryLines(for track: TrackItem) -> [String] {
         [
-            "\(genre(track.genreNames)) · \(playCount(track.playCount))",
+            [genre(track.genreNames), playCount(track.playCount)].compactMap { $0 }.joined(separator: " · "),
             lastPlayed(track.lastPlayedDate),
             dateAdded(track.libraryAddedDate),
         ]
     }
 
-    /// VoiceOver 读的补充说明（加在 TrackRow 的 accessibilityValue 上）。
+    /// VoiceOver 读的补充说明（加在 TrackRow 的 accessibilityValue 上）；流派未知时不读流派。
     func accessibilityDescription(for track: TrackItem) -> String {
-        let genreText = Self.firstGenre(track.genreNames).map { String(localized: "流派 \($0)") } ?? String(localized: "流派未知")
+        let genreText = genre(track.genreNames).map { String(localized: "流派 \($0)") }
         return [genreText, playCount(track.playCount), lastPlayed(track.lastPlayedDate), dateAdded(track.libraryAddedDate)]
+            .compactMap { $0 }
             .joined(separator: String(localized: "，"))
     }
 
