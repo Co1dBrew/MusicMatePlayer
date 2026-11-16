@@ -1,0 +1,363 @@
+import Foundation
+import MusicMateCore
+
+// MARK: - 提供者
+
+/// “猜你喜欢”无限流的挑歌提供者（`PlayerCoordinator.play(stream:)`，正在播放页显示“正在播放：猜你喜欢”）。
+///
+/// - 第一次要歌：收集偏好信号 → 主线程外建画像（整个资料库的信号）、在能直接播放的资料库歌曲里排“猜你喜欢”（最多 300 首；
+///   资料库条目只按 libraryId 精确取，可播性与界面同一判断）→ 放进 `PersonalStreamSession`，不等曲库就交出第一首；
+///   资料库里没有可推荐的才等第一批曲库结果。
+/// - 曲库补充（已确认未订阅时完全不发请求）：第 0 轮（每日推荐的查询规划）在交出第一首的同时在后台开始；之后每当候选不足
+///   （`needsMoreCandidates`）再补一轮，查询逐轮扩大（`GuessYouLikeStreamPlanner`）；同一时间只跑一轮；连续两轮一首也没补到
+///   就不再补，候选用完后返回 nil（播放器提示没有更多）。只加入能直接播放的歌，曲库条目用查询时取到的 `TrackItem`。
+/// - 交出前再按当时的可播性检查一次（例如中途确认未订阅后，池里的曲库歌曲不再交出）。
+/// - 反馈：一首结束时 `recordEnd`，只有 `.skipped` 算跳过；`.stopped`（按“上一首”离开、改播别的）不记录，免得被当成播完给该艺人升权；
+///   快速跳过让该艺人 / 流派降权，播完小幅升权，只影响本次会话。
+/// - 日志只记事件与数量，不记歌名。
+@MainActor
+final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
+    /// 各项输入（注入，便于单测）。
+    struct Sources {
+        var collect: @MainActor () async -> PreferenceSignals
+        var isConfirmedNotSubscribed: @MainActor () -> Bool
+        /// 资料库快照里同一个资料库条目（App 里只按 libraryId 精确取，`LibrarySnapshot.libraryItem(for:)`）；找不到为 nil。
+        var libraryItem: @MainActor (TrackRef) -> TrackItem?
+        /// 与界面相同的可播性判断（App 里为 `PlayerCoordinator.playability(of:)`）；只交出 `.playable` 的歌。
+        var playability: @MainActor (TrackItem) -> Playability
+        /// 在曲库执行查询（App 里为 `DailyMixQueryRunner`：并发 4、单条超时）。
+        var runQueries: @MainActor ([DailyMixQuery]) async -> DailyMixFetchResult
+    }
+
+    /// “猜你喜欢”排几首资料库候选。
+    nonisolated static let libraryCandidateLimit = 300
+    /// 连续这么多轮一首也没补到就不再补。
+    nonisolated static let maxEmptyRounds = 2
+
+    let title = String(localized: "猜你喜欢")
+
+    private let sources: Sources
+    private let config: PersonalStreamConfig
+    private let log: AppLog?
+    private let now: @MainActor () -> Date
+    /// 测试注入固定种子；nil 时用系统随机数。
+    private var generator: SeededRandomNumberGenerator?
+
+    private var preparation: Task<Void, Never>?
+    private var session: PersonalStreamSession?
+    /// 候选对应的 `TrackItem`（键为 `TrackRef.preferredKey`），资料库条目与曲库条目分开存。
+    private var libraryTracks: [String: TrackItem] = [:]
+    private var catalogTracks: [String: TrackItem] = [:]
+    private var planner: GuessYouLikeStreamPlanner
+    /// 进行中的一轮曲库补充（同一时间只有一轮）。
+    private var refill: Task<Void, Never>?
+    private var emptyRounds = 0
+    /// 不再补充：已确认未订阅，或连续 maxEmptyRounds 轮没补到。
+    private var catalogStopped = false
+    /// 本会话里播完或听了 quickSkipSeconds 秒以上的艺人，最近的在前（扩大查询的种子）。
+    private var sessionArtists: [String] = []
+
+    init(
+        sources: Sources,
+        config: PersonalStreamConfig = PersonalStreamConfig(),
+        seed: UInt64? = nil,
+        log: AppLog? = nil,
+        now: @escaping @MainActor () -> Date = { .now }
+    ) {
+        self.sources = sources
+        self.config = config
+        generator = seed.map(SeededRandomNumberGenerator.init(seed:))
+        self.log = log
+        self.now = now
+        planner = GuessYouLikeStreamPlanner(ignoredGenreNames: config.ignoredGenreNames)
+    }
+
+    /// App 用：信号来自 `env.signalsCollector`（收集时按当前数据仓库读好资料库快照），资料库条目从 `env.librarySnapshot` 精确取。
+    convenience init(environment: AppEnvironment) {
+        let collector = environment.signalsCollector
+        let snapshots = environment.librarySnapshot
+        let auth = environment.auth
+        let player = environment.player
+        self.init(
+            sources: Sources(
+                collect: { await collector.collect() },
+                isConfirmedNotSubscribed: { auth.isConfirmedNotSubscribed },
+                libraryItem: { snapshots.snapshot?.libraryItem(for: $0) },
+                playability: { player.playability(of: $0) },
+                runQueries: { await DailyMixQueryRunner(repository: environment.repository).run($0) }
+            ),
+            log: environment.log
+        )
+    }
+
+    /// 候选池里还剩几首（日志、测试用）。
+    var remainingCount: Int { session?.remainingCount ?? 0 }
+
+    /// 等进行中的一轮补充完成（测试用）；没有在跑时立即返回。
+    func waitForRefill() async {
+        await refill?.value
+    }
+
+    // MARK: PlaybackStreamProvider
+
+    func nextTrack() async -> TrackItem? {
+        if preparation == nil { preparation = Task { await self.prepare() } }
+        await preparation?.value
+        while true {
+            if let track = pickPlayable() {
+                if session?.needsMoreCandidates == true { startRefill() }
+                return track
+            }
+            // 候选池空了：有补充在跑就等它；还能补就开一轮（没有新查询时当场算一轮没补到）；都没有就到头了。
+            if let running = refill {
+                await running.value
+            } else if canRefill {
+                startRefill()
+            } else {
+                break
+            }
+        }
+        log?.info(.music, "guessStream exhausted picked=\(session?.history.count ?? 0)")
+        return nil
+    }
+
+    /// 挑歌时已记入会话历史，开始播放不需要额外处理。
+    func trackDidStart(_ track: TrackItem) {}
+
+    /// 本次会话里某位艺人的反馈系数（没有反馈时为 1；会话还没建立为 nil）。测试用。
+    func sessionArtistFactor(for artistName: String) -> Double? {
+        session?.artistFactor(for: artistName)
+    }
+
+    func trackDidEnd(_ track: TrackItem, playedSeconds: TimeInterval, reason: PlaybackStreamEndReason) {
+        guard session != nil else { return }
+        // `.stopped` 既不是播完也不是跳过：不记入会话反馈（`recordEnd(skipped: false)` 会按播完给该艺人升权）。
+        if reason != .stopped {
+            session?.recordEnd(track.ref, playedSeconds: playedSeconds, skipped: reason == .skipped)
+        }
+        if reason == .finished || playedSeconds >= config.quickSkipSeconds {
+            let key = PreferenceProfile.nameKey(track.artistName)
+            if !key.isEmpty {
+                sessionArtists.removeAll { PreferenceProfile.nameKey($0) == key }
+                sessionArtists.insert(track.artistName, at: 0)
+            }
+        }
+        log?.info(.music, "guessStream end reason=\(reason) played=\(Int(playedSeconds)) remaining=\(remainingCount)")
+    }
+
+    // MARK: 准备与挑歌
+
+    private func prepare() async {
+        let signals = await sources.collect()
+        // 只在能直接播放的资料库条目里排（画像仍用整个资料库的信号）。
+        let playable = signals.library.filter { track in
+            sources.libraryItem(track.ref).map(isPlayable) ?? false
+        }
+        let prepared = await DailyMixPreparation.prepare(
+            signals: signals, candidates: playable, now: now(), libraryLimit: Self.libraryCandidateLimit
+        )
+        var session = PersonalStreamSession(profile: prepared.profile, config: config)
+        var candidates: [PersonalStreamCandidate] = []
+        for item in prepared.local.items {
+            guard let track = sources.libraryItem(item.track.ref), isPlayable(track) else { continue }
+            libraryTracks[item.track.ref.preferredKey] = track
+            candidates.append(.from(item))
+        }
+        let added = session.addCandidates(candidates)
+        self.session = session
+        log?.info(
+            .music,
+            "guessStream prepared library=\(signals.library.count) playable=\(playable.count) candidates=\(added)"
+        )
+        // 第 0 轮不等：资料库有候选时直接交出第一首，没有时 nextTrack 会等这一轮。
+        startRefill()
+    }
+
+    private func pickPlayable() -> TrackItem? {
+        while let candidate = drawCandidate() {
+            let key = candidate.track.ref.preferredKey
+            if let track = libraryTracks[key] ?? catalogTracks[key], isPlayable(track) { return track }
+            log?.info(.music, "guessStream dropped unplayable remaining=\(remainingCount)")
+        }
+        return nil
+    }
+
+    private func drawCandidate() -> PersonalStreamCandidate? {
+        if generator != nil { return session?.next(using: &generator!) }
+        return session?.next()
+    }
+
+    private func isPlayable(_ track: TrackItem) -> Bool {
+        sources.playability(track) == .playable
+    }
+
+    // MARK: 曲库补充
+
+    private var canRefill: Bool { session != nil && !catalogStopped }
+
+    /// 开一轮曲库补充（已有一轮在跑时什么也不做）。已确认未订阅时不发请求并不再补充。
+    private func startRefill() {
+        guard refill == nil, canRefill, let session else { return }
+        if sources.isConfirmedNotSubscribed() {
+            catalogStopped = true
+            log?.info(.music, "guessStream catalog off notSubscribed")
+            return
+        }
+        let round = planner.plannedRounds
+        let queries = planner.nextQueries(
+            profile: session.profile, sessionArtists: sessionArtists, isDemoted: { session.artistFactor(for: $0) < 1 }
+        )
+        guard !queries.isEmpty else {
+            log?.info(.music, "guessStream refill round=\(round) queries=0")
+            finishRefill(added: 0, round: round)
+            return
+        }
+        refill = Task {
+            let fetched = await self.sources.runQueries(queries)
+            let added = self.addCatalog(fetched)
+            self.log?.info(
+                .music,
+                "guessStream refill round=\(round) queries=\(queries.count) ok=\(fetched.succeededCount) "
+                    + "network=\(fetched.networkFailureCount) other=\(fetched.otherFailureCount) "
+                    + "fetched=\(fetched.candidates.count) added=\(added) remaining=\(self.remainingCount)"
+            )
+            self.finishRefill(added: added, round: round)
+        }
+    }
+
+    /// 加入能直接播放的曲库候选（与已进过候选池的同一首歌由会话去掉），返回实际加入的首数。
+    private func addCatalog(_ fetched: DailyMixFetchResult) -> Int {
+        planner.noteDiscoveries(fetched.candidates)
+        guard let profile = session?.profile else { return 0 }
+        var added = 0
+        for candidate in fetched.candidates {
+            let key = candidate.track.ref.preferredKey
+            guard let track = fetched.tracks[key], isPlayable(track) else { continue }
+            if session?.addCandidates([.from(candidate, profile: profile)]) == 1 {
+                catalogTracks[key] = track
+                added += 1
+            }
+        }
+        return added
+    }
+
+    private func finishRefill(added: Int, round: Int) {
+        refill = nil
+        emptyRounds = added > 0 ? 0 : emptyRounds + 1
+        if emptyRounds >= Self.maxEmptyRounds {
+            catalogStopped = true
+            log?.info(.music, "guessStream catalog exhausted round=\(round)")
+        }
+    }
+}
+
+// MARK: - 曲库补充的逐轮扩大
+
+/// “猜你喜欢”无限流的曲库查询规划：第 0 轮与每日推荐相同（`DailyMixPlanner.plan(profile:)`），之后每轮只发没发过的查询
+/// （按“种类 + 艺人 / 词”去重，排行榜按 limit），逐轮扩大范围让候选续上。
+///
+/// 艺人顺序：本会话里播完或听了 30 秒以上的艺人（最近的在前）→ 画像偏好艺人（第 n 轮取前 5 + 5n 位）→ 识曲艺人 →
+/// 前几轮相似艺人查询发现的艺人（先发现的在前，即沿相似艺人关系逐层向外）；本会话快速跳过而降过权的艺人不用。
+/// 第 n 轮（n ≥ 1）：
+/// 1. 相似艺人：按上面的顺序取 2 位没当过种子的，各取 min(2 + n, 8) 位相似艺人、每位 5 首热门歌；
+/// 2. 艺人热门歌：再取 3 位没取过的，各 10 首；
+/// 3. 流派搜歌：画像前 n + 1 个流派里第一个没搜过的（跳过“Music”这类笼统流派），曲库搜 15 首；
+/// 4. 排行榜加大：前 min(25(n + 1), 100) 首（前几轮已有的由会话去重）。
+///
+/// 相似艺人关系在真实曲库里几乎走不完；某轮没有新查询时算一轮没补到（提供者连续两轮没补到就停）。
+struct GuessYouLikeStreamPlanner {
+    nonisolated static let similarSeedsPerRound = 2
+    nonisolated static let maxSimilarArtists = 8
+    nonisolated static let similarSongsLimit = 5
+    nonisolated static let topArtistsPerRound = 3
+    nonisolated static let artistTopSongsLimit = 10
+    nonisolated static let genreSearchLimit = 15
+    nonisolated static let chartsStep = 25
+
+    /// 已规划的轮数（下一轮的轮次）。
+    private(set) var plannedRounds = 0
+    private var sentKeys: Set<String> = []
+    private var discovered: [String] = []
+    private var discoveredKeys: Set<String> = []
+    private let ignoredGenreKeys: Set<String>
+
+    init(ignoredGenreNames: Set<String> = PersonalStreamConfig().ignoredGenreNames) {
+        ignoredGenreKeys = Set(ignoredGenreNames.map(PreferenceProfile.nameKey))
+    }
+
+    /// 下一轮的查询；`isDemoted` 为 true 的艺人（本会话降过权）不用作种子、不取热门歌。
+    mutating func nextQueries(
+        profile: PreferenceProfile, sessionArtists: [String], isDemoted: (String) -> Bool
+    ) -> [DailyMixQuery] {
+        let round = plannedRounds
+        plannedRounds += 1
+        guard round > 0 else {
+            let planned = DailyMixPlanner().plan(profile: profile)
+            for query in planned { sentKeys.insert(Self.key(for: query)) }
+            return planned
+        }
+
+        var queries: [DailyMixQuery] = []
+        func add(_ kind: DailyMixQuery.Kind, limit: Int) -> Bool {
+            let query = DailyMixQuery(kind: kind, limit: limit)
+            guard sentKeys.insert(Self.key(for: query)).inserted else { return false }
+            queries.append(query)
+            return true
+        }
+
+        let names = sessionArtists + profile.topArtists(limit: 5 + 5 * round).map(\.name)
+            + profile.recognizedArtists + discovered
+        let artists = names
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !PreferenceProfile.nameKey($0).isEmpty && !isDemoted($0) }
+        var seeds = 0
+        for name in artists where seeds < Self.similarSeedsPerRound {
+            let artistCount = min(2 + round, Self.maxSimilarArtists)
+            if add(.similarArtists(seedArtistName: name, artistCount: artistCount), limit: Self.similarSongsLimit) {
+                seeds += 1
+            }
+        }
+        var tops = 0
+        for name in artists where tops < Self.topArtistsPerRound {
+            if add(.artistTopSongs(artistName: name), limit: Self.artistTopSongsLimit) { tops += 1 }
+        }
+        for genre in profile.topGenres(limit: round + 1)
+        where !ignoredGenreKeys.contains(PreferenceProfile.nameKey(genre.name)) {
+            if add(.searchTerm(term: genre.name), limit: Self.genreSearchLimit) { break }
+        }
+        _ = add(.charts, limit: min(Self.chartsStep * (round + 1), CatalogSongFetch.maxLimit))
+        return queries
+    }
+
+    /// 记下相似艺人查询发现的艺人（之后几轮的种子）。
+    mutating func noteDiscoveries(_ candidates: [DailyMixCandidate]) {
+        for candidate in candidates {
+            guard case let .similarArtist(name, _) = candidate.source else { continue }
+            if discoveredKeys.insert(PreferenceProfile.nameKey(name)).inserted { discovered.append(name) }
+        }
+    }
+
+    /// 去重用的键：热门歌与识曲艺人是同一种请求；相似艺人只按种子；排行榜按 limit（加大后算新查询）。
+    nonisolated static func key(for query: DailyMixQuery) -> String {
+        switch query.kind {
+        case let .artistTopSongs(name), let .recognizedArtist(name): "top:" + PreferenceProfile.nameKey(name)
+        case let .similarArtists(seed, _): "similar:" + PreferenceProfile.nameKey(seed)
+        case let .searchTerm(term): "search:" + PreferenceProfile.nameKey(term)
+        case .appleMusicRecommendations: "recommendations"
+        case .charts: "charts:\(query.limit)"
+        }
+    }
+}
+
+// MARK: - 开播入口
+
+extension AppEnvironment {
+    /// 开播“猜你喜欢”无限流（首页按钮、`-MMDemoScreen guessYouLikeStream` 调用）：每次新建提供者（新的挑歌会话）交给
+    /// `player.play(stream:)`。需要等开播完成时 `await` 返回的 Task 的 `value`。
+    @discardableResult
+    func startGuessYouLikeStream() -> Task<Void, Never> {
+        let provider = GuessYouLikeStreamProvider(environment: self)
+        let player = player
+        return Task { await player.play(stream: provider) }
+    }
+}

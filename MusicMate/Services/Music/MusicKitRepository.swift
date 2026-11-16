@@ -272,6 +272,35 @@ final class MusicKitRepository: MusicRepository, MusicKitItemResolving {
         return fetched.value.uniquedByID()
     }
 
+    // MARK: 曲目 → 专辑 / 艺人（正在播放页点歌名、艺人名）
+
+    func album(containing track: TrackItem) async throws -> AlbumItem? {
+        guard !track.isPlaybackPlaceholder else { return nil }
+        try precheck("albumOfTrack")
+        let cached = songCache[track.id]?.song
+        let id = track.id, ref = track.ref, source = track.source
+        let albumTitle = track.albumTitle, artistName = track.artistName
+        let album = try await perform("albumOfTrack") {
+            try await MusicKitFetch.album(
+                containing: cached, id: id, ref: ref, source: source, albumTitle: albumTitle, artistName: artistName
+            )
+        }
+        if album == nil { log.info(.music, "albumOfTrack: not found") }
+        return album
+    }
+
+    func artists(of track: TrackItem) async throws -> [ArtistItem] {
+        guard !track.isPlaybackPlaceholder else { return [] }
+        try precheck("artistsOfTrack")
+        let cached = songCache[track.id]?.song
+        let id = track.id, ref = track.ref, source = track.source, artistName = track.artistName
+        let artists = try await perform("artistsOfTrack") {
+            try await MusicKitFetch.artists(of: cached, id: id, ref: ref, source: source, artistName: artistName)
+        }
+        if artists.isEmpty { log.info(.music, "artistsOfTrack: not found") }
+        return artists
+    }
+
     // MARK: - MusicKitItemResolving
 
     func station(for item: StationItem) async throws -> Station {
@@ -981,6 +1010,118 @@ private nonisolated enum MusicKitFetch {
             if let song = try await request.response().items.first { return song }
         }
         return nil
+    }
+
+    // MARK: 曲目 → 专辑 / 艺人
+
+    /// 按名字搜专辑 / 艺人时取的候选数。
+    static let detailSearchCandidateLimit = 10
+    /// 一首歌最多换几位艺人（每位可能要搜一次曲库）。
+    static let maxCreditedArtists = 6
+
+    /// 曲目所在的专辑：先取歌曲的 `albums` 关系（资料库歌曲 `preferredSource: .library` 得到资料库专辑，曲库歌曲得到曲库专辑），
+    /// 取不到（找不到这首歌、关系为空、关系请求失败）再按“专辑名 + 艺人名”搜曲库专辑（`CatalogSongFetch.bestAlbum`）。
+    /// 资料库歌曲的专辑关系与资料库专辑 ID 能否直接用于 `albumTracks` 待真机确认。
+    @concurrent
+    static func album(
+        containing cached: Song?, id: String, ref: TrackRef, source: ItemSource, albumTitle: String?, artistName: String
+    ) async throws -> AlbumItem? {
+        do {
+            if let song = try await song(cached: cached, id: id, ref: ref, source: source) {
+                let detailed = try await song.with([.albums], preferredSource: propertySource(for: source))
+                if let album = detailed.albums?.first { return AlbumItem(album: album, source: source) }
+            }
+        } catch where !isCancellation(error) {
+            // 关系取不到：按名字兜底。
+        }
+        let title = (albumTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        var request = MusicCatalogSearchRequest(term: "\(title) \(artistName)", types: [Album.self])
+        request.limit = detailSearchCandidateLimit
+        let candidates = Array(try await request.response().albums)
+        return CatalogSongFetch.bestAlbum(
+            in: candidates, titled: title, artistNamed: artistName, titleOf: { $0.title }, artistOf: { $0.artistName }
+        ).map { AlbumItem(album: $0, source: .catalog) }
+    }
+
+    /// 曲目的艺人，优先曲库艺人（从搜索进入的艺人页同样是曲库艺人：热门歌、专辑来自曲库；资料库艺人只有资料库里的歌和专辑）：
+    /// 1. 能拿到曲库版本的歌（曲库歌曲按 ID；资料库歌曲按 ref 的曲库 ID、ISRC，同 `catalogSong`）→ 它的 `artists` 关系；
+    /// 2. 资料库歌曲没有曲库版本 → 资料库 `artists` 关系，逐位按名字换成曲库里同名的艺人，换不到保留资料库艺人；
+    /// 3. 关系都取不到 → 按署名找曲库同名艺人（整串同名优先，否则按 `CatalogSongFetch.artistCredits` 拆开逐位找）。
+    @concurrent
+    static func artists(of cached: Song?, id: String, ref: TrackRef, source: ItemSource, artistName: String) async throws -> [ArtistItem] {
+        do {
+            var catalog = source == .catalog ? cached : nil
+            if catalog == nil { catalog = try await catalogSong(id: id, ref: ref, source: source) }
+            if let song = catalog {
+                let artists = Array(try await song.with([.artists]).artists ?? [])
+                if !artists.isEmpty { return uniquedArtists(artists.map { ArtistItem(artist: $0, source: .catalog) }) }
+            }
+        } catch where !isCancellation(error) {
+            // 曲库版本取不到：往下试资料库关系 / 按名字。
+        }
+        if source == .library {
+            do {
+                if let song = try await song(cached: cached, id: id, ref: ref, source: .library) {
+                    let artists = Array(try await song.with([.artists], preferredSource: .library).artists ?? [])
+                    if !artists.isEmpty {
+                        var result: [ArtistItem] = []
+                        for artist in artists.prefix(maxCreditedArtists) {
+                            let swapped = try await sameNamedCatalogArtist(artist.name)
+                            result.append(swapped.map { ArtistItem(artist: $0, source: .catalog) } ?? ArtistItem(artist: artist, source: .library))
+                        }
+                        return uniquedArtists(result)
+                    }
+                }
+            } catch where !isCancellation(error) {
+                // 资料库关系取不到：按名字兜底。
+            }
+        }
+        let credit = artistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !credit.isEmpty else { return [] }
+        if let whole = try await sameNamedCatalogArtist(credit) { return [ArtistItem(artist: whole, source: .catalog)] }
+        let parts = CatalogSongFetch.artistCredits(credit)
+        guard parts.count > 1 else { return [] }
+        var result: [ArtistItem] = []
+        for part in parts.prefix(maxCreditedArtists) {
+            if let artist = try await sameNamedCatalogArtist(part) { result.append(ArtistItem(artist: artist, source: .catalog)) }
+        }
+        return uniquedArtists(result)
+    }
+
+    /// 歌曲本身（取关系用）：有缓存用缓存；资料库歌曲按 libraryId 取资料库对象，曲库歌曲按曲库 ID 取；取不到为 nil。
+    static func song(cached: Song?, id: String, ref: TrackRef, source: ItemSource) async throws -> Song? {
+        if let cached { return cached }
+        switch source {
+        case .library:
+            guard let libraryID = ref.libraryId else { return nil }
+            var request = MusicLibraryRequest<Song>()
+            request.filter(matching: \.id, equalTo: MusicItemID(libraryID))
+            request.limit = 1
+            return try await request.response().items.first
+        case .catalog:
+            let request = MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID(ref.catalogId ?? id))
+            return try await request.response().items.first
+        }
+    }
+
+    /// 曲库里与 `name` 同名的艺人（`CatalogSongFetch.sameNamedArtist`）；名字为空或没有同名的为 nil。
+    static func sameNamedCatalogArtist(_ name: String) async throws -> Artist? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        var request = MusicCatalogSearchRequest(term: name, types: [Artist.self])
+        request.limit = detailSearchCandidateLimit
+        let candidates = Array(try await request.response().artists)
+        return CatalogSongFetch.sameNamedArtist(in: candidates, named: name, nameOf: { $0.name })
+    }
+
+    static func uniquedArtists(_ artists: [ArtistItem]) -> [ArtistItem] {
+        var seen = Set<String>()
+        return artists.filter { seen.insert($0.id).inserted }
+    }
+
+    static func isCancellation(_ error: any Error) -> Bool {
+        MusicKitRepository.mapError(error) == .cancelled
     }
 
     // MARK: 按引用解析

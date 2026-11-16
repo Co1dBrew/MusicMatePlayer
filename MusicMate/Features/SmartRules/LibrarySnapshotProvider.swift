@@ -17,6 +17,7 @@ nonisolated struct LibrarySnapshot: Sendable {
     /// 同一批流派按出现次数（含该流派的歌曲数）从多到少，次数相同按本地化顺序；自然语言选曲的流派候选用（取前 40 个）。
     let genresByCount: [String]
     private let itemsByRef: [TrackRef: TrackItem]
+    private let itemsByLibraryID: [String: TrackItem]
 
     init(items: [TrackItem], loadedAt: Date, isTruncated: Bool) {
         let ruleTracks = items.map(Self.ruleTrack(from:))
@@ -43,6 +44,10 @@ nonisolated struct LibrarySnapshot: Sendable {
             return lhsCount != rhsCount ? lhsCount > rhsCount : lhs.localizedStandardCompare(rhs) == .orderedAscending
         }
         self.itemsByRef = Dictionary(zip(ruleTracks.map(\.ref), items), uniquingKeysWith: { first, _ in first })
+        self.itemsByLibraryID = Dictionary(
+            zip(ruleTracks, items).compactMap { track, item in track.ref.libraryId.map { ($0, item) } },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     /// 求值结果里的歌曲 → 界面用的 `TrackItem`（保持顺序）。
@@ -52,6 +57,13 @@ nonisolated struct LibrarySnapshot: Sendable {
 
     func item(for ref: TrackRef) -> TrackItem? {
         itemsByRef[ref]
+    }
+
+    /// 同一个资料库条目（推荐显示 / 播放用）：ref 带 libraryId 时只按 libraryId 精确取——ref 里其他 ID 过期了也能取到，也不会
+    /// 按 catalogId / ISRC 换成别的歌（iTunes Match 匹配上的上传歌曲可能带着另一首曲库歌的 catalogId）；没有 libraryId 时同 `item(for:)`。
+    func libraryItem(for ref: TrackRef) -> TrackItem? {
+        if let libraryId = ref.libraryId { return itemsByLibraryID[libraryId] }
+        return itemsByRef[ref]
     }
 
     /// TrackItem → RuleTrack（同 `TrackItem.ruleTrack`）：可空字段（播放次数、上次播放、加入时间）保持 nil，即"未知"，不填 0。

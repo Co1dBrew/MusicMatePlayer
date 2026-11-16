@@ -67,8 +67,8 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>识别出的歌只有在你打开“记录搜索与识曲记录”后才会记在本机，见<a href="#zh-history">下文</a>。</p>
 
 <h3 id="zh-picks">“猜你喜欢”和“每日推荐”是怎么来的？为什么推荐得不准？</h3>
-<p>两者都在你的设备上计算，参考的是你的收藏和 MusicMate 歌单、资料库里的播放次数和最近加入的内容，以及（开启时的）收听日志和搜索、识曲记录。“猜你喜欢”在首页“继续播放”下方显示前 8 首，“为你推荐”页顶部也有入口；打开后最多列出 50 首，每首都附一句推荐理由。</p>
-<p>“每日推荐”的入口在“为你推荐”页。它每天（按设备上的日期）生成一次，约 30 首；当天再打开还是这一份，第二天打开时换成新的。其中约四成来自你的资料库，其余来自 Apple Music 曲库：App 会用你偏好的艺人、相似艺人、最近的搜索词和识曲识别出的艺人去曲库找热门歌，并展开 Apple Music 为你推荐的专辑和歌单，还没有这些记录时参考排行榜。这些查询经 Apple 的 MusicKit 发给 Apple，和你自己搜索一样；收听日志、搜索记录和识曲记录本身不会离开设备，详见<a href="privacy.html">隐私政策</a>。未订阅 Apple Music 或没有网络时，只从资料库里挑歌，页面上会说明。</p>
+<p>两者都在你的设备上计算，参考的是你的收藏和 MusicMate 歌单、资料库里的播放次数和最近加入的内容，以及（开启时的）收听日志和搜索、识曲记录。首页“最近播放”上方和“为你推荐”页顶部都有“猜你喜欢”“每日推荐”两张卡片。轻点“猜你喜欢”会直接连续播放，不列出歌单：下一首在播放中按你的喜好现场挑选（订阅 Apple Music 时也会从曲库补充），很快跳过的艺人这次会少推。</p>
+<p>“每日推荐”每天（按设备上的日期）生成一次，约 30 首，只含能直接播放的歌，每首都附一句推荐理由；当天再打开还是这一份，第二天打开时换成新的。其中约四成来自你的资料库，其余来自 Apple Music 曲库：App 会用你偏好的艺人、相似艺人、最近的搜索词和识曲识别出的艺人去曲库找热门歌，并展开 Apple Music 为你推荐的专辑和歌单，还没有这些记录时参考排行榜。这些查询经 Apple 的 MusicKit 发给 Apple，和你自己搜索一样；收听日志、搜索记录和识曲记录本身不会离开设备，详见<a href="privacy.html">隐私政策</a>。未订阅 Apple Music 或没有网络时，只从资料库里挑歌，页面上会说明。</p>
 <p>推荐不准，通常是因为记录还少。可以：</p>
 <ul>
 <li>在“设置 &gt; 收听日志与隐私 &gt; 收听日志”中打开“记录收听日志”和“记录搜索与识曲记录”（首次启动时的“开启个性化推荐”里选“开启”，也会同时打开这两项）。</li>
@@ -91,7 +91,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>如果你已经订阅却仍看到“需订阅”：请确认“音乐”App 登录的是同一个 Apple 账户、订阅仍在有效期内，然后完全退出并重新打开 {{APP_NAME}}。仍有问题时，可在“设置 &gt; 帮助 &gt; 诊断信息”查看 App 读到的订阅状态，并按<a href="#zh-import-failed">下文的方法</a>导出诊断日志发给我们。</p>
 
 <h3 id="zh-import">怎样导入主题包？</h3>
-<p>主题包是 .mtheme 文件。打开“主题”标签，轻点“导入主题包”并选择文件；也可以在“文件”App、隔空投送或其他 App 的分享菜单里，选择用 {{APP_NAME}} 打开 .mtheme 文件。App 会先检查主题包并显示预览，确认后即可应用。</p>
+<p>主题包是 .mtheme 文件。打开“设置 &gt; 外观 &gt; 主题”，轻点“导入主题包”并选择文件；也可以在“文件”App、隔空投送或其他 App 的分享菜单里，选择用 {{APP_NAME}} 打开 .mtheme 文件。App 会先检查主题包并显示预览，确认后即可应用。</p>
 <p>导入主题包需要 Pro。导入完全离线进行，主题包只保存在本机，可以随时在主题页删除。</p>
 
 <h3 id="zh-import-failed">主题包导入失败怎么办？</h3>
@@ -145,8 +145,8 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>Identified songs are saved on your device only if you turn on “Record Search &amp; Recognition History”—see <a href="#en-history">below</a>.</p>
 
 <h3 id="en-picks">Where do You Might Like and Daily Picks come from, and why don’t they match my taste?</h3>
-<p>Both are computed on your device from your favorites and MusicMate playlists, play counts and recently added items in your library, and—when turned on—your Listening Log and search and recognition history. You Might Like shows its top 8 songs on the Home screen below Continue Playing, and has an entry at the top of the For You page; open it to see up to 50 songs, each with a one-line reason.</p>
-<p>Daily Picks is on the For You page. It is generated once a day (by your device’s date) with about 30 songs; you’ll see the same picks for the rest of that day, and new ones when you open it the next day. About 40% come from your library and the rest from the Apple Music catalog: the App looks up popular songs by artists you favor, similar artists, your recent search terms, and artists identified by music recognition, and expands albums and playlists from Apple Music’s recommendations for you; with no history yet, it uses the charts. These queries go to Apple through MusicKit, just like a search you type; your Listening Log, search history, and recognition history themselves never leave your device—see the <a href="privacy.html">Privacy Policy</a>. Without an Apple Music subscription or a network connection, Daily Picks uses only your library and tells you so.</p>
+<p>Both are computed on your device from your favorites and MusicMate playlists, play counts and recently added items in your library, and—when turned on—your Listening Log and search and recognition history. You Might Like and Daily Picks each have a card on the Home screen and at the top of the For You page. Tapping You Might Like starts continuous playback right away, without a list: each next song is picked while you listen, based on your taste (with an Apple Music subscription, catalog songs are added too), and artists you skip quickly come up less for the rest of that session.</p>
+<p>Daily Picks is generated once a day (by your device’s date) with about 30 songs, all of which can be played directly, each with a one-line reason; you’ll see the same picks for the rest of that day, and new ones when you open it the next day. About 40% come from your library and the rest from the Apple Music catalog: the App looks up popular songs by artists you favor, similar artists, your recent search terms, and artists identified by music recognition, and expands albums and playlists from Apple Music’s recommendations for you; with no history yet, it uses the charts. These queries go to Apple through MusicKit, just like a search you type; your Listening Log, search history, and recognition history themselves never leave your device—see the <a href="privacy.html">Privacy Policy</a>. Without an Apple Music subscription or a network connection, Daily Picks uses only your library and tells you so.</p>
 <p>If the picks don’t feel right, there usually isn’t enough history yet. You can:</p>
 <ul>
 <li>Turn on “Record Listening Log” and “Record Search &amp; Recognition History” in Settings &gt; Listening Log &amp; Privacy &gt; Listening Log. (Choosing “Turn On” in the “Turn On Personalized Recommendations” prompt on first launch turns on both.)</li>
@@ -169,7 +169,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>If you’re already subscribed but still see the label, make sure the Music app is signed in with the same Apple Account and that your subscription is active, then fully quit and reopen {{APP_NAME}}. If the problem persists, check the subscription status the App reports in Settings &gt; Help &gt; Diagnostics, and send us a diagnostic log as described <a href="#en-import-failed">below</a>.</p>
 
 <h3 id="en-import">How do I import a theme package?</h3>
-<p>Theme packages are .mtheme files. Open the Themes tab, tap “Import Theme Package”, and choose a file. You can also open a .mtheme file with {{APP_NAME}} from the Files app, AirDrop, or another app’s share sheet. The App checks the package and shows a preview before you apply it.</p>
+<p>Theme packages are .mtheme files. Open Settings &gt; Appearance &gt; Themes, tap “Import Theme Package”, and choose a file. You can also open a .mtheme file with {{APP_NAME}} from the Files app, AirDrop, or another app’s share sheet. The App checks the package and shows a preview before you apply it.</p>
 <p>Importing theme packages requires Pro. Importing works entirely offline, imported themes are stored only on your device, and you can delete them at any time from the Themes screen.</p>
 
 <h3 id="en-import-failed">What if a theme package fails to import?</h3>

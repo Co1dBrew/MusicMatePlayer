@@ -1,11 +1,12 @@
 #if DEBUG_PANEL
 import SwiftUI
 
-/// 截图钩子（模拟器截图与文档用）：启动参数 `-MMDemoScreen <值>` 直接打开指定界面。
-/// - `themeCenter`：主题中心
-/// - `themePreview:<主题ID>`：主题中心 + 该主题的预览
-/// - `iconPicker`：主题中心 → App 图标
-/// - `importReview:<.mtheme 绝对路径>`：主题中心 + 导入面板（为了看到检查结果，会模拟 Pro）
+/// 截图钩子（模拟器截图与文档用）：启动参数 `-MMDemoScreen <值>` 直接打开指定界面。主题不是标签：都是跳过首启、
+/// 切到设置标签，再在设置导航栈里推入（`settingsRoute`，`AppRouter.openSettings(_:)`；由 `RootView` 处理）。
+/// - `themeCenter`：设置 → 主题中心
+/// - `themePreview:<主题ID>`：设置 → 主题中心 + 该主题的预览
+/// - `iconPicker`：设置 → App 图标
+/// - `importReview:<.mtheme 绝对路径>`：设置 → 主题中心 + 导入面板（为了看到检查结果，会模拟 Pro）
 ///
 ///     xcrun simctl launch <UDID> <bundle id> -MMDemoScreen themePreview:app.musicmate.noir
 enum ThemeDemoScreen: Equatable {
@@ -40,39 +41,13 @@ enum ThemeDemoScreen: Equatable {
         }
         return nil
     }
-}
 
-/// 截图钩子的根视图：和正式入口一样的主题中心，按参数预先打开预览、图标页或导入面板。
-struct ThemeDemoRootView: View {
-    let screen: ThemeDemoScreen
-
-    @Environment(ThemeImportCoordinator.self) private var themeImport
-    @Environment(EntitlementStore.self) private var entitlements
-    @State private var path: [ThemeCenterRoute] = []
-    @State private var previewTarget: ThemePreviewTarget? = nil
-    @State private var didStart = false
-
-    var body: some View {
-        NavigationStack(path: $path) {
-            ThemeCenterView()
-        }
-        .sheet(item: $previewTarget) { target in
-            ThemePreviewView(themeID: target.id)
-        }
-        .task {
-            guard !didStart else { return }
-            didStart = true
-            switch screen {
-            case .themeCenter:
-                break
-            case .themePreview(let themeID):
-                previewTarget = ThemePreviewTarget(id: themeID)
-            case .iconPicker:
-                path = [.appIcon]
-            case .importReview(let filePath):
-                entitlements.simulatedPro = true
-                await themeImport.beginImport(from: URL(filePath: filePath))
-            }
+    /// 在设置导航栈里推入的页（和正式入口“设置 > 外观 > 主题 / App 图标”同一个目的地）。
+    var settingsRoute: SettingsRoute {
+        switch self {
+        case .themeCenter, .importReview: .themeCenter
+        case .themePreview(let themeID): .themePreview(themeID: themeID)
+        case .iconPicker: .appIcon
         }
     }
 }

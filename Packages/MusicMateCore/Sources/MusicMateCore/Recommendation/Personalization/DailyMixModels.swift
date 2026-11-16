@@ -33,22 +33,26 @@ public enum DailyMixDay {
 }
 
 /// SplitMix64 伪随机数：同一种子总是得到同一序列（跨进程、跨设备一致）。
-struct DailyMixRandom {
+///
+/// 每日推荐用日键算出的种子打散顺序；``PersonalStreamSession`` 的测试用它注入固定种子（App 正常用系统随机数）。
+public struct SeededRandomNumberGenerator: RandomNumberGenerator, Sendable {
     private var state: UInt64
 
-    init(seed: UInt64) {
+    public init(seed: UInt64) {
         state = seed
     }
 
-    mutating func next() -> UInt64 {
+    public mutating func next() -> UInt64 {
         state &+= 0x9e37_79b9_7f4a_7c15
         var z = state
         z = (z ^ (z >> 30)) &* 0xbf58_476d_1ce4_e5b9
         z = (z ^ (z >> 27)) &* 0x94d0_49bb_1331_11eb
         return z ^ (z >> 31)
     }
+}
 
-    /// [0, 1) 上的均匀分布（53 位精度）。
+extension RandomNumberGenerator {
+    /// [0, 1) 上的均匀分布（53 位精度）。只用 ``next()`` 的输出，同一生成器状态总是得到同一个数。
     mutating func nextUnit() -> Double {
         Double(next() >> 11) * 0x1p-53
     }

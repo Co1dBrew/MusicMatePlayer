@@ -3,10 +3,15 @@ import MusicMateCore
 import SwiftUI
 import UIKit
 
-/// “每日推荐”页（推入页，不带 NavigationStack；从“为你推荐”页的入口卡片与截图钩子推入）。
+/// “每日推荐”页（推入页，不带 NavigationStack；从首页与“为你推荐”页的入口卡片、截图钩子推入）。
 /// - 顶部日期行（“11月15日 · 每天更新”，取这份推荐的日键）与“共 N 首”；有说明（资料库兜底 / 冷启动）时一条横幅。
 /// - “播放全部”“随机播放”（只含已换到真正曲目的条目，`TrackListPlayback`）+ 列表：`TrackRow`（可播性、队列操作）
 ///   + 下方一行角标（“资料库” / “Apple Music”）与来源理由；没换到曲目的占位行照样显示标题 / 艺人，但不可播放（置灰）。
+/// - “添加到歌单”（播放按钮旁或下一行）：把全部可播放条目一次加入用户选的 MusicMate 歌单（`LocalPlaylistPickerSheet(tracks:onAdded:)`，
+///   含“我的收藏”、可新建；已在歌单里的跳过），完成后提示“已添加 N 首到「歌单名」”。
+/// - 导航栏“选择”进入多选（`TrackSelectionModel` + `SelectableTrackRow`，只有可播放的行能选）：工具栏“全选 / 取消全选”“完成”，
+///   底部 `TrackSelectionBar`：“播放下一首 / 稍后播放”（不能插队时按 `QueueEditingPolicy` 禁用）与“添加到歌单…”（同上，加入 MusicMate 歌单）；
+///   加入队列或歌单成功后退出选择模式。
 /// - 生成中整页显示进度与 `loadingMessage`；没有可推荐的 / 读取失败用 `ShelfMessageView` 说明并可重试；
 ///   已显示内容时后台重试 / 解析（`isWorking`）在导航栏显示小进度。
 /// - 重载：`.task(id: model.currentDayKey)`、回前台（scenePhase 变为 active）、系统日期变化
@@ -32,7 +37,7 @@ struct DailyRecommendationsView: View {
             }
         }
         .navigationTitle(Text("每日推荐"))
-        // “为你推荐”页的入口卡片与截图钩子都推入本页，在页面里挂一次（常驻栏旁铺满，GAP1）。
+        // 首页与“为你推荐”页的入口卡片、截图钩子都推入本页，在页面里挂一次（常驻栏旁铺满，GAP1）。
         .extendsToDockedPlayer()
     }
 }
@@ -163,11 +168,32 @@ extension View {
 
 private struct DailyRecommendationsContent: View {
     let model: DailyRecommendationsModel
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.theme) private var theme
+    @State private var selection = TrackSelectionModel()
+    /// 正在为哪些曲目选歌单（弹出 MusicMate 歌单选择器）。
+    @State private var playlistPick: DailyPlaylistPick?
 
     /// 角标与理由行和歌名左对齐：`TrackRowLabel` 的封面 48 pt + 间距 12 pt。
     private static let reasonIndent: CGFloat = 60
+    /// 选择模式下行首多出的勾选圈（`SelectableTrackRow`：最小宽 28 pt + 间距 12 pt）。
+    private static let selectionIndent: CGFloat = 40
+
+    /// 平时：`TrackRow`（点按播放、队列操作）；选择模式：可播放的行换成 `SelectableTrackRow`（点按只勾选），占位行保持置灰、不可选。
+    @ViewBuilder
+    private func trackRow(_ row: DailyRecommendationsPresentation.Row) -> some View {
+        if selection.isSelecting, row.entry.isResolved {
+            SelectableTrackRow(track: row.entry.track, isSelected: selection.isSelected(row.entry.track), detail: .artistAndAlbum) {
+                selection.toggle(row.entry.track)
+            }
+            .buttonStyle(.plain)
+        } else {
+            TrackRow(tracks: row.queue, index: row.queueIndex, leading: .artwork, detail: .artistAndAlbum)
+                .disabled(selection.isSelecting)
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -180,7 +206,10 @@ private struct DailyRecommendationsContent: View {
                 case .idle, .loading:
                     DailyRecommendationsLoadingView()
                 case let .loaded(entries, _, _):
-                    DailyRecommendationsPlayButtons(tracks: DailyRecommendationsPresentation.playableTracks(entries))
+                    let playable = DailyRecommendationsPresentation.playableTracks(entries)
+                    DailyRecommendationsPlayButtons(tracks: playable) {
+                        playlistPick = DailyPlaylistPick(tracks: playable, fromSelection: false)
+                    }
                     list(DailyRecommendationsPresentation.rows(entries))
                 case let .unavailable(message):
                     ShelfMessageView(systemImage: "calendar", title: "今天暂时没有推荐", message: message, retry: reload)
@@ -202,12 +231,61 @@ private struct DailyRecommendationsContent: View {
             if phase == .active { reload() }
         }
         .onSignificantTimeChange(perform: reload)
+        .safeAreaBar(edge: .bottom) {
+            if selection.isSelecting {
+                TrackSelectionBar(
+                    selection: selection, displayedTracks: playableTracks, addToPlaylistTitle: String(localized: "添加到歌单…")
+                ) { tracks in
+                    playlistPick = DailyPlaylistPick(tracks: tracks, fromSelection: true)
+                }
+            }
+        }
+        .sheet(item: $playlistPick) { pick in
+            LocalPlaylistPickerSheet(tracks: pick.tracks) { result in
+                router.showNotice(result.notice, systemImage: "text.badge.plus")
+                if pick.fromSelection { selection.end() }
+            }
+            .environment(environment.localPlaylists)
+        }
+        // 换了一天的推荐（或变为空 / 失败）：可选的曲目没了，退出选择模式。
+        .onChange(of: playableTracks.isEmpty) { _, isEmpty in
+            if isEmpty { selection.end() }
+        }
         .toolbar {
             if DailyRecommendationsPresentation.showsToolbarProgress(phase: model.phase, isWorking: model.isWorking) {
                 ToolbarItem(placement: .topBarTrailing) {
                     ProgressView()
                         .accessibilityLabel(Text("正在更新每日推荐"))
                 }
+            }
+            selectionToolbar
+        }
+    }
+
+    /// 当前可播放（可选、可加入歌单）的曲目，按显示顺序；没有内容时为空。
+    private var playableTracks: [TrackItem] {
+        guard case let .loaded(entries, _, _) = model.phase else { return [] }
+        return DailyRecommendationsPresentation.playableTracks(entries)
+    }
+
+    /// “选择”；选择模式下“全选 / 取消全选”“完成”。
+    @ToolbarContentBuilder
+    private var selectionToolbar: some ToolbarContent {
+        let tracks = playableTracks
+        if selection.isSelecting {
+            ToolbarItem(placement: .topBarTrailing) {
+                if selection.containsAll(tracks) {
+                    Button("取消全选") { selection.clear() }
+                } else {
+                    Button("全选") { selection.selectAll(tracks) }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("完成") { selection.end() }
+            }
+        } else if !tracks.isEmpty {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("选择") { selection.begin() }
             }
         }
     }
@@ -244,7 +322,7 @@ private struct DailyRecommendationsContent: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 VStack(alignment: .leading, spacing: 4) {
-                    TrackRow(tracks: row.queue, index: row.queueIndex, leading: .artwork, detail: .artistAndAlbum)
+                    trackRow(row)
                         .accessibilityValue(Text(verbatim: "\(row.origin.accessibilityLabel)，\(row.entry.reason)"))
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         DailyMixOriginBadge(origin: row.origin)
@@ -253,7 +331,7 @@ private struct DailyRecommendationsContent: View {
                             .foregroundStyle(theme.colors.textSecondary)
                             .lineLimit(2)
                     }
-                    .padding(.leading, Self.reasonIndent)
+                    .padding(.leading, Self.reasonIndent + (selection.isSelecting ? Self.selectionIndent : 0))
                     // 占位行（不可播放）：TrackRow 已置灰，理由行跟着淡一些。
                     .opacity(row.entry.isResolved ? 1 : 0.6)
                     .accessibilityHidden(true)
@@ -334,30 +412,64 @@ private struct DailyMixOriginBadge: View {
 }
 
 /// “播放全部”“随机播放”：可播的曲目按顺序 / 打乱播放；没有可播的时打开订阅页或提示（`TrackListPlayback`）。
+/// “添加到歌单”：把这些曲目交给 `onAddToPlaylist`（弹出 MusicMate 歌单选择器）。放得下时三个按钮一行，否则“添加到歌单”排到下一行。
 private struct DailyRecommendationsPlayButtons: View {
     let tracks: [TrackItem]
+    let onAddToPlaylist: () -> Void
     @Environment(PlayerCoordinator.self) private var player
     @Environment(AppRouter.self) private var router
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button {
-                play(shuffled: false)
-            } label: {
-                Label("播放全部", systemImage: "play.fill").frame(maxWidth: .infinity)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                playAll
+                shuffle
+                addToPlaylist
             }
-            Button {
-                play(shuffled: true)
-            } label: {
-                Label("随机播放", systemImage: "shuffle").frame(maxWidth: .infinity)
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    playAll
+                    shuffle
+                }
+                addToPlaylist
             }
         }
         .buttonStyle(.themedPrimary)
         .disabled(tracks.isEmpty)
     }
 
+    private var playAll: some View {
+        Button {
+            play(shuffled: false)
+        } label: {
+            Label("播放全部", systemImage: "play.fill").frame(maxWidth: .infinity)
+        }
+    }
+
+    private var shuffle: some View {
+        Button {
+            play(shuffled: true)
+        } label: {
+            Label("随机播放", systemImage: "shuffle").frame(maxWidth: .infinity)
+        }
+    }
+
+    private var addToPlaylist: some View {
+        Button(action: onAddToPlaylist) {
+            Label("添加到歌单", systemImage: "text.badge.plus").frame(maxWidth: .infinity)
+        }
+        .accessibilityHint(Text("把这 \(tracks.count) 首加入 MusicMate 歌单"))
+    }
+
     private func play(shuffled: Bool) {
         let tracks = tracks, player = player, router = router
         Task { await TrackListPlayback.play(tracks, shuffled: shuffled, player: player, router: router) }
     }
+}
+
+/// 每日推荐页的一次“添加到歌单”：要加入的曲目；来自选择模式时加入后退出选择模式。
+private struct DailyPlaylistPick: Identifiable {
+    let id = UUID()
+    let tracks: [TrackItem]
+    let fromSelection: Bool
 }

@@ -22,25 +22,25 @@ MusicMate/                  App target
     Logging/                AppLog
   DesignSystem/             Token → SwiftUI 桥接、通用组件（ArtworkView、主题背景等）
   Features/                 页面，一个目录一块功能：
-    Home/                   首页：继续播放卡片、猜你喜欢区块、最近播放、为你推荐区块
+    Home/                   首页：继续播放卡片、最近播放、为你推荐区块（“猜你喜欢 / 每日推荐”两张卡片来自 Recommendations/）
     Search/                 搜索（曲库 / 资料库）、最近搜索
     Library/                资料库四个种类与分页列表；多选（Selection/）、重复歌曲（Duplicates/）
-    Detail/                 专辑 / 歌单 / 艺人详情与路由
-    NowPlaying/             正在播放页（classic / vinyl 模板）、迷你播放条、队列
+    Detail/                 专辑 / 歌单 / 艺人详情与路由（MusicDetailRoute、MusicDetailButton）
+    NowPlaying/             正在播放页（classic / vinyl 模板）、迷你播放条、队列、歌名 / 艺人名链接
     Adaptive/               宽布局常驻栏、半折叠、竖向栏等自适应布局
-    Themes/                 主题中心、主题预览、导入审核
-    Settings/               设置页、App 图标、诊断信息、隐私说明
+    Themes/                 主题中心（从 设置 > 外观 > 主题 进入，不是单独的标签）、主题预览、导入审核
+    Settings/               设置页、SettingsRoute（别处请求推入的主题中心 / App 图标）、App 图标、诊断信息、隐私说明
     Store/                  Pro 购买页
     Onboarding/             首启引导与授权
     Common/                 跨页面组件：TrackRow、权限门、全局提示、货架组件等
     SmartRules/             智能歌单：规则列表、编辑器（即时预览）、详情、同步流程、规则求值用的资料库快照
     ListeningLog/           收听日志设置页（含“搜索与识曲记录”分组）、邀请卡、记录列表
-    Recommendations/        “为你推荐”整页、页顶入口卡片、本地规则卡片（显示在猜你喜欢页底部）
+    Recommendations/        “为你推荐”整页、“猜你喜欢 / 每日推荐”两张卡片（页顶与首页共用）、本地规则卡片（整页最下方）
     NaturalSelection/       自然语言选曲：搜索页入口、输入、生成、审核
     LocalPlaylists/         MusicMate 歌单（只存本机）：资料库里的行、详情、“添加到…”、收藏组合
-    Recognition/            听歌识曲按钮（竖条内按钮 / 侧边气泡）与识别面板
-    GuessYouLike/           猜你喜欢详情页与状态
-    DailyMix/               每日推荐：按天缓存、曲库查询、状态与页面
+    Recognition/            听歌识曲按钮（iOS 27 iPhone 竖屏是标签栏右端的圆钮；竖条内按钮 / 侧边气泡）、入口位置规则与全局唯一的识别面板
+    GuessYouLike/           猜你喜欢无限流提供者
+    DailyMix/               每日推荐：按天缓存、曲库查询、状态与页面（含添加到歌单、多选）
     Personalization/        首次启动的“开启个性化推荐”邀请
     Debug/                  调试面板与能力矩阵探测（整目录仅 DEBUG_PANEL）
   Resources/                Assets.xcassets（内置主题图片在 Assets.xcassets/Themes/，主题本身用 Swift 定义在 Services/Theme/BuiltInThemes.swift）
@@ -89,6 +89,7 @@ docs/                       文档；docs/dev/ 为开发内部文档
 - 可交互控件触控区域 ≥ 44×44 pt，必须有 `accessibilityLabel`；支持 Dynamic Type；尊重 Reduce Motion（关掉旋转、视差等动画）。
 - 导航用标准容器（`TabView` + `.sidebarAdaptable`、`NavigationSplitView`、`NavigationStack`），不按机型/固定宽度判断布局；不把 regular size class 等同于 Duo 内屏。
 - 标签导航栈里推入的新页面（`NavigationLink` / `navigationDestination` 的目的页，不是 label），必须在页面自己的根视图挂 `.extendsToDockedPlayer()`（挂在 NavigationStack 外层无效；sheet / fullScreenCover 里的页面不用挂）：Duo 内屏横持显示常驻“正在播放”栏时，导航栈会把竖向标签栏的 trailing 安全区（约 84 pt）传给栈里每个页面，不挂则内容停在常驻栏左侧约 84 pt 处。
+- List 的一行里不要放多个 `NavigationLink`（专辑网格、横向货架等一行多张卡片）：List 把整行当成一个可点的单元格，点其中一张会把行里每个链接都推入，返回时一页页倒退（`.buttonStyle(.plain)` 也挡不住）。这种行里的卡片用 `MusicDetailButton`，在页面上（List 外层、不随结果切换的视图）挂一次 `.musicDetailDestination(_:)` 推入（`Features/Detail/MusicDetailRoute.swift`）；一行只有一个链接，或 ScrollView 里的货架，照常用 `NavigationLink`。
 - 不使用真实专辑封面做示例、预览、Mock：Mock 封面用代码生成的渐变占位图。
 - 产品名、文案不出现 "Apple Music" 作为本 App 名称（可以说"来自 Apple Music"描述数据来源）。
 

@@ -70,14 +70,10 @@ struct NowPlayingTrackInfo: View {
 
     @ViewBuilder
     private func trackText(_ track: TrackItem, lineLimit: Int?) -> some View {
-        Text(track.title)
-            .themedFont(.title2, weight: .bold)
-            .foregroundStyle(theme.colors.textPrimary)
-            .lineLimit(lineLimit)
-        Text(track.artistName)
-            .themedFont(.body)
-            .foregroundStyle(theme.colors.textSecondary)
-            .lineLimit(lineLimit)
+        // 实时页里歌名前往所在专辑、艺人名前往艺人页（`NowPlayingTrackTitleLinks`）；示例内容与占位条目只是文字。
+        NowPlayingTrackTitleLinks(
+            track: track, isInteractive: actions.isInteractive, alignment: alignment, lineLimit: lineLimit
+        )
         if let album = track.albumTitle, !album.isEmpty {
             Text(album)
                 .themedFont(.footnote)

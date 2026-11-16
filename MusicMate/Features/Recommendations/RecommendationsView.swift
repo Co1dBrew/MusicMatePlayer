@@ -6,13 +6,15 @@ import SwiftUI
 /// - 来自 Apple Music 推荐：每个货架 = 标题（没有时为“为你推荐”）+ 推荐理由 + 来源标签 + 横向卡片（专辑 / 歌单 → 详情页，
 ///   电台 → 播放）。返回空时说明可能与地区、账号或推荐还在生成有关，不说成“你没有偏好”。
 /// - 相似艺人（→ 艺人详情）与电台（→ 播放）：以最近播放为种子，种子拿不到或返回空时整块不显示。
-/// - 最上方两张入口卡片（`PersonalPicksEntryCards`）：“猜你喜欢”（推入 `GuessYouLikeView`）与“每日推荐”（推入 `DailyRecommendationsView`）。
-///   原“根据本地规则”部分（N2，`LocalRecommendationsSection`）已移到猜你喜欢页底部的“按主题”。
+/// - 最上方两张卡片（`PersonalPicksEntryCards`，与首页共用）：“猜你喜欢”（直接开播无限个性化流）与“每日推荐”（推入 `DailyRecommendationsView`）。
+/// - 最下方“根据你的收听”（N2，`LocalRecommendationsSection`）：本地规则卡片，在 Apple 推荐、相似艺人、电台之后。
 ///
 /// 进入、下拉刷新只读数据，不发播放命令；只有用户点电台卡片才开播（播放错误由 AppFeedbackHost 统一弹出）。
 struct RecommendationsView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var model = RecommendationsModel()
+    /// 页面底部“根据你的收听”（需要 AppEnvironment 的服务，页面第一次加载时创建）。
+    @State private var local: LocalRecommendationsModel?
 
     var body: some View {
         MusicAccessGate(requirement: .catalog) {
@@ -22,6 +24,9 @@ struct RecommendationsView: View {
                     AppleRecommendationsSection(model: model)
                     SimilarArtistsSection(model: model)
                     SeededStationsSection(model: model)
+                    if let local {
+                        LocalRecommendationsSection(model: local)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 12)
@@ -31,11 +36,19 @@ struct RecommendationsView: View {
             .refreshable {
                 model.setRepository(environment.repository)
                 await model.refresh()
+                // “根据你的收听”排在后面重算：重读收听日志，资料库快照在有效期内沿用缓存。
+                await local?.refresh(from: environment.repository)
             }
             .themedBackground()
             .task(id: ObjectIdentifier(environment.repository)) {
                 model.setRepository(environment.repository)
                 await model.loadIfNeeded()
+            }
+            // “根据你的收听”与上面的 Apple 推荐同时加载（各自一个 task）。
+            .task(id: ObjectIdentifier(environment.repository)) {
+                let local = local ?? LocalRecommendationsModel(environment: environment)
+                if self.local == nil { self.local = local }
+                await local.loadIfNeeded(from: environment.repository)
             }
         }
         .navigationTitle(Text("为你推荐"))

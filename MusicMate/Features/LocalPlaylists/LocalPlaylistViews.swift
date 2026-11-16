@@ -279,9 +279,39 @@ struct LocalPlaylistDetailView: View {
 
 // MARK: - “添加到…”面板
 
-/// 为一首歌选歌单：点一行加入，已在里面的再点一下移出；也可以当场新建歌单并加入。
+/// 一次批量加入歌单的结果（“添加到歌单”多首）：给调用方显示“已添加 N 首到「歌单名」”。
+nonisolated struct LocalPlaylistBatchAddResult: Sendable, Equatable {
+    var playlistName: String
+    /// 实际加入的首数。
+    var added: Int
+    /// 跳过的首数（已在歌单里的、重复的或不能保存的）。
+    var skipped: Int
+
+    /// “已添加 N 首到「歌单名」”，有跳过的再补“（M 首已在歌单里，已跳过）”；一首都没加时说明都已在里面。
+    var notice: String {
+        guard added > 0 else { return String(localized: "这些歌曲已经都在「\(playlistName)」里") }
+        let base = String(localized: "已添加 \(added) 首到「\(playlistName)」")
+        guard skipped > 0 else { return base }
+        return base + String(localized: "（\(skipped) 首已在歌单里，已跳过）")
+    }
+}
+
+extension LocalPlaylistStore {
+    /// 把多首一次加入歌单（保持顺序，已在里面的跳过），返回加入 / 跳过的数量与歌单名。
+    func addAll(_ tracks: [TrackItem], to id: UUID) throws(LocalPlaylistError) -> LocalPlaylistBatchAddResult {
+        let added = try add(tracks, to: id)
+        return LocalPlaylistBatchAddResult(
+            playlistName: playlist(id: id)?.name ?? "", added: added, skipped: max(0, tracks.count - added)
+        )
+    }
+}
+
+/// 为一首或多首歌选 MusicMate 歌单（本机歌单，含“我的收藏”），也可以当场新建歌单并加入。
+/// - 一首（`init(track:)`，正在播放页、识曲）：点一行加入，已在里面的再点一下移出。
+/// - 多首（`init(tracks:onAdded:)`，每日推荐页）：点一行（或新建）把全部加入、已在里面的跳过，关闭面板并把结果交给 `onAdded`。
 struct LocalPlaylistPickerSheet: View {
-    let track: TrackItem
+    private let tracks: [TrackItem]
+    private let onAdded: ((LocalPlaylistBatchAddResult) -> Void)?
 
     @Environment(LocalPlaylistStore.self) private var store
     @Environment(\.theme) private var theme
@@ -290,19 +320,32 @@ struct LocalPlaylistPickerSheet: View {
     @State private var newName = ""
     @State private var errorMessage: String?
 
+    init(track: TrackItem) {
+        tracks = [track]
+        onAdded = nil
+    }
+
+    init(tracks: [TrackItem], onAdded: @escaping (LocalPlaylistBatchAddResult) -> Void) {
+        self.tracks = tracks
+        self.onAdded = onAdded
+    }
+
+    /// 多首模式：点一行把全部加入。
+    private var isBatch: Bool { onAdded != nil }
+
     var body: some View {
         NavigationStack {
             List {
                 Section {
                     HStack(spacing: 12) {
-                        ArtworkView(source: track.artwork, size: 44)
+                        ArtworkView(source: tracks.first?.artwork, size: 44)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(track.title)
+                            Text(verbatim: headerTitle)
                                 .themedFont(.body, weight: .medium)
                                 .foregroundStyle(theme.colors.textPrimary)
                                 .lineLimit(1)
-                            Text(track.artistName)
+                            Text(verbatim: headerSubtitle)
                                 .themedFont(.footnote)
                                 .foregroundStyle(theme.colors.textSecondary)
                                 .lineLimit(1)
@@ -318,9 +361,9 @@ struct LocalPlaylistPickerSheet: View {
                             .foregroundStyle(theme.colors.textSecondary)
                     } else {
                         ForEach(store.playlists) { playlist in
-                            let isMember = playlist.contains(track.ref)
+                            let isMember = tracks.allSatisfy { playlist.contains($0.ref) }
                             Button {
-                                toggle(playlist, isMember: isMember)
+                                choose(playlist, isMember: isMember)
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: store.favoritesPlaylistID == playlist.id ? "star.fill" : "music.note.list")
@@ -337,7 +380,7 @@ struct LocalPlaylistPickerSheet: View {
                                             .foregroundStyle(theme.colors.textSecondary)
                                     }
                                     Spacer(minLength: 8)
-                                    Image(systemName: isMember ? "checkmark.circle.fill" : "circle")
+                                    Image(systemName: isMember ? "checkmark.circle.fill" : (isBatch ? "plus.circle" : "circle"))
                                         .themedFont(.title3)
                                         .foregroundStyle(isMember ? theme.colors.accent : theme.colors.textSecondary)
                                         .accessibilityHidden(true)
@@ -345,14 +388,18 @@ struct LocalPlaylistPickerSheet: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .accessibilityValue(Text(isMember ? "已加入" : "未加入"))
-                            .accessibilityHint(Text(isMember ? "点按从这个歌单移出" : "点按加入这个歌单"))
+                            .accessibilityValue(Text(isMember ? (isBatch ? "已全部在这个歌单里" : "已加入") : "未加入"))
+                            .accessibilityHint(Text(isBatch ? "点按把这些歌曲加入这个歌单" : (isMember ? "点按从这个歌单移出" : "点按加入这个歌单")))
                         }
                     }
                 } header: {
                     Text("歌单")
                 } footer: {
-                    Text("点一下加入，再点一下移出。歌单只保存在 MusicMate 里。")
+                    if isBatch {
+                        Text("点一下把这 \(tracks.count) 首加入，已在歌单里的跳过。歌单只保存在 MusicMate 里。")
+                    } else {
+                        Text("点一下加入，再点一下移出。歌单只保存在 MusicMate 里。")
+                    }
                 }
                 .themedListRowBackground()
 
@@ -381,7 +428,7 @@ struct LocalPlaylistPickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    Button(isBatch ? "取消" : "完成") { dismiss() }
                 }
             }
         }
@@ -390,7 +437,25 @@ struct LocalPlaylistPickerSheet: View {
         .multilineTextAlignment(.leading)
     }
 
-    private func toggle(_ playlist: LocalPlaylist, isMember: Bool) {
+    private var headerTitle: String {
+        guard isBatch else { return tracks.first?.title ?? "" }
+        return String(localized: "\(tracks.count) 首歌曲")
+    }
+
+    private var headerSubtitle: String {
+        guard isBatch else { return tracks.first?.artistName ?? "" }
+        return tracks.prefix(3).map(\.title).joined(separator: "、") + (tracks.count > 3 ? "…" : "")
+    }
+
+    private func choose(_ playlist: LocalPlaylist, isMember: Bool) {
+        if isBatch {
+            attempt {
+                let result = try store.addAll(tracks, to: playlist.id)
+                finish(result)
+            }
+            return
+        }
+        guard let track = tracks.first else { return }
         attempt {
             if isMember {
                 try store.remove(track.ref, from: playlist.id)
@@ -403,9 +468,20 @@ struct LocalPlaylistPickerSheet: View {
     private func createAndAdd() {
         attempt {
             let playlist = try store.createPlaylist(name: newName)
-            try store.add(track, to: playlist.id)
+            if isBatch {
+                let result = try store.addAll(tracks, to: playlist.id)
+                finish(result)
+            } else if let track = tracks.first {
+                try store.add(track, to: playlist.id)
+            }
             newName = ""
         }
+    }
+
+    /// 多首加入完成：交出结果并关闭面板。
+    private func finish(_ result: LocalPlaylistBatchAddResult) {
+        onAdded?(result)
+        dismiss()
     }
 
     private func attempt(_ work: () throws -> Void) {

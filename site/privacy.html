@@ -51,7 +51,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>你的资料库和播放信息只在你的设备上处理，不上传、不出售，也不用于广告或追踪。</li>
 <li>本 App 没有广告，没有接入任何第三方统计、分析、广告或追踪 SDK。</li>
 <li>Pro 的购买由 Apple App Store 处理，我们拿不到你的付款信息。</li>
-<li>收听日志和搜索、识曲记录默认关闭，只有你同意后才在本机记录，可以随时关闭或清除。“猜你喜欢”和“每日推荐”在你的设备上计算，只在 App 里显示；本 App 不发送任何通知。每日推荐会用你偏好的艺人名和最近的搜索词，经 Apple 的 MusicKit 向 Apple Music 曲库查询歌曲（见第 7 节）。</li>
+<li>收听日志和搜索、识曲记录默认关闭，只有你同意后才在本机记录，可以随时关闭或清除。“猜你喜欢”和“每日推荐”在你的设备上计算，只在 App 里显示；本 App 不发送任何通知。“猜你喜欢”和“每日推荐”会用你偏好的艺人名、流派名和最近的搜索词，经 Apple 的 MusicKit 向 Apple Music 曲库查询歌曲（见第 7 节）。</li>
 </ul>
 </div>
 
@@ -65,9 +65,9 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>本 App 不会把你的资料库内容和听歌记录上传给我们或任何第三方，不会出售，也不会用于广告或追踪。</li>
 <li>自然语言选曲：你输入的描述由设备上的 Apple 端上模型处理，不会上传，本 App 也不会保存或记录这段文字。</li>
 <li>听歌识曲：只有在你轻点“听歌识曲”按钮时才会使用麦克风，一次识别结束即停止。声音在设备上转成识别特征，由系统的 ShazamKit 交给 Apple 的 Shazam 服务匹配，这部分适用 Apple 的隐私政策；本 App 不保存、不上传录音。识别出的歌只有在你打开“记录搜索与识曲记录”后才会记在本机（见第 7 节）。</li>
-<li>“猜你喜欢”与“每日推荐”：在你的设备上计算，只在 App 里显示。每日推荐从 Apple Music 曲库选歌时，会把你偏好的艺人名和最近的搜索词作为查询，经 MusicKit 发给 Apple；收听日志、搜索记录和识曲记录本身不会离开你的设备（见第 7 节）。</li>
+<li>“猜你喜欢”与“每日推荐”：在你的设备上计算，只在 App 里显示。两者从 Apple Music 曲库选歌时，会把你偏好的艺人名、流派名和最近的搜索词作为查询，经 MusicKit 发给 Apple；收听日志、搜索记录和识曲记录本身不会离开你的设备（见第 7 节）。</li>
 <li>MusicMate 歌单与快速收藏：带“仅 MusicMate”角标的歌单只保存在本机，不会上传，也不会写入你的 Apple Music 资料库；只有你选择“导入到 Apple Music…”并确认后，才会把里面的歌写进资料库的歌单。</li>
-<li>搜索、播放、Apple Music 推荐（含相似艺人与电台）和每日推荐的曲库查询，都由系统的 MusicKit 直接向 Apple Music 发出请求，这部分适用 <a href="https://www.apple.com/legal/privacy/">Apple 的隐私政策</a>。</li>
+<li>搜索、播放、Apple Music 推荐（含相似艺人与电台），以及“猜你喜欢”和“每日推荐”的曲库查询，都由系统的 MusicKit 直接向 Apple Music 发出请求，这部分适用 <a href="https://www.apple.com/legal/privacy/">Apple 的隐私政策</a>。</li>
 </ul>
 
 <h2>3. 没有广告、统计与追踪</h2>
@@ -97,8 +97,9 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>关闭“记录搜索与识曲记录”只会停止记录，已有记录仍保留在本机。你可以在同一页面查看两类记录各有多少条，并轻点“清除搜索记录”或“清除识曲记录”删除。开启期间，搜索页在搜索框为空时会显示“最近搜索”，轻点旁边的“清除”也能删除全部搜索记录。清除记录时会一并删除由它们生成的每日推荐（见下文）。删除本 App 也会删除这些记录。</p>
 
 <h3>“猜你喜欢”与“每日推荐”</h3>
-<p>“猜你喜欢”显示在首页和“为你推荐”页，“每日推荐”在“为你推荐”页。两者都在你的设备上计算，用到的信息包括：收听日志（开启时）、你的收藏与 MusicMate 歌单、资料库中的播放次数与最近加入的内容，以及搜索与识曲记录（开启时）。</p>
+<p>“猜你喜欢”和“每日推荐”的入口在首页和“为你推荐”页。轻点“猜你喜欢”会直接开始连续播放，下一首在播放过程中现场挑选；“每日推荐”是每天一份的歌曲列表。两者都在你的设备上计算，用到的信息包括：收听日志（开启时）、你的收藏与 MusicMate 歌单、资料库中的播放次数与最近加入的内容，以及搜索与识曲记录（开启时）。</p>
 <p>每日推荐每天（按你设备上的日期）生成一次，一部分歌来自你的资料库，其余来自 Apple Music 曲库。为了从曲库中选歌，本 App 会把你偏好的艺人名、相似艺人、最近的搜索词和识曲识别出的艺人作为查询，经 Apple 的 MusicKit 向 Apple Music 曲库查询热门歌曲，并展开 Apple Music 为你推荐的专辑和歌单；还没有这些信息时，改用 Apple Music 排行榜。这些查询与你自己在本 App 中搜索一样，由系统直接发给 Apple，不经过我们（我们没有接收这些数据的服务器），适用 Apple 的隐私政策；查询中只有艺人名和搜索词，收听日志、搜索记录和识曲记录本身不会离开你的设备。未订阅 Apple Music 或没有网络时，每日推荐只从资料库中选歌，并在页面上说明。</p>
+<p>“猜你喜欢”连续播放时，先从你的资料库挑歌；订阅了 Apple Music 时，还会在播放过程中分批从 Apple Music 曲库取歌：查询的种类与每日推荐相同，另外还会用这次播放过的歌的艺人名和你偏好的流派名作为查询。这些查询同样由系统经 MusicKit 直接发给 Apple，不经过我们。这次播放中哪些歌被跳过、哪些听完，只在本机用来调整接下来挑的歌，不会上传。</p>
 <p>每日推荐的结果只缓存在本机，只保留最近两天的结果，生成新一天的推荐时替换更早的那份；它和收听日志、搜索与识曲记录一样不会进入 iCloud 或电脑备份。你清除收听日志、搜索记录或识曲记录时，会一并删除由它们生成的每日推荐，下次打开每日推荐时重新生成；删除本 App 也会一并删除。</p>
 <p>推荐只在 App 里显示。本 App 不发送任何通知，也不申请通知权限。</p>
 
@@ -143,7 +144,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>Your library and playback information are processed only on your device. They are never uploaded, never sold, and never used for advertising or tracking.</li>
 <li>The App has no ads and contains no third-party analytics, advertising, or tracking SDKs.</li>
 <li>Pro purchases are handled by the Apple App Store. We never receive your payment information.</li>
-<li>The Listening Log and search and recognition history are off by default. They are recorded on your device only if you agree, and you can turn them off or clear them at any time. You Might Like and Daily Picks are computed on your device and appear only in the App, which never sends notifications. Daily Picks uses the names of artists you favor and your recent search terms to look up songs in the Apple Music catalog through Apple’s MusicKit framework (see section 7).</li>
+<li>The Listening Log and search and recognition history are off by default. They are recorded on your device only if you agree, and you can turn them off or clear them at any time. You Might Like and Daily Picks are computed on your device and appear only in the App, which never sends notifications. You Might Like and Daily Picks use the names of artists and genres you favor and your recent search terms to look up songs in the Apple Music catalog through Apple’s MusicKit framework (see section 7).</li>
 </ul>
 </div>
 
@@ -157,9 +158,9 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>The App never uploads your library contents or listening history to us or to anyone else. We do not sell this data or use it for advertising or tracking.</li>
 <li>Natural-language song selection: the description you type is processed by Apple’s on-device model on your device. It is never uploaded, and the App does not save or log it.</li>
 <li>Music recognition: the microphone is used only when you tap the music recognition button, and stops as soon as one recognition finishes. The sound is turned into a signature on your device, and the system’s ShazamKit framework sends that signature to Apple’s Shazam service for matching, which is governed by Apple’s Privacy Policy. The App does not save or upload recordings. Identified songs are saved on your device only if you turn on “Record Search &amp; Recognition History” (see section 7).</li>
-<li>You Might Like and Daily Picks: recommendations are computed on your device and appear only in the App. To pick songs from the Apple Music catalog, Daily Picks sends the names of artists you favor and your recent search terms to Apple as catalog queries through MusicKit. Your Listening Log, search history, and recognition history themselves never leave your device (see section 7).</li>
+<li>You Might Like and Daily Picks: recommendations are computed on your device and appear only in the App. To pick songs from the Apple Music catalog, both send the names of artists and genres you favor and your recent search terms to Apple as catalog queries through MusicKit. Your Listening Log, search history, and recognition history themselves never leave your device (see section 7).</li>
 <li>MusicMate playlists and quick favorites: playlists marked “MusicMate only” are stored only on your device. They are never uploaded and are not written to your Apple Music library unless you choose “Import to Apple Music…” in a playlist and confirm.</li>
-<li>Search, playback, Apple Music recommendation requests (including similar artists and stations), and Daily Picks catalog queries are sent directly to Apple Music by the system’s MusicKit framework and are governed by <a href="https://www.apple.com/legal/privacy/">Apple’s Privacy Policy</a>.</li>
+<li>Search, playback, Apple Music recommendation requests (including similar artists and stations), and the catalog queries for You Might Like and Daily Picks are sent directly to Apple Music by the system’s MusicKit framework and are governed by <a href="https://www.apple.com/legal/privacy/">Apple’s Privacy Policy</a>.</li>
 </ul>
 
 <h2>3. No ads, analytics, or tracking</h2>
@@ -189,8 +190,9 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>Turning off “Record Search &amp; Recognition History” only stops recording; existing records stay on your device. On the same screen you can see how many records of each kind there are, and tap “Clear Search History” or “Clear Recognition History” to delete them. While it is on, the Search screen shows Recent Searches when the search field is empty, and tapping “Clear” there also deletes all search history. Clearing these records also deletes the Daily Picks generated from them (see below). Deleting the App also deletes these records.</p>
 
 <h3>You Might Like and Daily Picks</h3>
-<p>You Might Like appears on the Home screen and the For You page; Daily Picks is on the For You page. Both are computed on your device, using the Listening Log (when on), your favorites and MusicMate playlists, play counts and recently added items in your library, and search and recognition history (when on).</p>
+<p>You Might Like and Daily Picks can be opened from the Home screen and the For You page. Tapping You Might Like starts continuous playback and picks each next song while you listen; Daily Picks is a list of songs refreshed once a day. Both are computed on your device, using the Listening Log (when on), your favorites and MusicMate playlists, play counts and recently added items in your library, and search and recognition history (when on).</p>
 <p>Daily Picks is generated once a day (by your device’s date). Some of its songs come from your library and the rest from the Apple Music catalog. To pick catalog songs, the App uses Apple’s MusicKit framework to look up popular songs in the Apple Music catalog using the names of artists you favor, similar artists, your recent search terms, and artists identified by music recognition, and expands albums and playlists from Apple Music’s recommendations for you; when there is no such information yet, it uses the Apple Music charts. Like searches you type yourself, these queries are sent by the system directly to Apple, never to us (we don’t run any server to receive them), and are governed by Apple’s Privacy Policy. They contain only artist names and search terms; your Listening Log, search history, and recognition history themselves never leave your device. Without an Apple Music subscription or a network connection, Daily Picks uses only your library and tells you so.</p>
+<p>When You Might Like plays continuously, it picks songs from your library first. If you subscribe to Apple Music, it also fetches catalog songs in batches while you listen, using the same kinds of queries as Daily Picks, plus the names of the artists of songs played in this session and the genres you favor. These queries are likewise sent directly to Apple by the system through MusicKit and never pass through us. Which songs you skip or finish during the session is used only on your device to adjust the next picks and is never uploaded.</p>
 <p>Daily Picks results are cached only on your device, and only for the two most recent days; when a new day’s picks are generated, the older set is dropped. Like the Listening Log and search and recognition history, the cache is excluded from iCloud and computer backups. When you clear the Listening Log, search history, or recognition history, the Daily Picks generated from them are deleted too and are generated again the next time you open Daily Picks. Deleting the App also deletes the cache.</p>
 <p>Recommendations appear only in the App. The App never sends notifications and never asks for permission to send them.</p>
 

@@ -105,14 +105,15 @@ struct SettingsView: View {
 
     private var appearanceSection: some View {
         Section {
+            // 主题中心只从这里进（主题不是单独的标签）。经路由推入（`.pendingSettingsRoute()`），与别处打开主题中心共用一个目的地。
             Button {
-                router.selectedTab = .themes
+                router.openSettings(.themeCenter)
             } label: {
                 SettingsNavigationLabel(
                     "主题", systemImage: "paintpalette", detail: themes.activeTheme.manifest.name, showsChevron: true
                 )
             }
-            .accessibilityHint(Text("切换到“主题”标签"))
+            .accessibilityHint(Text("打开主题中心"))
             .themedListRowBackground()
             NavigationLink {
                 AppIconPickerView()

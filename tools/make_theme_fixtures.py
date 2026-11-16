@@ -139,8 +139,8 @@ def mock_preview(t: Dict[str, str]) -> bytes:
     dot(90, 318, 18, t["accent"])                                # 播放 / 暂停
     box(84, 310, 88, 326, t.get("onAccent", t["background"]), 1)
     box(92, 310, 96, 326, t.get("onAccent", t["background"]), 1)
-    tri([(52, 318), (42, 311), (42, 325)], t["textPrimary"])      # 上一首 / 下一首（只用三角形）
-    tri([(128, 318), (138, 311), (138, 325)], t["textPrimary"])
+    tri([(42, 318), (52, 311), (52, 325)], t["textPrimary"])      # 上一首（尖朝左）/ 下一首（尖朝右），只用三角形
+    tri([(138, 318), (128, 311), (128, 325)], t["textPrimary"])
     return _png(img.resize((w, h), Image.Resampling.LANCZOS), optimize=True)
 
 

@@ -157,10 +157,10 @@ struct NowPlayingView: View {
         return NowPlayingForm.resolve(horizontalSizeClass: horizontalSizeClass, availableWidth: proxy.size.width, halfFold: fold)
     }
 
-    /// 队列开关的初始值：关闭；DEBUG_PANEL 截图钩子 `…:queue` 时一打开就显示队列（只作用于实时模式）。
+    /// 队列开关的初始值：关闭；DEBUG_PANEL 截图钩子 `nowPlaying:…:queue` / `guessYouLikeStream:queue` 时一打开就显示队列（只作用于实时模式）。
     private static func initiallyShowsQueue(mode: NowPlayingMode) -> Bool {
         #if DEBUG_PANEL
-        return mode.isLive && demo?.showsQueue == true
+        return mode.isLive && AppDemoScreen.fromLaunchArguments()?.opensNowPlayingQueue == true
         #else
         return false
         #endif

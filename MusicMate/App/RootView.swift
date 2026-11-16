@@ -25,12 +25,8 @@ struct RootView: View {
     @ViewBuilder
     private var content: some View {
         #if DEBUG_PANEL
-        if case let .theme(screen)? = demoScreen {
-            ThemeDemoRootView(screen: screen)
-        } else {
-            appContent
-                .task { await applyDemoScreen() }
-        }
+        appContent
+            .task { await applyDemoScreen() }
         #else
         appContent
         #endif
@@ -117,12 +113,13 @@ struct RootView: View {
                 try? await environment.listening.clearAll()
             }
             router.selectedTab = .home
-        case .guessYouLike?:
-            // 假数据；两个开关与示例收听日志 / 搜索 / 识曲 / 收藏由 HomeView 写入（`prepareGuessYouLikeDemo()`）后再推入“猜你喜欢”页，
-            // 页面第一次计算读到的就是示例信号。
+        case .guessYouLike?, .guessYouLikeStream?:
+            // 假数据；写入示例信号后开播“猜你喜欢”无限流（Mock 引擎，不出声），开播完成再打开正在播放页
+            // （`guessYouLikeStream:queue` 时队列由 NowPlayingView 读取启动参数一打开就显示）。
             router.forcedRootScreen = .main
-            environment.useMockData = true
-            router.selectedTab = .home
+            await environment.prepareGuessYouLikeDemo()
+            await environment.startGuessYouLikeStream().value
+            router.presentNowPlaying()
         case .dailyRecommendations?:
             // 假数据；示例信号、曲库取歌 / 订阅状态的模拟与删缓存由 HomeView 做完（`prepareDailyRecommendationsDemo(_:)`）
             // 再推入每日推荐页，页面第一次 `load()` 就按它们生成。
@@ -141,7 +138,16 @@ struct RootView: View {
             environment.useMockData = true
             environment.useMockNaturalSelection = true
             router.selectedTab = .search
-        case .theme?, nil:
+        case let .theme(screen)?:
+            // 主题不是标签：切到设置标签，主题中心（及预览 / App 图标页）由设置根视图的 `.pendingSettingsRoute()` 推入。
+            router.forcedRootScreen = .main
+            router.openSettings(screen.settingsRoute)
+            if case let .importReview(path) = screen {
+                // 为了看到检查结果，模拟 Pro；导入面板是根视图的全局 sheet。
+                environment.entitlements.simulatedPro = true
+                await themeImport.beginImport(from: URL(filePath: path))
+            }
+        case nil:
             break
         }
     }

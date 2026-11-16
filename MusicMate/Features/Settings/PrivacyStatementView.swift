@@ -89,7 +89,7 @@ nonisolated struct PrivacyStatementItem: Identifiable, Hashable, Sendable {
         PrivacyStatementItem(
             id: "recommendations",
             title: String(localized: "推荐与通知"),
-            detail: String(localized: "“猜你喜欢”和“每日推荐”只在 App 里显示；MusicMate 不发送通知，也不申请通知权限。每日推荐会用你偏好的艺人名、相似艺人和最近的搜索词向 Apple Music 曲库查询歌曲（经 Apple 的 MusicKit，与你自己搜索相同）；收听日志、搜索记录和识曲记录本身不会离开这台设备。")
+            detail: String(localized: "“猜你喜欢”和“每日推荐”只在 App 里显示；MusicMate 不发送通知，也不申请通知权限。两者会用你偏好的艺人名、相似艺人和最近的搜索词向 Apple Music 曲库查询歌曲，“猜你喜欢”连续播放时还会用你偏好的流派名和这次播放过的歌的艺人名（都经 Apple 的 MusicKit，与你自己搜索相同）；收听日志、搜索记录和识曲记录本身不会离开这台设备。")
         ),
         PrivacyStatementItem(
             id: "naturalSelection",

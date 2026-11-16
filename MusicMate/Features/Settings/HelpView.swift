@@ -36,12 +36,12 @@ nonisolated struct HelpTopic: Identifiable, Hashable, Sendable {
         HelpTopic(
             id: "switch",
             question: String(localized: "怎样切换主题？"),
-            answer: String(localized: "打开“主题”标签，轻点一套主题查看预览，再轻点“应用”。想回到原来的样子，轻点“恢复默认主题”。外观模式（跟随系统 / 浅色 / 深色）在主题页或“设置 > 外观”里切换。")
+            answer: String(localized: "打开“设置 > 外观 > 主题”，轻点一套主题查看预览，再轻点“应用”。想回到原来的样子，轻点“恢复默认主题”。外观模式（跟随系统 / 浅色 / 深色）在主题页或“设置 > 外观 > 外观模式”里切换。")
         ),
         HelpTopic(
             id: "import",
             question: String(localized: "怎样导入主题包？"),
-            answer: String(localized: "主题包是 .mtheme 文件。在主题页轻点“导入主题包”选择文件，或在“文件”、隔空投送等 App 里用 MusicMate 打开它。导入完全离线，需要 Pro；导入的主题可以随时删除。")
+            answer: String(localized: "主题包是 .mtheme 文件。在“设置 > 外观 > 主题”里轻点“导入主题包”选择文件，或在“文件”、隔空投送等 App 里用 MusicMate 打开它。导入完全离线，需要 Pro；导入的主题可以随时删除。")
         ),
         HelpTopic(
             id: "contrast",
@@ -71,7 +71,7 @@ nonisolated struct HelpTopic: Identifiable, Hashable, Sendable {
         HelpTopic(
             id: "picks",
             question: String(localized: "“猜你喜欢”和“每日推荐”是怎么来的？"),
-            answer: String(localized: "两者都在本机计算，参考你的收藏和歌单、资料库里的播放次数和最近加入的内容，以及（开启时的）收听日志和搜索、识曲记录，每首都附一句推荐理由。每日推荐每天生成一次、约 30 首，当天再打开还是这一份，第二天换新；一部分来自资料库，其余用你偏好的艺人和搜索词等去 Apple Music 曲库找歌（未订阅或没有网络时只从资料库挑）。想让推荐更准，在“设置 > 收听日志与隐私 > 收听日志”打开“记录收听日志”和“记录搜索与识曲记录”，多听、多收藏或把歌加入歌单。")
+            answer: String(localized: "两者都在本机计算，参考你的收藏和歌单、资料库里的播放次数和最近加入的内容，以及（开启时的）收听日志和搜索、识曲记录。轻点首页或“为你推荐”页的“猜你喜欢”会直接连续播放：下一首在播放中按你的喜好现场挑选（订阅 Apple Music 时也会从曲库补充），很快跳过的艺人这次会少推。每日推荐每首都附一句推荐理由，每天生成一次、约 30 首（只含能直接播放的歌），当天再打开还是这一份，第二天换新；一部分来自资料库，其余用你偏好的艺人和搜索词等去 Apple Music 曲库找歌（未订阅或没有网络时只从资料库挑）。想让推荐更准，在“设置 > 收听日志与隐私 > 收听日志”打开“记录收听日志”和“记录搜索与识曲记录”，多听、多收藏或把歌加入歌单。")
         ),
         HelpTopic(
             id: "history",

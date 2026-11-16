@@ -311,8 +311,11 @@ struct NowPlayingSource {
     /// 最近一次失败的是播放这个电台的命令（`player.lastErrorStation`，失败条据此用电台的文案）；示例内容为 nil。
     var lastErrorStation: StationItem? { isSample ? nil : player.lastErrorStation }
 
-    /// 电台时队列不可编辑、随机 / 重复不可用（见 `QueueEditingPolicy`）。
-    var queuePolicy: QueueEditingPolicy { QueueEditingPolicy(station: station) }
+    /// 正在播放的个性化流（`player.currentStream`，不在流模式为 nil）；示例内容不播流，为 nil。
+    var stream: PlaybackStreamInfo? { isSample ? nil : player.currentStream }
+
+    /// 电台、个性化流时队列不可编辑、随机 / 重复不可用（见 `QueueEditingPolicy`）。
+    var queuePolicy: QueueEditingPolicy { QueueEditingPolicy(station: station, stream: stream) }
 
     func playability(of track: TrackItem) -> Playability {
         isSample ? .playable : player.playability(of: track)

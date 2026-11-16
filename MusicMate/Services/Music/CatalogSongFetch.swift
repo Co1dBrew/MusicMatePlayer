@@ -25,6 +25,54 @@ nonisolated enum CatalogSongFetch {
         let key = artistKey(name)
         return candidates.first { artistKey(nameOf($0)) == key } ?? candidates.first
     }
+
+    // MARK: 曲目 → 专辑 / 艺人（`MusicRepository.album(containing:)` / `artists(of:)`，两种实现共用）
+
+    /// 按名字挑**同名**艺人（`artistKey` 标准化后完全相同，取第一个）；没有同名的返回 nil（不像 `bestArtist` 退回第一个结果）。
+    static func sameNamedArtist<Candidate>(in candidates: [Candidate], named name: String, nameOf: (Candidate) -> String) -> Candidate? {
+        let key = artistKey(name)
+        guard !key.isEmpty else { return nil }
+        return candidates.first { artistKey(nameOf($0)) == key }
+    }
+
+    /// 按“专辑名 + 艺人名”兜底找曲目所在的专辑时挑结果：专辑名（`artistKey` 标准化）必须相同；其中专辑艺人与署名相同的优先，
+    /// 其次专辑艺人与署名互相包含的（“A” 与 “A feat. B”）。都对不上返回 nil——宁可说找不到，也不打开另一张同名专辑。
+    static func bestAlbum<Candidate>(
+        in candidates: [Candidate],
+        titled title: String,
+        artistNamed artist: String,
+        titleOf: (Candidate) -> String,
+        artistOf: (Candidate) -> String
+    ) -> Candidate? {
+        let titleKey = artistKey(title)
+        guard !titleKey.isEmpty else { return nil }
+        let credit = artistKey(artist)
+        let sameTitle = candidates.filter { artistKey(titleOf($0)) == titleKey }
+        if let exact = sameTitle.first(where: { artistKey(artistOf($0)) == credit }) { return exact }
+        guard !credit.isEmpty else { return nil }
+        return sameTitle.first { candidate in
+            let key = artistKey(artistOf(candidate))
+            return !key.isEmpty && (credit.contains(key) || key.contains(credit))
+        }
+    }
+
+    /// 一行署名拆成各位艺人：“A & B”“A, B”“A，B”“A、B”“A / B”“A; B”“A feat. B”“A ft. B”“A featuring B”（不区分大小写），
+    /// 去首尾空白、丢空项、按 `artistKey` 去重，顺序不变；拆不开时只有它自己（空白署名为空数组）。
+    /// 调用方先按整串找同名艺人（“Simon & Garfunkel” 本身就是一位），找不到再用拆开的结果。
+    static func artistCredits(_ credit: String) -> [String] {
+        let separator = #/\s*(?:&|,|，|、|/|;|；|\s(?:feat\.?|ft\.?|featuring)\s)\s*/#.ignoresCase()
+        var seen = Set<String>()
+        return credit.split(separator: separator)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert(artistKey($0)).inserted }
+    }
+}
+
+nonisolated extension TrackItem {
+    /// 引擎认不出来源、只按显示信息构造的占位条目（id 前缀 `PlayerCoordinator.unknownTrackPrefix`）：没有可查的专辑、艺人。
+    var isPlaybackPlaceholder: Bool {
+        id.hasPrefix(PlayerCoordinator.unknownTrackPrefix)
+    }
 }
 
 nonisolated extension TrackItem {

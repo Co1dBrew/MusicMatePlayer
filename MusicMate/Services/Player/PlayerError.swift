@@ -17,6 +17,10 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
     case queueEmpty
     /// 正在播放电台：电台的歌曲由 Apple Music 安排，不能"下一首播放""稍后播放"（`PlayerCoordinator` 拒绝，不交给引擎）。
     case stationQueueNotEditable
+    /// 正在播放个性化流（关联值为流的名称，如“猜你喜欢”）：下一首由提供者现场挑选，不能"下一首播放""稍后播放"（协调器拒绝）。
+    case streamQueueNotEditable(String)
+    /// 个性化流暂时没有更多可推荐的歌（提供者返回 nil）：第一首就取不到时不开播；播放中取不到时播完已有的就停下。
+    case streamExhausted
     /// 其他错误；关联值是错误码（如 `MPErrorDomain#0`），不含内容信息。
     case unknown(String)
 
@@ -37,7 +41,7 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .notAuthorized: .openSettings
         case .subscriptionRequired: .showSubscriptionOffer
         case .network, .unknown: .retry
-        case .notPlayable, .queueEmpty, .stationQueueNotEditable: .none
+        case .notPlayable, .queueEmpty, .stationQueueNotEditable, .streamQueueNotEditable, .streamExhausted: .none
         }
     }
 
@@ -49,6 +53,8 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .network: String(localized: "无法连接到 Apple Music")
         case .queueEmpty: String(localized: "播放队列是空的")
         case .stationQueueNotEditable: String(localized: "正在播放电台，不能调整播放队列")
+        case .streamQueueNotEditable(let title): String(localized: "\(title)播放中不能插队")
+        case .streamExhausted: String(localized: "暂时没有更多可推荐的歌")
         case .unknown(let code): String(localized: "播放时出现未知错误（\(code)）")
         }
     }
@@ -61,6 +67,8 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .network: String(localized: "请检查网络连接后重试。")
         case .queueEmpty: String(localized: "先选择要播放的歌曲。")
         case .stationQueueNotEditable: String(localized: "电台的歌曲由 Apple Music 安排。想排队播放，请先播放专辑、歌单或歌曲。")
+        case .streamQueueNotEditable(let title): String(localized: "\(title)会根据你的喜好实时挑选下一首。想排队播放，请先播放专辑、歌单或歌曲。")
+        case .streamExhausted: String(localized: "多听几首或收藏一些歌后再试。")
         case .unknown: String(localized: "请稍后重试；如果问题持续，可在诊断页导出日志反馈。")
         }
     }
@@ -74,6 +82,8 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .network: "network"
         case .queueEmpty: "queueEmpty"
         case .stationQueueNotEditable: "stationQueueNotEditable"
+        case .streamQueueNotEditable: "streamQueueNotEditable"
+        case .streamExhausted: "streamExhausted"
         case .unknown(let code): "unknown(\(code))"
         }
     }

@@ -2,13 +2,22 @@ import Foundation
 import MusicMateCore
 import Observation
 
-/// 主界面的标签。名称固定（用户文档按这些名称写）：首页、搜索、资料库、主题、设置。
+/// 主界面的标签，按标签栏顺序：四个页面标签（`pages`，名称固定，用户文档按这些名称写：首页、搜索、资料库、设置），
+/// 加上听歌识曲（`recognize`：iOS 27+ 的 iPhone 式底部标签栏右侧单独的圆钮，不是页面，见 `MusicRecognitionEntryPolicy`）。
+/// 主题不是标签：主题中心一律从“设置 > 外观 > 主题”推入（`AppRouter.openSettings(_:)`）。
 enum AppTab: String, CaseIterable, Hashable {
     case home
     case search
     case library
-    case themes
     case settings
+    /// 听歌识曲圆钮：选中它只开始识别，`selectedTab` 不变（`AppRouter.selectTab(_:recognition:)`）。
+    case recognize
+
+    /// 四个页面标签，按标签栏顺序（iPad 侧边栏 / 顶部标签、Duo 竖向栏里也只有这四个）。
+    static let pages: [AppTab] = [.home, .search, .library, .settings]
+
+    /// 是否页面标签（`recognize` 不是）。
+    var isPage: Bool { self != .recognize }
 
     /// 标签名称（标签栏、侧边栏、VoiceOver）。
     var title: String {
@@ -16,8 +25,17 @@ enum AppTab: String, CaseIterable, Hashable {
         case .home: String(localized: "首页")
         case .search: String(localized: "搜索")
         case .library: String(localized: "资料库")
-        case .themes: String(localized: "主题")
         case .settings: String(localized: "设置")
+        case .recognize: String(localized: "听歌识曲")
+        }
+    }
+
+    /// 导航栈能否推入音乐详情（专辑 / 歌单 / 艺人）：首页、搜索、资料库的根视图注册了 `musicDetailDestinations()`
+    /// （详情页里的“艺人 → 专辑”等链接靠它）；设置没有，正在播放页要打开详情时改去资料库（`AppRouter.openDetail(_:)`）。
+    var showsMusicDetails: Bool {
+        switch self {
+        case .home, .search, .library: true
+        case .settings, .recognize: false
         }
     }
 
@@ -26,15 +44,16 @@ enum AppTab: String, CaseIterable, Hashable {
         case .home: "house"
         case .search: "magnifyingglass"
         case .library: "square.stack"
-        case .themes: "paintpalette"
         case .settings: "gearshape"
+        // 与竖条按钮、侧边气泡同一图标（`MusicRecognitionButton`）。
+        case .recognize: "shazam.logo.fill"
         }
     }
 }
 
-/// 导航状态的唯一来源：根界面（引导页 / 主界面）、选中的标签、完整播放器、Apple Music 订阅页、全局提示。
+/// 导航状态的唯一来源：根界面（引导页 / 主界面）、选中的标签、完整播放器、听歌识曲面板、Apple Music 订阅页、全局提示。
 /// `AppEnvironment` 持有唯一实例（`env.router`），视图用 `@Environment(AppRouter.self)`。
-/// 只管界面状态：不发播放命令，不读 Pro 状态。
+/// 只管界面状态：不发播放命令，不读 Pro 状态（打开识曲面板时顺带让传进来的识别服务开始听，见 `startRecognition(with:)`）。
 @MainActor
 @Observable
 final class AppRouter {
@@ -68,10 +87,13 @@ final class AppRouter {
         var systemImage: String?
     }
 
-    /// 当前选中的标签。
+    /// 当前选中的页面标签（`AppTab.pages` 之一；标签栏的选中改动经 `selectTab(_:recognition:)`，不会停在 `.recognize`）。
     var selectedTab: AppTab = .home
     /// 是否展示完整播放器（用 `presentNowPlaying()` / `dismissNowPlaying()`；可写是为了绑定 fullScreenCover）。
     var isNowPlayingPresented = false
+    /// 听歌识曲面板是否开着：全局只有这一个面板（主界面外层 `.musicRecognitionSheetHost()` 弹出，关闭时停止识别）。
+    /// 用 `startRecognition(with:)` 打开；可写是为了绑定 sheet。
+    var isRecognitionPresented = false
     /// 待展示的订阅页；nil 表示不展示。
     private(set) var subscriptionOffer: SubscriptionOfferRequest?
     /// 当前的全局提示。
@@ -119,6 +141,19 @@ final class AppRouter {
         }
     }
 
+    // MARK: 标签
+
+    /// 标签栏改选中项（`MainTabView` 的 TabView 选中绑定）。页面标签照常切换；听歌识曲（`AppTab.recognize`，
+    /// iOS 27+ 标签栏右侧的圆钮）不是页面：开始识别并弹出面板（`startRecognition(with:)`），`selectedTab` 不变。
+    /// 没有识别服务时（只有预览 / 测试环境会这样）什么都不做。
+    func selectTab(_ tab: AppTab, recognition: MusicRecognitionService?) {
+        guard tab.isPage else {
+            if let recognition { startRecognition(with: recognition) }
+            return
+        }
+        selectedTab = tab
+    }
+
     // MARK: 完整播放器
 
     func presentNowPlaying() {
@@ -127,6 +162,17 @@ final class AppRouter {
 
     func dismissNowPlaying() {
         isNowPlayingPresented = false
+    }
+
+    // MARK: 听歌识曲
+
+    /// 开始识别并弹出识别面板。竖条里的圆按钮、侧边气泡都走这里，全局只有一个面板
+    /// （按钮所在层随折叠 / 旋转切换时面板不跟着收掉）。面板已开着时什么都不做：不重复开始，也不叠第二个面板。
+    /// 关闭面板（含 `dismissPresentations()`）时由面板宿主停止识别（`MusicRecognitionService.reset()`）。
+    func startRecognition(with recognition: MusicRecognitionService) {
+        guard !isRecognitionPresented else { return }
+        recognition.start()
+        isRecognitionPresented = true
     }
 
     // MARK: 搜索
@@ -144,6 +190,61 @@ final class AppRouter {
         guard let term = pendingSearchQuery else { return nil }
         pendingSearchQuery = nil
         return term
+    }
+
+    // MARK: 详情页（正在播放页点歌名 / 艺人名）
+
+    /// 待打开的详情页：落在哪个标签的导航栈（`tab`）、打开什么（`route`）。`id` 让连续两次打开同一页也算一次新请求。
+    struct DetailRequest: Hashable, Identifiable {
+        let id = UUID()
+        let tab: AppTab
+        let route: MusicDetailRoute
+    }
+
+    /// 待打开的详情页（`openDetail(_:)` 设好，目标标签根视图的 `.pendingMusicDetail(for:)` 用 `takePendingDetail(for:)` 取走推入）。
+    private(set) var pendingDetail: DetailRequest?
+
+    /// 在当前标签的导航栈里推入详情页：完整播放器开着（从它点的）就先收起；常驻栏里点的不用关任何东西。
+    /// 当前标签不能推入音乐详情（设置，见 `AppTab.showsMusicDetails`）时切到资料库再推入。
+    func openDetail(_ route: MusicDetailRoute) {
+        let tab = selectedTab.showsMusicDetails ? selectedTab : .library
+        isNowPlayingPresented = false
+        selectedTab = tab
+        pendingDetail = DetailRequest(tab: tab, route: route)
+    }
+
+    /// 取走给 `tab` 的待打开详情页并清空；没有、或是给别的标签的，返回 nil（不清空）。
+    func takePendingDetail(for tab: AppTab) -> MusicDetailRoute? {
+        guard let pendingDetail, pendingDetail.tab == tab else { return nil }
+        self.pendingDetail = nil
+        return pendingDetail.route
+    }
+
+    // MARK: 设置里的页（主题中心等）
+
+    /// 待在设置导航栈里推入的页（`route`）。`id` 让连续两次打开同一页也算一次新请求。
+    struct SettingsRequest: Hashable, Identifiable {
+        let id = UUID()
+        let route: SettingsRoute
+    }
+
+    /// 待在设置导航栈里推入的页（`openSettings(_:)` 设好，设置根视图的 `.pendingSettingsRoute()` 用
+    /// `takePendingSettingsRoute()` 取走推入）。
+    private(set) var pendingSettingsRoute: SettingsRequest?
+
+    /// 切到设置标签，并在设置导航栈里推入 `route`。主题不是单独的标签：打开主题中心 / 主题预览一律走这里
+    /// （设置“外观 > 主题”行、截图钩子）。完整播放器开着时先收起。
+    func openSettings(_ route: SettingsRoute) {
+        isNowPlayingPresented = false
+        selectedTab = .settings
+        pendingSettingsRoute = SettingsRequest(route: route)
+    }
+
+    /// 取走待推入的设置页并清空；没有时为 nil。
+    func takePendingSettingsRoute() -> SettingsRoute? {
+        guard let pendingSettingsRoute else { return nil }
+        self.pendingSettingsRoute = nil
+        return pendingSettingsRoute.route
     }
 
     // MARK: 订阅页
@@ -178,10 +279,11 @@ final class AppRouter {
 
     // MARK: 弹出层
 
-    /// 收起本对象管理的弹出层（完整播放器、订阅页）。别的面板要在最上层弹出时调用（例如导入主题包）：
+    /// 收起本对象管理的弹出层（完整播放器、听歌识曲面板、订阅页）。别的面板要在最上层弹出时调用（例如导入主题包）：
     /// SwiftUI 同一时间只弹一个 sheet，后来的要等前一个关闭才弹出。
     func dismissPresentations() {
         isNowPlayingPresented = false
+        isRecognitionPresented = false
         subscriptionOffer = nil
     }
 

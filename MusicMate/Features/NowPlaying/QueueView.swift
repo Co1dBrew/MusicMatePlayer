@@ -6,6 +6,8 @@ import SwiftUI
 /// 正在播放的曲目不能移除，尝试时给出提示；示例内容模式只显示、不可编辑。
 /// 播电台时（`QueueEditingPolicy`）：标题换成电台名（直播电台加“直播”），下面说明“电台的曲目由 Apple Music 安排”，
 /// 不显示“编辑”、左滑删除、拖动排序与 VoiceOver 的上移 / 下移 / 移除。
+/// 播个性化流时（`QueueEditingPolicy.isStream`）：标题换成流的名称，下面说明“猜你喜欢会根据你的喜好实时挑选下一首”，
+/// 只显示“正在播放”、不显示“接下来”（引擎里预取的那一首也不显示，见 `QueueDisplay`），同样不可编辑、不跳转。
 /// 标题栏、分区标题与各行的左右内边距统一取 `horizontalInset`（主题 spacing）：内嵌卡片、常驻栏和 sheet 里都不贴边
 /// （plain List 默认的行边距在卡片里会变成 0，Duo 内屏实测行与分区标题贴着卡片边）。行底色（当前曲目高亮）仍铺满整行。
 /// 点“接下来”的某一行跳过去播放（`NowPlayingActions.play`，VoiceOver 动作“播放这首”）；点“正在播放”那一行不做事；
@@ -63,14 +65,15 @@ struct QueueView: View {
 
     var body: some View {
         let queue = source.queue
-        let currentIndex = source.currentIndex.flatMap { queue.indices.contains($0) ? $0 : nil }
-        let start = QueueIndexMapping.upcomingStart(currentIndex: currentIndex, count: queue.count)
-        let upcoming = Array(queue[start...])
         let policy = source.queuePolicy
+        let display = QueueDisplay(queue: queue, currentIndex: source.currentIndex, policy: policy)
+        let start = display.upcomingStart
+        let upcoming = display.upcoming
+        let showsUpcoming = display.showsUpcoming
         let editable = actions.isInteractive && policy.allowsQueueEditing
         let canEdit = editable && !upcoming.isEmpty
         let canJump = actions.isInteractive && policy.allows(.jump)
-        let current = currentIndex.map { queue[$0] }
+        let current = display.current
         Group {
             if let leadingRow {
                 // 头部、标题行、说明、空队列与曲目行都在同一个 List 里，一起滚动。
@@ -79,7 +82,7 @@ struct QueueView: View {
                         leadingRow
                             .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
                             .staticQueueRow()
-                        header(canEdit: canEdit, station: policy.station)
+                        header(canEdit: canEdit, policy: policy)
                             .listRowInsets(EdgeInsets(top: 4, leading: inset, bottom: 0, trailing: inset))
                             .staticQueueRow()
                         if let note = policy.queueNote {
@@ -92,7 +95,7 @@ struct QueueView: View {
                                 .listRowInsets(EdgeInsets())
                                 .staticQueueRow()
                         } else {
-                            compactRows(current: current, upcoming: upcoming, start: start, editable: editable, canJump: canJump)
+                            compactRows(current: current, upcoming: upcoming, start: start, editable: editable, canJump: canJump, showsUpcoming: showsUpcoming)
                         }
                     }
                     .listSectionSeparator(.hidden)
@@ -100,7 +103,7 @@ struct QueueView: View {
                 .queueListStyle(isCompact: true)
             } else {
                 VStack(spacing: 0) {
-                    header(canEdit: canEdit, station: policy.station)
+                    header(canEdit: canEdit, policy: policy)
                         .padding(.horizontal, inset)
                     if let note = policy.queueNote {
                         noteText(note)
@@ -110,7 +113,7 @@ struct QueueView: View {
                     if queue.isEmpty {
                         emptyState
                     } else {
-                        list(current: current, upcoming: upcoming, start: start, editable: editable, canJump: canJump)
+                        list(current: current, upcoming: upcoming, start: start, editable: editable, canJump: canJump, showsUpcoming: showsUpcoming)
                     }
                 }
             }
@@ -122,10 +125,12 @@ struct QueueView: View {
         }
     }
 
-    private func header(canEdit: Bool, station: StationItem?) -> some View {
+    private func header(canEdit: Bool, policy: QueueEditingPolicy) -> some View {
         HStack(spacing: 12) {
-            if let station {
+            if let station = policy.station {
                 stationTitle(station)
+            } else if let stream = policy.stream {
+                streamTitle(stream)
             } else {
                 Text("播放队列")
                     .themedFont(isCompact ? .subheadline : .headline, weight: .semibold)
@@ -187,11 +192,30 @@ struct QueueView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func list(current: QueueItem?, upcoming: [QueueItem], start: Int, editable: Bool, canJump: Bool) -> some View {
+    /// 个性化流时的标题：小字“个性化推荐”+ 流的名称（如“猜你喜欢”）。没有电台的直播标记。
+    private func streamTitle(_ stream: PlaybackStreamInfo) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("个性化推荐")
+                .themedFont(.caption, weight: .semibold)
+                .foregroundStyle(theme.colors.textSecondary)
+            Text(verbatim: stream.title)
+                .themedFont(.headline, weight: .semibold)
+                .foregroundStyle(theme.colors.textPrimary)
+                .lineLimit(1)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("个性化推荐：\(stream.title)"))
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func list(
+        current: QueueItem?, upcoming: [QueueItem], start: Int, editable: Bool, canJump: Bool, showsUpcoming: Bool
+    ) -> some View {
         List {
             if isCompact {
                 Section {
-                    compactRows(current: current, upcoming: upcoming, start: start, editable: editable, canJump: canJump)
+                    compactRows(current: current, upcoming: upcoming, start: start, editable: editable, canJump: canJump, showsUpcoming: showsUpcoming)
                 }
             } else {
                 if let current {
@@ -201,10 +225,12 @@ struct QueueView: View {
                         sectionHeader("正在播放")
                     }
                 }
-                Section {
-                    upcomingContent(upcoming, start: start, editable: editable, canJump: canJump)
-                } header: {
-                    sectionHeader("接下来")
+                if showsUpcoming {
+                    Section {
+                        upcomingContent(upcoming, start: start, editable: editable, canJump: canJump)
+                    } header: {
+                        sectionHeader("接下来")
+                    }
                 }
             }
         }
@@ -214,13 +240,17 @@ struct QueueView: View {
     /// 紧凑样式的曲目部分：plain List 的分区标题上方有一段系统留白（Duo 常驻栏实测每个约 25 pt），
     /// 改成两行矮的标签行、与曲目行同在一个分区里（不吸顶）；曲目行不变。
     @ViewBuilder
-    private func compactRows(current: QueueItem?, upcoming: [QueueItem], start: Int, editable: Bool, canJump: Bool) -> some View {
+    private func compactRows(
+        current: QueueItem?, upcoming: [QueueItem], start: Int, editable: Bool, canJump: Bool, showsUpcoming: Bool
+    ) -> some View {
         if let current {
             compactSectionLabel("正在播放")
             currentRow(current, editable: editable)
         }
-        compactSectionLabel("接下来")
-        upcomingContent(upcoming, start: start, editable: editable, canJump: canJump)
+        if showsUpcoming {
+            compactSectionLabel("接下来")
+            upcomingContent(upcoming, start: start, editable: editable, canJump: canJump)
+        }
     }
 
     @ViewBuilder

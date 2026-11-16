@@ -10,11 +10,34 @@ nonisolated enum MusicRecognitionButtonScope: Sendable {
     case content
 }
 
+/// 听歌识曲入口放在哪：iOS 27+ 的 iPhone 式底部标签栏里是标签栏右侧单独的圆钮（`AppTab.recognize`，
+/// `Tab(role: .prominent)`），此时不显示侧边气泡；其余情况（iOS 26、iPad 宽度、侧边栏、竖向栏）照旧——
+/// 有竖向栏时是竖条里的圆按钮，没有时是内容区边缘的侧边气泡。
+nonisolated enum MusicRecognitionEntryPolicy {
+    /// 是否显示标签栏里的识曲圆钮：iOS 27+（`TabRole.prominent`）、横向 compact（iPhone 式底部标签栏）、
+    /// 没有竖向标签栏（iOS 27.1+ `toolbarVerticalEdge == nil`；更早的系统没有竖向栏，传 false）。
+    static func showsRecognitionTab(
+        iOS27Available: Bool,
+        horizontalSizeClass: UserInterfaceSizeClass?,
+        hasVerticalTabBar: Bool
+    ) -> Bool {
+        iOS27Available && horizontalSizeClass == .compact && !hasVerticalTabBar
+    }
+}
+
 extension View {
     /// 叠一个“听歌识曲”按钮（独立于标签栏）：`.window` 层是竖条里约三分之一高度处的圆按钮，`.content` 层是贴边的侧边气泡。
     /// 有竖向栏时只有 `.window` 那一层显示（在竖条里），没有时只有 `.content` 那一层显示（内容区边缘），两层都要挂。
+    /// 标签栏里显示识曲圆钮时（`MusicRecognitionEntryPolicy.showsRecognitionTab`），`.content` 层由调用方传 `isShown: false`。
+    /// 点按都走 `AppRouter.startRecognition(with:)`，面板由 `.musicRecognitionSheetHost()` 统一弹出。
     func musicRecognitionButton(scope: MusicRecognitionButtonScope, isShown: Bool = true) -> some View {
         modifier(MusicRecognitionButtonPlacement(scope: scope, isShown: isShown))
+    }
+
+    /// 全局唯一的听歌识曲面板（`AppRouter.isRecognitionPresented`），挂在主界面外层一次：竖条按钮、侧边气泡、标签栏圆钮只改
+    /// 路由状态，按钮所在层随折叠 / 旋转切换时面板不会跟着收掉。面板关闭（下滑、“关闭”、`dismissPresentations()`）时停止识别。
+    func musicRecognitionSheetHost() -> some View {
+        modifier(MusicRecognitionSheetHost())
     }
 
     /// 全屏播放页：有竖向栏时把“收藏 / 添加到歌单”组合放进竖条，位置与主界面相同（听歌识曲按钮所在位置的下方）。
@@ -115,19 +138,33 @@ private struct MusicRecognitionButtonLayer: View {
     }
 }
 
-/// 圆形的“听歌识曲”按钮：点一下开始识别周围正在播放的音乐，并弹出识别面板。
+private struct MusicRecognitionSheetHost: ViewModifier {
+    @Environment(AppRouter.self) private var router
+    @Environment(MusicRecognitionService.self) private var recognition: MusicRecognitionService?
+
+    func body(content: Content) -> some View {
+        @Bindable var router = router
+        content.sheet(isPresented: $router.isRecognitionPresented, onDismiss: { recognition?.reset() }) {
+            // 只有 `startRecognition(with:)` 会打开面板，那时一定有识别服务。
+            if recognition != nil {
+                MusicRecognitionSheet()
+            }
+        }
+    }
+}
+
+/// 圆形的“听歌识曲”按钮：点一下开始识别周围正在播放的音乐，并弹出识别面板（`AppRouter.startRecognition(with:)`）。
 struct MusicRecognitionButton: View {
     static let side: CGFloat = 52
 
     @Environment(MusicRecognitionService.self) private var recognition: MusicRecognitionService?
+    @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.theme) private var theme
-    @State private var isShowingSheet = false
 
     var body: some View {
-        if let recognition {
+        if let recognition, let router {
             Button {
-                recognition.start()
-                isShowingSheet = true
+                router.startRecognition(with: recognition)
             } label: {
                 Image(systemName: "shazam.logo.fill")
                     .font(.system(size: 26, weight: .semibold))
@@ -139,9 +176,6 @@ struct MusicRecognitionButton: View {
             .glassEffect(.regular.interactive(), in: .circle)
             .accessibilityLabel(Text("听歌识曲"))
             .accessibilityHint(Text("用麦克风识别周围正在播放的音乐"))
-            .sheet(isPresented: $isShowingSheet, onDismiss: { recognition.reset() }) {
-                MusicRecognitionSheet()
-            }
         }
     }
 }

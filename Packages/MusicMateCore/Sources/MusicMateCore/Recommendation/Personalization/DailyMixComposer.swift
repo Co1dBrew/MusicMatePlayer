@@ -119,7 +119,7 @@ public struct DailyMixComposer: Sendable {
         let catalogFill = target - libraryPicked.count - catalogPicked.count
         catalogPicked += picker.take(from: catalogEntries, cursor: &catalogCursor, count: catalogFill)
 
-        var random = DailyMixRandom(seed: DailyMixDay.seed(forKey: day))
+        var random = SeededRandomNumberGenerator(seed: DailyMixDay.seed(forKey: day))
         let libraryOrder = jittered(libraryPicked, random: &random)
         let catalogOrder = jittered(catalogPicked, random: &random)
         let ordered = spreadArtists(Self.interleave(libraryOrder, catalogOrder))
@@ -204,33 +204,60 @@ extension DailyMixComposer {
         }
     }
 
-    /// 一个引用的每种 ID 各自的键（格式同 ``TrackRef/preferredKey``）。
-    fileprivate static func idKeys(_ ref: TrackRef) -> [String] {
+    /// 一个引用的每种 ID 各自的键（格式同 ``TrackRef/preferredKey``）。`match` 为 `.same` 的两个引用至少有一个键相同。
+    static func idKeys(_ ref: TrackRef) -> [String] {
         [TrackRef(isrc: ref.isrc), TrackRef(catalogId: ref.catalogId), TrackRef(libraryId: ref.libraryId)]
             .compactMap { $0?.preferredKey }
     }
 
+    /// 曲库候选的分数（公式见 ``DailyMixComposerConfig``），即 ``compose(day:local:catalog:profile:previousDay:catalogAllowed:note:now:targetCount:)``
+    /// 给曲库候选排序用的分数；``PersonalStreamCandidate/from(_:profile:config:)`` 也用它。
+    public static func catalogScore(
+        _ candidate: DailyMixCandidate, profile: PreferenceProfile, config: DailyMixComposerConfig = DailyMixComposerConfig()
+    ) -> Double {
+        catalogScore(candidate, profile: profile, config: config, scales: AffinityScales(profile))
+    }
+
+    /// 画像里艺人、流派亲和度绝对值的最大值（归一化的分母）；取最大值与遍历顺序无关，结果确定。
+    struct AffinityScales {
+        let artist: Double
+        let genre: Double
+
+        init(_ profile: PreferenceProfile) {
+            artist = profile.artistAffinity.values.reduce(0) { max($0, abs($1)) }
+            genre = profile.genreAffinity.values.reduce(0) { max($0, abs($1)) }
+        }
+    }
+
+    /// 同 ``catalogScore(_:profile:config:)``，归一化分母由调用方预先算好（一批候选只算一次）。
+    static func catalogScore(
+        _ candidate: DailyMixCandidate, profile: PreferenceProfile, config: DailyMixComposerConfig, scales: AffinityScales
+    ) -> Double {
+        var score = config.priority(of: candidate.source)
+        let artistKey = PreferenceProfile.nameKey(candidate.track.artistName)
+        if scales.artist > 0, !artistKey.isEmpty, let affinity = profile.artistAffinity[artistKey] {
+            score += config.artistAffinityWeight * affinity / scales.artist
+        }
+        if scales.genre > 0 {
+            var genre: Double?
+            for name in candidate.track.genreNames {
+                if let value = profile.genreAffinity[PreferenceProfile.nameKey(name)] { genre = max(genre ?? value, value) }
+            }
+            if let genre { score += config.genreAffinityWeight * genre / scales.genre }
+        }
+        score -= min(config.maxRankPenalty, config.rankPenalty * Double(max(0, candidate.rank)))
+        return score
+    }
+
     /// 曲库候选打分后按分数降序（同分按 rank、再按输入顺序）。
     fileprivate func rankedCatalog(_ candidates: [DailyMixCandidate], profile: PreferenceProfile) -> [Entry] {
-        // 取最大值与遍历顺序无关，结果确定。
-        let artistScale = profile.artistAffinity.values.reduce(0) { max($0, abs($1)) }
-        let genreScale = profile.genreAffinity.values.reduce(0) { max($0, abs($1)) }
+        let scales = AffinityScales(profile)
         let scored = candidates.enumerated().map { index, candidate in
-            let entry = Entry(track: candidate.track, source: candidate.source, isLibrary: false)
-            var score = config.priority(of: candidate.source)
-            if artistScale > 0, let key = entry.artistKey, let affinity = profile.artistAffinity[key] {
-                score += config.artistAffinityWeight * affinity / artistScale
-            }
-            if genreScale > 0 {
-                var genre: Double?
-                for name in candidate.track.genreNames {
-                    if let value = profile.genreAffinity[PreferenceProfile.nameKey(name)] { genre = max(genre ?? value, value) }
-                }
-                if let genre { score += config.genreAffinityWeight * genre / genreScale }
-            }
-            let rank = max(0, candidate.rank)
-            score -= min(config.maxRankPenalty, config.rankPenalty * Double(rank))
-            return (entry: entry, score: score, rank: rank, index: index)
+            (
+                entry: Entry(track: candidate.track, source: candidate.source, isLibrary: false),
+                score: Self.catalogScore(candidate, profile: profile, config: config, scales: scales),
+                rank: max(0, candidate.rank), index: index
+            )
         }
         return scored.sorted { a, b in
             if a.score != b.score { return a.score > b.score }
@@ -254,7 +281,7 @@ extension DailyMixComposer {
     }
 
     /// 轻度打散：排序键 = 位置 + shuffleStrength × 伪随机数，同键按原位置。
-    fileprivate func jittered(_ entries: [Entry], random: inout DailyMixRandom) -> [Entry] {
+    fileprivate func jittered(_ entries: [Entry], random: inout SeededRandomNumberGenerator) -> [Entry] {
         guard config.shuffleStrength > 0, entries.count > 1 else { return entries }
         let keys = entries.indices.map { Double($0) + config.shuffleStrength * random.nextUnit() }
         return entries.indices.sorted { keys[$0] != keys[$1] ? keys[$0] < keys[$1] : $0 < $1 }.map { entries[$0] }

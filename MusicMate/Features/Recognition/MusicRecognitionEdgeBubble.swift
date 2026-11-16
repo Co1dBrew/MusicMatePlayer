@@ -143,15 +143,16 @@ nonisolated enum MusicRecognitionBubbleLayout {
 
 /// 没有竖向栏时叠在标签内容区上的听歌识曲侧边气泡（`musicRecognitionButton(scope: .content)` 那一层）。
 /// - 平时：贴在左 / 右缘的半圆（44 pt 的圆一半藏在屏幕外，露出 22 pt），玻璃材质 + 轻阴影、0.9 不透明度，图标固定大小。
-/// - 点按：与竖条里的圆按钮相同，开始识别并弹出识别面板。
+/// - 点按：与竖条里的圆按钮相同，开始识别并弹出识别面板（`AppRouter.startRecognition(with:)`，面板在主界面外层统一弹出）。
 /// - 拖动：变成 52 pt 的完整圆跟手；松手按预估落点吸附到最近的左 / 右缘、回到半藏，位置存进 `MusicRecognitionBubbleSettings`。
 ///   竖直方向限制在导航栏下方到标签栏 / 迷你播放条上方（`MusicRecognitionBubbleLayout.verticalRange`）。
 /// - 动画用弹簧；开启“减少动态效果”时直接到位。
-/// - 键盘弹出时隐藏、收起后再出现：只改透明度与点按，不移出视图树（识别面板挂在气泡上，移走会把面板一起关掉）。
+/// - 键盘弹出时隐藏、收起后再出现：只改透明度与点按，不移出视图树（拖动状态与位置动画不重来）。
 struct MusicRecognitionEdgeBubbleLayer: View {
     private static let coordinateSpaceName = "musicRecognitionEdgeBubble"
 
     @Environment(MusicRecognitionService.self) private var recognition: MusicRecognitionService?
+    @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(MusicRecognitionBubbleSettings.self) private var settings: MusicRecognitionBubbleSettings?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 没有 `MusicRecognitionBubbleSettings`（预览等）时用的位置，不保存。
@@ -161,7 +162,6 @@ struct MusicRecognitionEdgeBubbleLayer: View {
     /// 手势进行中。只用来发现被系统取消的拖动（取消时不调 `onEnded`），这时收回边上。
     @GestureState private var isGestureActive = false
     @State private var isKeyboardVisible = false
-    @State private var isShowingSheet = false
 
     var body: some View {
         if let recognition {
@@ -208,16 +208,12 @@ struct MusicRecognitionEdgeBubbleLayer: View {
             MusicRecognitionBubbleLayout.expandedCenter(finger: $0, containerWidth: containerWidth, range: range)
         } ?? MusicRecognitionBubbleLayout.restingCenter(position: position, containerWidth: containerWidth, range: range)
         return MusicRecognitionEdgeBubble(side: position.side, isExpanded: fingerLocation != nil) {
-            recognition.start()
-            isShowingSheet = true
+            router?.startRecognition(with: recognition)
         }
         // 移动超过 6 pt 才算拖动并压过点按；没移动时点按照常触发。
         .highPriorityGesture(dragGesture(containerWidth: containerWidth, range: range))
         .accessibilityAction(named: Text("移到左侧")) { move(to: .left) }
         .accessibilityAction(named: Text("移到右侧")) { move(to: .right) }
-        .sheet(isPresented: $isShowingSheet, onDismiss: { recognition.reset() }) {
-            MusicRecognitionSheet()
-        }
         .position(center)
         .opacity(isKeyboardVisible ? 0 : 1)
         .allowsHitTesting(!isKeyboardVisible)

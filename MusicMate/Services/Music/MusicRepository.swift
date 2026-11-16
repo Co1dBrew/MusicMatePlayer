@@ -81,4 +81,16 @@ protocol MusicRepository: AnyObject {
     /// 把推荐里的专辑 / 歌单展开为歌曲（按专辑 / 歌单顺序，只含歌曲）；电台没有固定曲目，返回空数组（不发请求）。
     /// 专辑 / 歌单不存在时抛 `.notFound`。
     func songs(in item: RecommendedItem, limit: Int) async throws -> [TrackItem]
+
+    // MARK: 曲目 → 专辑 / 艺人（正在播放页点歌名、艺人名）
+    //
+    // 引擎认不出来源的占位条目（`TrackItem.isPlaybackPlaceholder`）直接返回 nil / 空数组，不发请求。
+
+    /// 这首歌所在的专辑：先取歌曲的专辑关系（资料库歌曲 → 资料库专辑，曲库歌曲 → 曲库专辑），取不到再按“专辑名 + 艺人名”
+    /// 搜曲库（`CatalogSongFetch.bestAlbum`，专辑名对不上不凑数）；都没有返回 nil。
+    func album(containing track: TrackItem) async throws -> AlbumItem?
+
+    /// 这首歌的艺人（按署名顺序，可能多位）：优先曲库艺人（艺人页的热门歌、专辑来自曲库）——资料库艺人按名字换成曲库里
+    /// 同名的艺人，换不到保留资料库艺人；关系取不到时按署名（`CatalogSongFetch.artistCredits`）找同名艺人。都没有返回空数组。
+    func artists(of track: TrackItem) async throws -> [ArtistItem]
 }

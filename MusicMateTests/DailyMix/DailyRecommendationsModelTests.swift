@@ -30,6 +30,11 @@ private final class Harness {
     var calendar = F.utc
     private let library: [String: TrackItem]
     private(set) var collectCount = 0
+    /// 标为不可播放 / 需要订阅的曲目 id（见 `playability(of:)`）。
+    var unplayable: Set<String> = []
+    var locked: Set<String> = []
+    /// 资料库查找按 libraryId 给出的另一首（模拟按 catalogId 匹配到了别的歌）。
+    var substitutes: [String: TrackItem] = [:]
 
     /// 默认：资料库 120 首（Mock 资料库的前 120 首），收藏了其中前 6 首（有明确信号）。
     init(signals: PreferenceSignals? = nil) {
@@ -54,6 +59,13 @@ private final class Harness {
         store.load(DailyRecommendationsCache.self, forKey: .dailyRecommendations)
     }
 
+    /// 同 `PlayerCoordinator.playability(of:)`：不可播放 → unavailable；曲库歌曲在确认未订阅（或标为 locked）时 → requiresSubscription。
+    func playability(of track: TrackItem) -> Playability {
+        guard track.isPlayable, !unplayable.contains(track.id) else { return .unavailable }
+        if track.source == .catalog, notSubscribed || locked.contains(track.id) { return .requiresSubscription }
+        return .playable
+    }
+
     func makeModel() -> DailyRecommendationsModel {
         DailyRecommendationsModel(
             sources: DailyRecommendationsModel.Sources(
@@ -63,8 +75,9 @@ private final class Harness {
                 },
                 repository: { self.mock },
                 isConfirmedNotSubscribed: { self.notSubscribed },
-                libraryItem: { self.library[$0.preferredKey] },
-                libraryFailure: { nil }
+                libraryItem: { self.substitutes[$0.libraryId ?? ""] ?? self.library[$0.preferredKey] },
+                libraryFailure: { nil },
+                playability: { self.playability(of: $0) }
             ),
             store: store,
             now: { self.now },
@@ -167,6 +180,98 @@ struct DailyRecommendationsModelTests {
         #expect(!model.entries.isEmpty)
         #expect(model.entries.allSatisfy { $0.item.isInLibrary })
         #expect(harness.mock.requestCount == 0)
+    }
+
+    // MARK: 只推荐能直接播放的歌
+
+    @Test func unplayableAndLockedCandidatesAreFilteredBeforeComposing() async throws {
+        // 先按默认生成一次，记下推荐了哪些歌；另起一份缓存，把其中的资料库歌标为不可播放、曲库歌标为需要订阅后再生成。
+        let baseline = Harness()
+        let baselineModel = baseline.makeModel()
+        await baselineModel.load()
+        let picked = baselineModel.entries
+        let library = Set(picked.filter { $0.item.track.libraryId != nil }.map(\.track.id))
+        let catalog = Set(picked.filter { $0.item.track.libraryId == nil }.map(\.track.id))
+        #expect(!library.isEmpty)
+        #expect(!catalog.isEmpty)
+
+        let harness = Harness()
+        harness.unplayable = library
+        harness.locked = catalog
+        let model = harness.makeModel()
+        await model.load()
+        let mix = try #require(harness.cache?.current)
+        // 被过滤的没交给 composer（缓存里也没有），换上了别的歌；缓存里的每一首都显示、都能直接播放。
+        #expect(!model.entries.isEmpty)
+        #expect(model.entries.count <= DailyRecommendationsModel.targetCount)
+        #expect(mix.items.map(\.id) == model.entries.map(\.id))
+        #expect(model.entries.allSatisfy { !library.contains($0.track.id) && !catalog.contains($0.track.id) })
+        #expect(model.entries.allSatisfy { harness.playability(of: $0.track) == .playable })
+    }
+
+    @Test func libraryEntryKeepsTheSameLibraryItemInsteadOfAMatchedSong() async throws {
+        let harness = Harness()
+        let model = harness.makeModel()
+        await model.load()
+        let first = model.entries
+        let target = try #require(first.first { $0.item.track.libraryId != nil })
+        let libraryId = try #require(target.item.track.libraryId)
+        let other = try #require(first.first { $0.item.track.libraryId == nil }).track
+
+        // 冷启动时资料库查找给了另一首歌（如按 catalogId 匹配到的曲库歌）：不拿来显示，只按 libraryId 解析回同一首。
+        harness.substitutes[libraryId] = other
+        let restored = harness.makeModel()
+        await restored.load()
+        #expect(restored.entries.map(\.id) == first.map(\.id))
+        let entry = try #require(restored.entries.first { $0.id == target.id })
+        #expect(entry.track.id == target.track.id)
+        #expect(entry.track.ref.libraryId == libraryId)
+        #expect(restored.entries.allSatisfy { entry in
+            entry.item.track.libraryId.map { entry.track.ref.libraryId == $0 } ?? true
+        })
+        #expect(!DailyRecommendationsModel.isSameTrack(other, as: target.item))
+        #expect(DailyRecommendationsModel.resolveRef(for: target.item) == TrackRef(libraryId: libraryId))
+    }
+
+    @Test func coldStartHidesUnplayableEntriesAndRegeneratesOnceWhenTooFew() async throws {
+        let harness = Harness()
+        let model = harness.makeModel()
+        await model.load()
+        #expect(model.entries.count(where: { $0.item.isInLibrary }) < DailyRecommendationsModel.minimumShownCount)
+
+        // 冷启动时已确认未订阅：曲库歌都“需要订阅”，不显示（没有不可播放的占位）；剩下的太少，当天重新生成一次（只用资料库）。
+        harness.notSubscribed = true
+        let restored = harness.makeModel()
+        await restored.load()
+        #expect(harness.collectCount == 2)
+        #expect(restored.note == .libraryOnlyNotSubscribed)
+        #expect(restored.entries.count >= DailyRecommendationsModel.minimumShownCount)
+        #expect(restored.entries.allSatisfy { $0.item.isInLibrary && $0.isResolved })
+        #expect(harness.cache?.current?.note == .libraryOnlyNotSubscribed)
+
+        // 同一进程再进入：不再重新生成。
+        await restored.load()
+        #expect(harness.collectCount == 2)
+    }
+
+    @Test func librarySnapshotFindsTheSameLibraryEntryByLibraryID() {
+        // 上传后被 iTunes Match 匹配的歌，带着另一首曲库歌的 catalogId。
+        let uploaded = TrackItem(
+            id: "i.1", ref: TrackRef(libraryId: "i.1", catalogId: "c.9")!, title: "银河", artistName: "silence one",
+            albumTitle: "A", source: .library
+        )
+        let other = TrackItem(
+            id: "i.2", ref: TrackRef(libraryId: "i.2", catalogId: "c.4")!, title: "Other", artistName: "B",
+            albumTitle: "B", source: .library
+        )
+        let snapshot = LibrarySnapshot(items: [uploaded, other], loadedAt: F.day1, isTruncated: false)
+        // 记下的 ref 里 catalogId 过期了：整个 ref 对不上，按 libraryId 仍取到同一首。
+        let stale = TrackRef(libraryId: "i.1", catalogId: "c.4")!
+        #expect(snapshot.item(for: stale) == nil)
+        #expect(snapshot.libraryItem(for: stale)?.id == "i.1")
+        // libraryId 不同、catalogId 相同，或只有 catalogId：不换成那一首。
+        #expect(snapshot.libraryItem(for: TrackRef(libraryId: "i.3", catalogId: "c.9")!) == nil)
+        #expect(snapshot.libraryItem(for: TrackRef(catalogId: "c.9")!) == nil)
     }
 
     @Test func coldStartWithoutSignalsUsesCharts() async {

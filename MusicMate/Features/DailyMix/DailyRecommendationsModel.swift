@@ -6,8 +6,8 @@ import Observation
 nonisolated struct DailyRecommendationEntry: Sendable, Hashable, Identifiable {
     var track: TrackItem
     var item: DailyMixItem
-    /// 换到了真正的曲目（资料库快照、生成时取到的曲库歌曲或 `resolveTracks`）。为 false 时 `track` 只是用条目里的
-    /// 标题 / 艺人 / 专辑拼的占位（`isPlayable == false`，不可播放）；下次 `load()` 会再解析一次。
+    /// 换到了真正的曲目。模型只给出换到了、是这一首、且能直接播放的条目（总为 true）；为 false 的占位
+    /// （`placeholder(for:)`，不可播放）只剩界面层的兼容处理与测试在用。
     var isResolved: Bool
 
     var id: String { item.id }
@@ -35,11 +35,16 @@ nonisolated struct DailyMixPreparation: Sendable {
     var local: GuessYouLikeResult
     var queries: [DailyMixQuery]
 
-    /// 画像 → “猜你喜欢”排序（最多 `libraryLimit` 首）→ 查询规划。
+    /// 画像（整个资料库的信号）→ 在 `candidates`（默认整个资料库；生成时为能直接播放的那些）里排“猜你喜欢”
+    /// （最多 `libraryLimit` 首）→ 查询规划。
     @concurrent
-    static func prepare(signals: PreferenceSignals, now: Date, libraryLimit: Int) async -> DailyMixPreparation {
+    static func prepare(
+        signals: PreferenceSignals, candidates: [RuleTrack]? = nil, now: Date, libraryLimit: Int
+    ) async -> DailyMixPreparation {
         let profile = PreferenceProfileBuilder().build(from: signals, now: now)
-        let local = GuessYouLikeRanker().rank(profile: profile, library: signals.library, now: now, limit: libraryLimit)
+        let local = GuessYouLikeRanker().rank(
+            profile: profile, library: candidates ?? signals.library, now: now, limit: libraryLimit
+        )
         return DailyMixPreparation(profile: profile, local: local, queries: DailyMixPlanner().plan(profile: profile))
     }
 
@@ -62,8 +67,12 @@ nonisolated struct DailyMixPreparation: Sendable {
 /// 排除前一天的歌）→ 存缓存（新的为 current，原来不是今天的 current 移为 previous）→ 换成 `TrackItem` 显示。
 /// - note：确认未订阅 `.libraryOnlyNotSubscribed`；没有一条查询成功且有网络类失败 `.libraryOnlyOffline`
 ///   （也保存、显示，但当天下次 `load()` 会重新生成）；否则没有明确信号时 `.coldStart`。
-/// - 显示：资料库条目用资料库快照，曲库条目用生成时取到的 `TrackItem`；从缓存恢复（冷启动）时其余的用一次
-///   `resolveTracks` 批量解析，解析不到的保留为不可播放的占位（`DailyRecommendationEntry.isResolved == false`），下次 `load()` 再试。
+/// - 只推荐能直接播放的歌：生成时资料库候选与曲库候选都先按界面同一可播性判断（`Sources.playability`，App 里即
+///   `PlayerCoordinator.playability(of:)`）过滤再交给 composer（不够 30 首照常从剩下的补，候选不够就少于 30）。
+/// - 显示：资料库条目只认同一个资料库条目（快照按 libraryId 精确取，取不到再只按 libraryId `resolveTracks`；不按 catalogId /
+///   ISRC——iTunes Match 匹配上的上传歌曲可能带着另一首曲库歌的 catalogId），曲库条目用生成时取到的 `TrackItem`，冷启动时
+///   一次 `resolveTracks`。换不到、不是这一首或不可播放的不显示（没有占位行）；解析请求失败（离线）时下次 `load()` 再试。
+///   冷启动后能显示的少于 `minimumShownCount` 首时当天重新生成一次（同一进程只一次）。
 /// - 生成在模型自己的 Task 里进行：页面消失不会打断（生成完照常缓存）；同一天进行中的 `load()` 会等它完成而不重复发起；
 ///   跨天或（调试）重新生成时取消旧的，generation 丢弃过期结果。
 ///
@@ -77,16 +86,20 @@ final class DailyRecommendationsModel {
         var collect: @MainActor () async -> PreferenceSignals
         var repository: @MainActor () -> any MusicRepository
         var isConfirmedNotSubscribed: @MainActor () -> Bool
-        /// 资料库快照里的 `TrackItem`；找不到（或快照还没读）为 nil。
+        /// 资料库快照里同一个资料库条目（App 里按 libraryId 精确取，见 `LibrarySnapshot.libraryItem(for:)`）；找不到（或快照还没读）为 nil。
         var libraryItem: @MainActor (TrackRef) -> TrackItem?
         /// 资料库读取失败的说明；没失败为 nil。
         var libraryFailure: @MainActor () -> String?
+        /// 与界面相同的可播性判断（App 里为 `PlayerCoordinator.playability(of:)`）；只推荐、只显示 `.playable` 的歌。
+        var playability: @MainActor (TrackItem) -> Playability = { $0.isPlayable ? .playable : .unavailable }
     }
 
     /// 每天推荐几首。
     nonisolated static let targetCount = 30
     /// “猜你喜欢”排几首给资料库部分挑。
     nonisolated static let libraryCandidateLimit = 100
+    /// 冷启动从缓存恢复后能显示的少于这么多首（有条目换不到或不可播放）时，当天重新生成一次。
+    nonisolated static let minimumShownCount = 20
 
     private(set) var phase: DailyRecommendationsPhase = .idle
     /// 正在生成或解析：已显示当天的内容时 phase 不变，界面可据此显示小的进度。
@@ -104,6 +117,8 @@ final class DailyRecommendationsModel {
     @ObservationIgnored private var shown: Shown?
     /// 已换到的曲目（键为 `DailyMixItem.id`）：同一份推荐再显示时不再解析。
     @ObservationIgnored private var knownTracks: [String: TrackItem] = [:]
+    /// 因冷启动能显示的太少而重新生成过的日键：同一进程里同一天只重新生成一次。
+    @ObservationIgnored private var regeneratedDay: String?
 
     private struct InFlight {
         var day: String
@@ -149,8 +164,9 @@ final class DailyRecommendationsModel {
                 collect: { await collector.collect() },
                 repository: { environment.repository },
                 isConfirmedNotSubscribed: { auth.isConfirmedNotSubscribed },
-                libraryItem: { snapshots.snapshot?.item(for: $0) },
-                libraryFailure: { snapshots.failure?.errorDescription }
+                libraryItem: { snapshots.snapshot?.libraryItem(for: $0) },
+                libraryFailure: { snapshots.failure?.errorDescription },
+                playability: { environment.player.playability(of: $0) }
             ),
             store: environment.store,
             log: environment.log
@@ -222,7 +238,16 @@ final class DailyRecommendationsModel {
         isWorking = true
         let task = Task {
             if !forceGenerate, let mix = cache.usableMix(for: day) {
-                await self.present(mix, generated: [:], generation: current)
+                guard let resolved = await self.resolve(mix, generated: [:], generation: current) else { return }
+                if self.shouldRegenerate(resolved, mix: mix, day: day) {
+                    // 冷启动能显示的太少：先显示能显示的（一首也没有就保持 loading），当天重新生成一次。
+                    self.regeneratedDay = day
+                    self.log?.info(.music, "dailyMix regenerate shown=\(resolved.entries.count)/\(mix.items.count)")
+                    if !resolved.entries.isEmpty { self.show(mix, resolved) }
+                    await self.generate(day: day, now: date, cache: cache, generation: current)
+                } else {
+                    self.show(mix, resolved)
+                }
             } else {
                 await self.generate(day: day, now: date, cache: cache, generation: current)
             }
@@ -247,7 +272,14 @@ final class DailyRecommendationsModel {
             return
         }
 
-        let prepared = await DailyMixPreparation.prepare(signals: signals, now: date, libraryLimit: Self.libraryCandidateLimit)
+        // 只把能直接播放的歌交给 composer（与界面同一判断：不可播放、需要订阅而已确认未订阅的都去掉）；画像仍用整个资料库。
+        let playableLibrary = signals.library.filter { track in
+            guard let item = sources.libraryItem(track.ref) else { return false }
+            return isPlayable(item)
+        }
+        let prepared = await DailyMixPreparation.prepare(
+            signals: signals, candidates: playableLibrary, now: date, libraryLimit: Self.libraryCandidateLimit
+        )
         guard current == generation else { return }
 
         let notSubscribed = sources.isConfirmedNotSubscribed()
@@ -257,8 +289,12 @@ final class DailyRecommendationsModel {
         guard current == generation else { return }
 
         let note = Self.note(notSubscribed: notSubscribed, fetched: fetched, hasExplicitSignals: prepared.profile.hasExplicitSignals)
+        let catalog = fetched.candidates.filter { candidate in
+            guard let track = fetched.tracks[candidate.track.ref.preferredKey] else { return false }
+            return isPlayable(track)
+        }
         let mix = await DailyMixPreparation.compose(
-            prepared, day: day, catalog: fetched.candidates, previousDay: cache.previousDayTracks(for: day),
+            prepared, day: day, catalog: catalog, previousDay: cache.previousDayTracks(for: day),
             catalogAllowed: !notSubscribed && fetched.succeededCount > 0, note: note, now: date, targetCount: Self.targetCount
         )
         guard current == generation else { return }
@@ -280,39 +316,90 @@ final class DailyRecommendationsModel {
         return hasExplicitSignals ? nil : .coldStart
     }
 
-    /// 把条目换成 `TrackItem`：生成时取到的 / 已换到的、资料库快照，其余一次 `resolveTracks`；仍换不到的用占位。
+    /// 冷启动解析的结果：能显示的条目（换到了、是这一首、可播放）与解析请求是否失败（离线等，下次 `load()` 再试）。
+    private struct Resolved {
+        var entries: [DailyRecommendationEntry]
+        var resolveFailed: Bool
+    }
+
+    /// 生成完：换成 `TrackItem` 并显示（生成时已只留能直接播放的候选）。
     private func present(_ mix: DailyMix, generated: [String: TrackItem], generation current: Int) async {
+        guard let resolved = await resolve(mix, generated: generated, generation: current) else { return }
+        show(mix, resolved)
+    }
+
+    /// 把条目换成能直接播放的 `TrackItem`；换不到、换到的不是这一首（`isSameTrack`）或不可播放的都丢掉（不显示占位）。
+    /// ref 带 libraryId 的（资料库条目）用快照里同一个资料库条目 / 已换到的，其余用生成时取到的 / 已换到的；
+    /// 还缺的一次 `resolveTracks`（资料库条目只带 libraryId 去解析，见 `resolveRef(for:)`）。过期（generation 变了）为 nil。
+    private func resolve(_ mix: DailyMix, generated: [String: TrackItem], generation current: Int) async -> Resolved? {
         var tracks: [TrackItem?] = mix.items.map { item in
-            let fresh = generated[item.id] ?? knownTracks[item.id]
-            return item.isInLibrary ? (sources.libraryItem(item.track) ?? fresh) : (fresh ?? sources.libraryItem(item.track))
+            let found = item.track.libraryId != nil
+                ? sources.libraryItem(item.track) ?? knownTracks[item.id]
+                : generated[item.id] ?? knownTracks[item.id]
+            return found.flatMap { Self.isSameTrack($0, as: item) ? $0 : nil }
         }
         let missing = tracks.indices.filter { tracks[$0] == nil }
+        var resolveFailed = false
         if !missing.isEmpty {
-            let refs = missing.map { mix.items[$0].track }
+            let refs = missing.map { Self.resolveRef(for: mix.items[$0]) }
             let resolved = try? await sources.repository().resolveTracks(refs)
-            guard current == generation else { return }
+            guard current == generation else { return nil }
             if let resolved, resolved.count == refs.count {
-                for (offset, index) in missing.enumerated() { tracks[index] = resolved[offset] }
+                for (offset, index) in missing.enumerated() {
+                    tracks[index] = resolved[offset].flatMap { Self.isSameTrack($0, as: mix.items[index]) ? $0 : nil }
+                }
             } else {
+                resolveFailed = true
                 log?.error(.music, "dailyMix resolve failed count=\(refs.count)")
             }
         }
-
-        let entries = zip(mix.items, tracks).map { item, track in
-            DailyRecommendationEntry(track: track ?? Self.placeholder(for: item), item: item, isResolved: track != nil)
+        let entries = zip(mix.items, tracks).compactMap { item, track -> DailyRecommendationEntry? in
+            guard let track, isPlayable(track) else { return nil }
+            return DailyRecommendationEntry(track: track, item: item, isResolved: true)
         }
-        knownTracks = Dictionary(
-            entries.filter(\.isResolved).map { ($0.id, $0.track) }, uniquingKeysWith: { first, _ in first }
-        )
+        if entries.count < mix.items.count {
+            log?.info(.music, "dailyMix hidden=\(mix.items.count - entries.count)/\(mix.items.count) resolveFailed=\(resolveFailed)")
+        }
+        return Resolved(entries: entries, resolveFailed: resolveFailed)
+    }
+
+    private func show(_ mix: DailyMix, _ resolved: Resolved) {
+        let entries = resolved.entries
+        knownTracks = Dictionary(entries.map { ($0.id, $0.track) }, uniquingKeysWith: { first, _ in first })
         if entries.isEmpty {
             shown = nil
             phase = .unavailable(Self.emptyMessage)
         } else {
-            shown = Shown(
-                day: mix.day, itemIDs: mix.items.map(\.id), note: mix.note, isComplete: entries.allSatisfy(\.isResolved)
-            )
+            shown = Shown(day: mix.day, itemIDs: mix.items.map(\.id), note: mix.note, isComplete: !resolved.resolveFailed)
             phase = .loaded(entries: entries, day: mix.day, note: mix.note)
         }
+    }
+
+    /// 冷启动后能显示的少于 `minimumShownCount` 首（有条目换不到或不可播放）时当天重新生成一次（同一进程同一天只一次）。
+    /// 解析请求失败（离线）时先显示能显示的、下次 `load()` 再解析，一首都显示不了才重新生成。
+    private func shouldRegenerate(_ resolved: Resolved, mix: DailyMix, day: String) -> Bool {
+        let count = resolved.entries.count
+        guard regeneratedDay != day, count < mix.items.count, count < Self.minimumShownCount else { return false }
+        return !resolved.resolveFailed || count == 0
+    }
+
+    private func isPlayable(_ track: TrackItem) -> Bool {
+        sources.playability(track) == .playable
+    }
+
+    /// 换到的曲目是不是条目本身那一首：ref 带 libraryId（资料库条目）的要同一个 libraryId——iTunes Match 匹配上的上传歌曲
+    /// 可能带着另一首曲库歌的 catalogId / ISRC，按它们找会换成别的歌；其余（曲库条目）要同一 catalogId 或同一 ISRC。
+    nonisolated static func isSameTrack(_ track: TrackItem, as item: DailyMixItem) -> Bool {
+        let ref = item.track
+        if let libraryId = ref.libraryId { return track.ref.libraryId == libraryId }
+        if let catalogId = ref.catalogId, track.ref.catalogId == catalogId { return true }
+        if let isrc = ref.isrc, track.ref.isrc == isrc { return true }
+        return false
+    }
+
+    /// 解析用的 ref：资料库条目只带 libraryId（带着 catalogId / ISRC，仓库会解析成曲库里的另一首）。
+    nonisolated static func resolveRef(for item: DailyMixItem) -> TrackRef {
+        item.track.libraryId.flatMap { TrackRef(libraryId: $0) } ?? item.track
     }
 
     /// 换不到曲目时的占位：条目里的标题 / 艺人 / 专辑 / 时长，渐变占位封面，不可播放。

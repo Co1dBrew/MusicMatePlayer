@@ -34,7 +34,7 @@
 | 其他组件 | `DesignSystem/` 下的 `ThemeTypography.swift`、`ThemedComponents.swift`、`ArtworkView.swift`、`ThemeSwatchView.swift` | `.themedFont`、`.themedCard`、按钮样式、占位封面、色样 |
 | `AppIconManager` | `Services/Icons/AppIconManager.swift` | 备用图标；接管 `ThemeStore.onThemeApplied`，实现“图标跟随主题” |
 | `EntitlementStore`、`ProFeature` | `Services/Store/` | Pro 状态与门控。和主题相关的是 `importThemes`、`premiumThemes`、`alternateIcons` |
-| 界面 | `Features/Themes/` | `ThemeCenterView`（主题中心）、`ThemeCardView` / `ThemeThumbnailView`（卡片与缩略图）、`ThemePreviewView`（预览）、`ThemeImportSheet`（导入面板，经 `.themeImportPresenter()` 挂在根视图）、`ThemeCardState`（卡片状态与文案）、`ThemeDemoScreen`（截图钩子） |
+| 界面 | `Features/Themes/` | `ThemeCenterView`（主题中心，从 设置 > 外观 > 主题 推入：`SettingsRoute.themeCenter`）、`ThemeCardView` / `ThemeThumbnailView`（卡片与缩略图）、`ThemePreviewView`（预览）、`ThemeImportSheet`（导入面板，经 `.themeImportPresenter()` 挂在根视图）、`ThemeCardState`（卡片状态与文案）、`ThemeDemoScreen`（截图钩子） |
 
 装配都在 `App/AppEnvironment.swift`：`themes`、`themeLibrary`（`ThemeLibrary?`，目录不可用时为 nil）、`themeImport`、`icons`、`entitlements` 各只有一份，切换主题不会重建它们。
 
@@ -258,13 +258,13 @@ scripts/test-app.sh -only-testing:MusicMateTests/ThemeStoreTests # 只跑一组
 
 ### 10.4 截图钩子 `-MMDemoScreen`
 
-只在定义了 `DEBUG_PANEL` 的构建里有（Debug 和 Beta 配置，Release 没有），实现在 `Features/Themes/ThemeDemoScreen.swift`。用启动参数直接打开指定界面：
+只在定义了 `DEBUG_PANEL` 的构建里有（Debug 和 Beta 配置，Release 没有），实现在 `Features/Themes/ThemeDemoScreen.swift`。主题中心不是单独的标签，这些值都切到设置标签、在设置导航栈里推入（`AppRouter.openSettings(_:)`）。用启动参数直接打开指定界面：
 
 | 值 | 打开的界面 |
 | --- | --- |
-| `themeCenter` | 主题中心 |
+| `themeCenter` | 主题中心（设置 > 外观 > 主题） |
 | `themePreview:<主题 ID>` | 主题中心 + 该主题的预览 |
-| `iconPicker` | 主题中心 → App 图标 |
+| `iconPicker` | App 图标页（直达 设置 > 外观 > App 图标） |
 | `importReview:<.mtheme 的绝对路径>` | 主题中心 + 导入面板（为了看到检查结果，会模拟 Pro） |
 
 ```sh

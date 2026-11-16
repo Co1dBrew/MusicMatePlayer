@@ -20,12 +20,17 @@ struct SearchView: View {
     @State private var didApplyDemoNaturalSelection = false
     #endif
 
+    /// 结果货架里点开的艺人 / 专辑 / 歌单（`MusicDetailButton` 写入）。
+    @State private var openedResult: MusicDetailRoute?
+
     var body: some View {
         MusicAccessGate(requirement: .catalog) {
             content
         }
         .navigationTitle(Text("搜索"))
         .musicDetailDestinations()
+        // 结果货架（艺人 / 专辑 / 歌单）各自整个在 List 的一行里，卡片用 MusicDetailButton、在这里推入（见 MusicDetailRoute）。
+        .musicDetailDestination($openedResult)
         .onAppear {
             prepareModel()
             consumePendingSearch()
@@ -213,10 +218,9 @@ struct SearchView: View {
             if !results.artists.isEmpty {
                 Section {
                     shelf(results.artists) { artist in
-                        NavigationLink(value: MusicDetailRoute.artist(artist)) {
+                        MusicDetailButton(route: .artist(artist), selection: $openedResult, onOpen: { model.didOpen(.artist(artist)) }) {
                             CollectionCard(artwork: artist.artwork, title: artist.name, size: 110, circular: true, kind: String(localized: "艺人"))
                         }
-                        .buttonStyle(SearchResultLinkStyle { model.didOpen(.artist(artist)) })
                     }
                 } header: {
                     DetailSectionHeader(title: String(localized: "艺人"))
@@ -225,10 +229,9 @@ struct SearchView: View {
             if !results.albums.isEmpty {
                 Section {
                     shelf(results.albums) { album in
-                        NavigationLink(value: MusicDetailRoute.album(album)) {
+                        MusicDetailButton(route: .album(album), selection: $openedResult, onOpen: { model.didOpen(.album(album)) }) {
                             CollectionCard(artwork: album.artwork, title: album.title, subtitle: album.artistName, kind: String(localized: "专辑"))
                         }
-                        .buttonStyle(SearchResultLinkStyle { model.didOpen(.album(album)) })
                     }
                 } header: {
                     DetailSectionHeader(title: String(localized: "专辑"))
@@ -237,10 +240,9 @@ struct SearchView: View {
             if !results.playlists.isEmpty {
                 Section {
                     shelf(results.playlists) { playlist in
-                        NavigationLink(value: MusicDetailRoute.playlist(playlist)) {
+                        MusicDetailButton(route: .playlist(playlist), selection: $openedResult, onOpen: { model.didOpen(.playlist(playlist)) }) {
                             CollectionCard(artwork: playlist.artwork, title: playlist.name, subtitle: playlist.curatorName, kind: String(localized: "歌单"))
                         }
-                        .buttonStyle(SearchResultLinkStyle { model.didOpen(.playlist(playlist)) })
                     }
                 } header: {
                     DetailSectionHeader(title: String(localized: "歌单"))
@@ -321,20 +323,4 @@ struct SearchView: View {
         naturalSelection = NaturalSelectionRequest(initialText: AppDemoScreen.naturalSelectionText(review: review), generatesOnAppear: review)
     }
     #endif
-}
-
-/// 搜索结果里专辑 / 艺人 / 歌单卡片的链接样式：外观同 `.plain`，触发（点按、VoiceOver、键盘）时先调用 `onTrigger`
-/// （记“从搜索结果打开”），再照常推入详情页。
-private struct SearchResultLinkStyle: PrimitiveButtonStyle {
-    let onTrigger: () -> Void
-
-    func makeBody(configuration: Configuration) -> some View {
-        Button {
-            onTrigger()
-            configuration.trigger()
-        } label: {
-            configuration.label
-        }
-        .buttonStyle(.plain)
-    }
 }

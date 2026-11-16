@@ -115,7 +115,7 @@ struct ThemePackageFixtureTests {
         #expect(Set(package.ignoredEntries) == ["Wrapped/.DS_Store", "__MACOSX/", "__MACOSX/Wrapped/", "__MACOSX/Wrapped/._manifest.json"])
         #expect(package.entryCount == 8)
         // 被忽略的条目也解压并计入展开大小
-        #expect(package.expandedBytes == 2056 + 7767 + 595 + 26)
+        #expect(package.expandedBytes == 2056 + 7769 + 595 + 26)
         #expect(package.files.map(\.path) == ["manifest.json", "assets/preview.png"])
         #expect(P.contents(of: package.rootDirectory) == ["assets", "manifest.json"])
     }

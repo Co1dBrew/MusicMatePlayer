@@ -886,6 +886,57 @@ final class MockMusicRepository: MusicRepository {
         }
     }
 
+    // MARK: 曲目 → 专辑 / 艺人（正在播放页点歌名、艺人名）
+
+    /// 数据里有这首歌、且它在某张专辑里时取那张专辑（资料库歌曲 → 资料库专辑，曲库歌曲 → 曲库专辑，相当于专辑关系）；
+    /// 否则按“专辑名 + 艺人名”在曲库专辑里挑（`CatalogSongFetch.bestAlbum`，相当于搜曲库兜底），对不上为 nil
+    /// （例如 `discoverySongs` 的专辑不在数据里）。占位条目直接 nil，不计请求。
+    func album(containing track: TrackItem) async throws -> AlbumItem? {
+        guard !track.isPlaybackPlaceholder else { return nil }
+        try await beginRequest()
+        if data.song(id: track.id) != nil, let albumID = albumIDsByTrackID[track.id], let album = data.album(id: albumID) {
+            return album
+        }
+        guard let title = track.albumTitle else { return nil }
+        return CatalogSongFetch.bestAlbum(
+            in: data.catalogAlbums, titled: title, artistNamed: track.artistName, titleOf: \.title, artistOf: \.artistName
+        )
+    }
+
+    /// 按署名找艺人：数据里有这首歌时用数据里的署名（相当于艺人关系），没有时用传入的署名（相当于按名字兜底）。整串同名优先，
+    /// 否则按 `CatalogSongFetch.artistCredits` 拆开逐位找；每位先找曲库里同名的艺人（与 MusicKit 实现一样优先曲库艺人），
+    /// 没有再找资料库艺人。都找不到为空数组；占位条目直接空数组，不计请求。
+    func artists(of track: TrackItem) async throws -> [ArtistItem] {
+        guard !track.isPlaybackPlaceholder else { return [] }
+        try await beginRequest()
+        let credit = data.song(id: track.id)?.artistName ?? track.artistName
+        let catalogArtists = data.catalogArtists, libraryArtists = data.libraryArtists
+        func find(_ name: String) -> ArtistItem? {
+            CatalogSongFetch.sameNamedArtist(in: catalogArtists, named: name, nameOf: \.name)
+                ?? CatalogSongFetch.sameNamedArtist(in: libraryArtists, named: name, nameOf: \.name)
+        }
+        if let whole = find(credit) { return [whole] }
+        let parts = CatalogSongFetch.artistCredits(credit)
+        guard parts.count > 1 else { return [] }
+        var seen = Set<String>()
+        return parts.compactMap(find).filter { seen.insert($0.id).inserted }
+    }
+
+    /// 曲目 ID → 所在专辑 ID（资料库专辑在前、曲库专辑在后，按数据顺序取第一张）。
+    private var albumIDsByTrackID: [String: String] {
+        if let cached = storedAlbumIDsByTrackID { return cached }
+        var index: [String: String] = [:]
+        for album in data.libraryAlbums + data.catalogAlbums {
+            for trackID in data.albumTrackIDs[album.id] ?? [] where index[trackID] == nil {
+                index[trackID] = album.id
+            }
+        }
+        storedAlbumIDsByTrackID = index
+        return index
+    }
+
+    private var storedAlbumIDsByTrackID: [String: String]?
+
     // MARK: 内部
 
     /// 推荐与电台的请求：照常计数、延迟、一次性错误注入，再按 `recommendationsMode` 抛错。

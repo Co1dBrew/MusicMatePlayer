@@ -317,12 +317,10 @@ struct LocalRecommendationsModelTests {
     @Test func demoScreenParsesLocalMode() {
         #expect(AppDemoScreen.parse("recommendations:local") == .recommendations(.local))
         #expect(RecommendationsDemoMode.local.mockMode == .empty)
+        // local 推入“为你推荐”页（N2 放回页面底部“根据你的收听”），推入前写入示例收听日志。
         #expect(RecommendationsDemoMode.local.writesSampleListeningLog)
-        // 原 N2 卡片已移到“猜你喜欢”页底部，local 推入的是猜你喜欢页。
-        #expect(RecommendationsDemoMode.local.opensGuessYouLike)
         for mode in [RecommendationsDemoMode.normal, .empty, .failed] {
             #expect(!mode.writesSampleListeningLog)
-            #expect(!mode.opensGuessYouLike)
         }
     }
 }

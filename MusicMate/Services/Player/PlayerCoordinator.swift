@@ -108,6 +108,8 @@ final class TaskPlayerScheduler: PlayerScheduler {
 /// - 播放活动（开始、暂停、继续、切歌、播完、打断）经 `onPlaybackActivity` 发给收听日志，见 `PlaybackActivity`。
 /// - 电台（`play(station:)`）：队列由 Apple Music 推送，期间 `currentStation` 非 nil、不能插队；电台队列不写快照，
 ///   引擎换成电台队列时删除已保存的快照（冷启动没有可恢复的队列）。
+/// - 个性化流（`play(stream:)`）：下一首由 `PlaybackStreamProvider` 现场挑选，引擎里只放当前一首 + 预取的一首；
+///   期间 `currentStream` 非 nil（与 `currentStation` 互斥），不能插队、编辑队列、随机、重复、点歌跳转。
 @MainActor
 @Observable
 final class PlayerCoordinator {
@@ -134,6 +136,9 @@ final class PlayerCoordinator {
     private(set) var isRestoredSnapshot = false
     /// 引擎队列是电台时为该电台（界面显示"正在播放电台"），播歌曲列表时为 nil。跟随引擎状态（`EngineState.station`）。
     private(set) var currentStation: StationItem?
+    /// 正在播放个性化流（`play(stream:)`）时为它的名称与是否正在挑下一首（界面显示“正在播放：猜你喜欢”），否则为 nil。
+    /// 与 `currentStation` 互斥（流的队列是普通歌曲）；改播别的（列表、电台、另一个流）或流播完没有更多时变回 nil。
+    private(set) var currentStream: PlaybackStreamInfo?
 
     /// 播放活动观察者（收听日志用，见 `PlaybackActivity`），默认 nil，只有一个槽。
     /// 挂在协调器上（引擎的 `onStateChange` 归协调器自己用），换引擎（`replaceEngine`）后照常发出。
@@ -165,6 +170,8 @@ final class PlayerCoordinator {
     nonisolated static let unknownTrackPrefix = "engine-entry:"
     /// 待恢复队列（还没交给引擎）里条目 id 的前缀。
     nonisolated static let pendingEntryPrefix = "restored-"
+    /// 个性化流一次预取最多向提供者要这么多次（返回的曲目不可播放、加入引擎失败时再要）。
+    nonisolated static let streamFetchAttempts = 3
 
     // MARK: 依赖
 
@@ -209,6 +216,12 @@ final class PlayerCoordinator {
     @ObservationIgnored private var ownsSnapshot = false
     /// 在播的引擎条目：发出过 started / resumed，之后没有停止、也没有被本 App 的切歌命令结束。区分继续与换曲用。
     @ObservationIgnored private var activityEntryID: String?
+    /// 个性化流的会话（`play(stream:)`）；nil 时不在流模式。
+    @ObservationIgnored private var stream: StreamSession?
+    @ObservationIgnored private var streamSerial = 0
+
+    /// 个性化流进行中的预取（向提供者要下一首并追加到引擎队列末尾）。单测可等待它完成。
+    var streamPrefetch: Task<Void, Never>? { stream?.fetch }
 
     /// 是否在按间隔刷新进度（单测用）。
     var isTrackingProgress: Bool { progressTick != nil }
@@ -285,6 +298,8 @@ final class PlayerCoordinator {
         // 换新列表 = 切歌：新队列开播时按 started 发出，不当作自然换曲。没换成（仍是原条目）时恢复。
         let observedEntryID = activityEntryID
         activityEntryID = nil
+        // 改播列表：退出个性化流（通知提供者 stopped）。新队列建立失败时引擎里流的条目按普通列表继续。
+        exitStream(reason: .stopped)
         do {
             try await engine.setQueue(playable, startAt: playableStart, position: 0)
             guard isCurrent(generation) else { return }
@@ -318,6 +333,7 @@ final class PlayerCoordinator {
         // 换成电台 = 切歌：电台的第一首按 started 发出。没换成（仍是原条目）时恢复。
         let observedEntryID = activityEntryID
         activityEntryID = nil
+        exitStream(reason: .stopped)
         do {
             try await engine.setQueue(station: station)
             guard isCurrent(generation) else { return }
@@ -327,6 +343,60 @@ final class PlayerCoordinator {
             if isCurrent(generation), activityEntryID == nil, engine.state.currentEntryID == observedEntryID {
                 activityEntryID = observedEntryID
             }
+            handlePlaybackError(error, generation, request)
+        }
+    }
+
+    /// 个性化流：向 `provider` 要第一首 → 引擎队列只放它并开播 → 立即再要一首追加到队尾（自然播完能无缝接上）。
+    /// 之后每换到新条目：通知上一首结束（本 App 的“下一首”为 skipped，自然播完为 finished，见 `PlaybackStreamEndReason`）
+    /// 与新一首开始，引擎里没有待播时再要一首；“上一首”回到本次播过的条目，不额外要。
+    /// 提供者返回 nil：第一首就没有时不开播，播放中没有更多时播完已有的就停下，都提示 `streamExhausted`。
+    /// 与其他开播命令一样会被新命令取代、失败后可 `retry()`；改播别的（列表、电台、另一个流）时退出流模式并通知提供者 stopped。
+    /// 流里不随机、不重复（进入时关掉），不能插队、删除、移动、点歌跳转（见 `QueueEditingPolicy`）。
+    /// 快照只存当前一首（不存预取的待播），冷启动恢复为普通单曲、不恢复流模式（提供者不写入快照）。
+    func play(stream provider: any PlaybackStreamProvider) async {
+        let generation = beginPlaybackCommand()
+        let request = PlayRequest.stream(provider)
+        await refreshSubscriptionIfNeeded()
+        guard isCurrent(generation) else { return }
+        guard auth.isAuthorized else {
+            fail(.notAuthorized, generation, request)
+            return
+        }
+        let first = await provider.nextTrack()
+        guard isCurrent(generation) else { return }
+        guard let first else {
+            fail(.streamExhausted, generation, request)
+            return
+        }
+        if let error = playabilityError(for: first) {
+            fail(error, generation, request)
+            return
+        }
+        knownTracks = Dictionary(queue.map { ($0.track.id, $0.track) }, uniquingKeysWith: { first, _ in first })
+        knownTracks[first.id] = first
+        cancelRestorePreparation()
+        seekHold = nil
+        log.info(.player, "play stream")
+        let observedEntryID = activityEntryID
+        activityEntryID = nil
+        // 换掉之前的流（含同一个提供者重开）。新流在引擎队列换成它之后才生效（`engageStream`）。
+        exitStream(reason: .stopped)
+        let session = beginStream(provider)
+        do {
+            try await engine.setQueue([first], startAt: 0, position: 0)
+            // 引擎队列已是这个流（即使这条命令已被暂停取代）。
+            if stream === session { engageStream(session) }
+            guard isCurrent(generation) else { return }
+            try await engine.play()
+            finishPlaybackCommand(generation)
+            syncStream()
+        } catch {
+            if isCurrent(generation), activityEntryID == nil, engine.state.currentEntryID == observedEntryID {
+                activityEntryID = observedEntryID
+            }
+            // 队列没换成：引擎里还是旧队列，放弃这个流。
+            if stream === session, !session.isEngaged { closeStream(session) }
             handlePlaybackError(error, generation, request)
         }
     }
@@ -349,6 +419,8 @@ final class PlayerCoordinator {
             await play(tracks, startAt: startIndex)
         case let .station(station)?:
             await play(station: station)
+        case let .stream(provider)?:
+            await play(stream: provider)
         case .resume?, nil:
             await resume()
         }
@@ -359,6 +431,10 @@ final class PlayerCoordinator {
         beginUserCommand()
         if pendingRestore != nil {
             stepPendingRestore(forward: true)
+            return
+        }
+        if let session = stream, session.isEngaged {
+            await skipStreamToNext(session)
             return
         }
         endActivityEntry(with: .skippedToNext)
@@ -389,6 +465,10 @@ final class PlayerCoordinator {
             schedulePersist()
             return
         }
+        // 个性化流回到之前播过的条目：当前这首按 stopped 结束（不是跳过）；不额外预取（后面已有待播）。
+        if let session = stream, session.isEngaged, (engine.state.currentIndex ?? 0) > 0 {
+            endStreamTrack(session, reason: .stopped, playedSeconds: currentTime)
+        }
         do {
             try await engine.skipToPrevious()
         } catch {
@@ -396,6 +476,7 @@ final class PlayerCoordinator {
         }
         reportStartIfPlaying()
         syncPosition()
+        syncStream()
     }
 
     /// 队列里点歌（PRD FR-PL-02）：跳到条目 `entryID` 的开头并播放；队列的条目与顺序不变。
@@ -407,6 +488,10 @@ final class PlayerCoordinator {
     func playEntry(id entryID: String) async {
         guard currentStation == nil else {
             log.error(.player, "playEntry ignored: station queue")
+            return
+        }
+        guard !isStreamEngaged else {
+            log.error(.player, "playEntry ignored: stream queue")
             return
         }
         if var pending = pendingRestore {
@@ -479,6 +564,10 @@ final class PlayerCoordinator {
     /// 打开或关闭随机播放（当前曲目不动，其余打乱；关闭时恢复原顺序）。
     func toggleShuffle() {
         beginUserCommand()
+        guard !isStreamEngaged else {
+            log.error(.player, "shuffle ignored: stream queue")
+            return
+        }
         let enabled = !shuffle
         pendingRestore?.shuffle = enabled
         engine.setShuffle(enabled)
@@ -488,6 +577,10 @@ final class PlayerCoordinator {
     /// 重复模式按 不重复 → 列表循环 → 单曲循环 → 不重复 切换。
     func cycleRepeat() {
         beginUserCommand()
+        guard !isStreamEngaged else {
+            log.error(.player, "repeat ignored: stream queue")
+            return
+        }
         let next: RepeatMode = switch repeatMode {
         case .off: .all
         case .all: .one
@@ -513,6 +606,10 @@ final class PlayerCoordinator {
     /// 从队列移除一项。当前曲目不能移除；条目已不在队列里时不做事（都只记日志，界面不应对当前曲目提供删除）。
     func removeFromQueue(_ item: QueueItem) {
         beginUserCommand()
+        guard !isStreamEngaged else {
+            log.error(.player, "remove ignored: stream queue")
+            return
+        }
         if var pending = pendingRestore {
             guard let index = pending.entries.firstIndex(where: { $0.item.entryID == item.entryID }),
                   index != pending.currentIndex
@@ -538,6 +635,10 @@ final class PlayerCoordinator {
     /// 条目已不在队列里时停下并重新读取引擎状态（只记日志）。
     func moveQueue(from source: IndexSet, to destination: Int) {
         beginUserCommand()
+        guard !isStreamEngaged else {
+            log.error(.player, "move ignored: stream queue")
+            return
+        }
         if var pending = pendingRestore {
             let currentID = pending.entries[pending.currentIndex].item.entryID
             pending.entries = Self.reordered(pending.entries, moving: source, to: destination)
@@ -639,6 +740,7 @@ final class PlayerCoordinator {
         tickCount = 0
         persistDebounce?.cancel()
         persistDebounce = nil
+        exitStream(reason: .stopped)
 
         let oldEngine = engine
         oldEngine.onStateChange = nil
@@ -672,12 +774,14 @@ final class PlayerCoordinator {
     private nonisolated enum PlayRequest {
         case tracks([TrackItem], startIndex: Int)
         case station(StationItem)
+        case stream(any PlaybackStreamProvider)
         case resume
 
         var logName: String {
             switch self {
             case .tracks: "play"
             case .station: "playStation"
+            case .stream: "playStream"
             case .resume: "resume"
             }
         }
@@ -743,6 +847,13 @@ final class PlayerCoordinator {
         guard currentStation == nil else {
             lastError = .stationQueueNotEditable
             log.error(.player, "insert failed: \(PlayerError.stationQueueNotEditable.logCode)")
+            return
+        }
+        // 个性化流的下一首由提供者现场挑选：同样拒绝，提示按流的名称（“猜你喜欢播放中不能插队”）。
+        if let session = stream, session.isEngaged {
+            let error = PlayerError.streamQueueNotEditable(session.provider.title)
+            lastError = error
+            log.error(.player, "insert failed: \(error.logCode)")
             return
         }
         await refreshSubscriptionIfNeeded()
@@ -879,6 +990,7 @@ final class PlayerCoordinator {
     private func apply(_ state: EngineState) {
         let previousStatus = lastEngineStatus
         let previousEntryID = lastEngineEntryID
+        let previousPosition = position
         lastEngineStatus = state.status
         lastEngineEntryID = state.currentEntryID
         let wasActive = previousStatus.map(Self.isActive) ?? false
@@ -916,6 +1028,7 @@ final class PlayerCoordinator {
         }
         if pendingRestore == nil {
             reportActivity(wasActive: wasActive, state: state)
+            syncStream(wasActive: wasActive, lastPosition: previousPosition)
         }
     }
 
@@ -1385,6 +1498,215 @@ final class PlayerCoordinator {
         return remaining
     }
 
+    // MARK: 内部：个性化流
+
+    /// 个性化流的一次会话（`play(stream:)` 到退出）。
+    @MainActor
+    private final class StreamSession {
+        let serial: Int
+        let provider: any PlaybackStreamProvider
+        /// 引擎队列已换成这个流（`setQueue` 成功之后）；之前引擎里还是旧队列，引擎回调不归它管。
+        var isEngaged = false
+        /// 已通知开始（`trackDidStart`）、还没通知结束的引擎条目与曲目。
+        var startedEntryID: String?
+        var startedTrack: TrackItem?
+        /// 进行中的预取。
+        var fetch: Task<Void, Never>?
+        /// 提供者上次返回 nil（或连续取不到能播的）：不再自动预取；点下一首、队列播完时再问一次。
+        var isExhausted = false
+        /// 队列播完时下一首还没取到：取到后接着播放，取不到就结束流模式并提示。
+        var continuesWhenFetched = false
+
+        init(serial: Int, provider: any PlaybackStreamProvider) {
+            self.serial = serial
+            self.provider = provider
+        }
+    }
+
+    private var isStreamEngaged: Bool { stream?.isEngaged == true }
+
+    /// 引擎当前条目之后是否还有待播的条目。
+    private var hasUpcomingEntry: Bool {
+        let state = engine.state
+        guard let index = state.currentIndex else { return false }
+        return index + 1 < state.entries.count
+    }
+
+    private func beginStream(_ provider: any PlaybackStreamProvider) -> StreamSession {
+        streamSerial += 1
+        let session = StreamSession(serial: streamSerial, provider: provider)
+        stream = session
+        return session
+    }
+
+    /// 引擎队列已换成这个流：显示流模式（`currentStream`），关掉随机与重复（下一首由提供者挑选），按引擎现状通知开始、预取。
+    private func engageStream(_ session: StreamSession) {
+        session.isEngaged = true
+        currentStream = PlaybackStreamInfo(title: session.provider.title, isFetchingNext: false)
+        log.info(.player, "stream engaged (#\(session.serial))")
+        if engine.state.shuffle { engine.setShuffle(false) }
+        if engine.state.repeatMode != .off { engine.setRepeatMode(.off) }
+        syncStream()
+    }
+
+    /// 退出流模式：通知在播（已通知开始）的那一首结束（`reason`，已播秒数取当前进度），放弃进行中的预取。不在流模式时不做事。
+    private func exitStream(reason: PlaybackStreamEndReason) {
+        guard let session = stream else { return }
+        endStreamTrack(session, reason: reason, playedSeconds: currentTime)
+        closeStream(session)
+    }
+
+    private func closeStream(_ session: StreamSession) {
+        session.fetch?.cancel()
+        session.fetch = nil
+        if stream === session { stream = nil }
+        if currentStream != nil { currentStream = nil }
+        log.info(.player, "stream closed (#\(session.serial))")
+    }
+
+    /// 通知提供者在播的那一首结束；没有通知过开始的不报。
+    private func endStreamTrack(_ session: StreamSession, reason: PlaybackStreamEndReason, playedSeconds: TimeInterval) {
+        guard let track = session.startedTrack else { return }
+        session.startedEntryID = nil
+        session.startedTrack = nil
+        session.provider.trackDidEnd(track, playedSeconds: max(0, playedSeconds), reason: reason)
+    }
+
+    /// 提供者没有更多：结束流模式并提示（`streamExhausted`，“暂时没有更多可推荐的歌”）。
+    private func finishExhaustedStream(_ session: StreamSession) {
+        log.info(.player, "stream exhausted")
+        closeStream(session)
+        lastErrorStation = nil
+        lastError = .streamExhausted
+    }
+
+    /// 按引擎状态推进流（引擎回调与流的命令之后调用，可重复调用）：
+    /// - 引擎自己换了条目（本 App 的切歌命令会先结束在播的那一首）：播放中按 finished（已播秒数取时长）、暂停中按 skipped 结束上一首；
+    /// - 引擎在播放、当前条目还没通知开始：通知开始；
+    /// - 队列播完（停在最后一首）：最后一首按 finished 结束，再向提供者要一首，取到就接着播，取不到就结束流模式并提示；
+    /// - 引擎里没有待播：预取。
+    /// `wasActive` / `lastPosition`：这次变化之前引擎是否在播放、显示的进度。
+    private func syncStream(wasActive: Bool? = nil, lastPosition: TimeInterval? = nil) {
+        guard let session = stream, session.isEngaged, pendingRestore == nil else { return }
+        let state = engine.state
+        let wasActive = wasActive ?? Self.isActive(state.status)
+        let lastPosition = lastPosition ?? position
+        if let startedID = session.startedEntryID, startedID != state.currentEntryID {
+            let startedIndex = state.entries.firstIndex { $0.id == startedID }
+            let entryDuration = startedIndex.flatMap { state.entries[$0].duration } ?? session.startedTrack?.duration
+            if let startedIndex, let currentIndex = state.currentIndex, currentIndex < startedIndex {
+                // 回到了之前的条目（锁屏 / 控制中心的“上一首”）：与本 App 的“上一首”相同，按 stopped。
+                endStreamTrack(session, reason: .stopped, playedSeconds: lastPosition)
+            } else if wasActive {
+                endStreamTrack(session, reason: .finished, playedSeconds: entryDuration ?? lastPosition)
+            } else {
+                endStreamTrack(session, reason: .skipped, playedSeconds: lastPosition)
+            }
+        }
+        if session.startedEntryID == nil, Self.isActive(state.status), let entry = state.currentEntry {
+            let item = track(for: entry)
+            session.startedEntryID = entry.id
+            session.startedTrack = item
+            session.provider.trackDidStart(item)
+        }
+        if state.status == .stopped, !hasUpcomingEntry, let startedID = session.startedEntryID, startedID == state.currentEntryID {
+            let entryDuration = state.currentEntry?.duration ?? session.startedTrack?.duration
+            endStreamTrack(session, reason: .finished, playedSeconds: entryDuration ?? lastPosition)
+            session.continuesWhenFetched = true
+            prefetchIfNeeded(session, force: true)
+            return
+        }
+        prefetchIfNeeded(session)
+    }
+
+    /// 流模式的“下一首”：引擎里没有待播时先等下一首（进行中的预取，或现在再问一次）；提供者没有更多时
+    /// 暂停在当前这首、按 skipped 结束它，退出流模式并提示。
+    private func skipStreamToNext(_ session: StreamSession) async {
+        if !hasUpcomingEntry, let fetch = prefetchIfNeeded(session, force: true) {
+            await fetch.value
+            guard stream === session else { return }
+        }
+        guard hasUpcomingEntry else {
+            let played = currentTime
+            engine.pause()
+            endStreamTrack(session, reason: .skipped, playedSeconds: played)
+            finishExhaustedStream(session)
+            return
+        }
+        endActivityEntry(with: .skippedToNext)
+        endStreamTrack(session, reason: .skipped, playedSeconds: currentTime)
+        seekHold = nil
+        do {
+            try await engine.skipToNext()
+        } catch {
+            report(error, operation: "skipToNext")
+        }
+        reportStartIfPlaying()
+        syncPosition()
+        syncStream()
+    }
+
+    /// 引擎里没有待播时向提供者要下一首（同一时间只有一次），返回进行中的预取。提供者返回过 nil 后不再自动要；
+    /// `force`（点下一首、队列播完）时再问一次（提供者听过新反馈后可能又有了）。
+    @discardableResult
+    private func prefetchIfNeeded(_ session: StreamSession, force: Bool = false) -> Task<Void, Never>? {
+        guard session.isEngaged, stream === session else { return nil }
+        if let fetch = session.fetch { return fetch }
+        guard !hasUpcomingEntry, force || !session.isExhausted else { return nil }
+        if currentStream?.isFetchingNext == false { currentStream?.isFetchingNext = true }
+        let task = Task { [weak self] () -> Void in
+            guard let self else { return }
+            await self.fetchNextStreamTrack(session)
+        }
+        session.fetch = task
+        return task
+    }
+
+    /// 向提供者要下一首并追加到引擎队列末尾。返回的曲目不可播放、加入引擎失败时再要，最多 `streamFetchAttempts` 次；
+    /// 提供者返回 nil 或都没成功记为没有更多。队列已播完（`continuesWhenFetched`）时：取到了就接着播，否则结束流模式并提示。
+    private func fetchNextStreamTrack(_ session: StreamSession) async {
+        var appended = false
+        attempts: for _ in 0 ..< Self.streamFetchAttempts {
+            let next = await session.provider.nextTrack()
+            guard stream === session, !Task.isCancelled else { return }
+            guard let next else { break attempts }
+            guard playability(of: next) == .playable else {
+                log.error(.player, "stream track not playable")
+                continue
+            }
+            knownTracks[next.id] = next
+            do {
+                try await engine.insert([next], at: .last)
+                guard stream === session else { return }
+                appended = true
+                break attempts
+            } catch is CancellationError {
+                return
+            } catch {
+                guard stream === session else { return }
+                log.error(.player, "stream insert failed: \(AppLog.code(of: error))")
+            }
+        }
+        session.fetch = nil
+        session.isExhausted = !appended
+        if currentStream?.isFetchingNext == true { currentStream?.isFetchingNext = false }
+        guard session.continuesWhenFetched else { return }
+        session.continuesWhenFetched = false
+        guard appended else {
+            finishExhaustedStream(session)
+            return
+        }
+        // 流的延续（等同引擎自己播到下一首）：从停下的最后一首换到新加的这首接着播放。用户已经重新开播（重播最后一首）时留作待播。
+        guard !Self.isActive(engine.state.status), hasUpcomingEntry else { return }
+        do {
+            try await engine.skipToNext()
+            guard stream === session else { return }
+            try await engine.play()
+        } catch {
+            report(error, operation: "streamContinue")
+        }
+    }
+
     // MARK: 内部：持久化
 
     /// 决定"队列或当前曲目是否变了"的值。
@@ -1420,6 +1742,11 @@ final class PlayerCoordinator {
             items = pending.entries.map(\.item)
             current = pending.currentIndex
             time = pending.position
+        } else if isStreamEngaged, let index = currentIndex, queue.indices.contains(index) {
+            // 个性化流只存当前一首（不存预取的待播与播过的）：冷启动恢复为普通单曲，不恢复流模式（提供者不写入快照）。
+            items = [queue[index]]
+            current = 0
+            time = currentTime
         } else {
             items = queue
             current = currentIndex

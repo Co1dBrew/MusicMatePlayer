@@ -8,6 +8,8 @@ struct ArtistDetailView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var state: DetailLoadState<ArtistDetail> = .loading
     @State private var attempt = 0
+    /// 点开的专辑（`MusicDetailButton` 写入，`.musicDetailDestination` 推入）。
+    @State private var openedAlbum: MusicDetailRoute?
 
     private let columns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 16, alignment: .top)]
 
@@ -38,7 +40,7 @@ struct ArtistDetailView: View {
                     Section {
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                             ForEach(detail.albums) { album in
-                                NavigationLink(value: MusicDetailRoute.album(album)) {
+                                MusicDetailButton(route: .album(album), selection: $openedAlbum) {
                                     CollectionCard(
                                         artwork: album.artwork,
                                         title: album.title,
@@ -47,7 +49,6 @@ struct ArtistDetailView: View {
                                         kind: String(localized: "专辑")
                                     )
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                         .padding(.vertical, 8)
@@ -65,6 +66,9 @@ struct ArtistDetailView: View {
             }
         }
         .musicListStyle()
+        // 专辑网格整个在 List 的一行里：行里放多个 NavigationLink 时点一张会把每张都推入（返回时一页页倒退），
+        // 所以卡片用 MusicDetailButton、在这里推入（见 MusicDetailRoute）。
+        .musicDetailDestination($openedAlbum)
         .navigationTitle(Text(artist.name))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: attempt) { await load() }

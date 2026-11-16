@@ -55,12 +55,15 @@ extension SelectableTrackRow where Trailing == EmptyView {
 ///
 /// - 加入队列只交可播放的曲目（`player.playNext` / `addToQueue`，队列为空时只建立队列、不开播），成功后提示并退出选择模式；
 ///   失败（`player.lastError`）由全局反馈显示，保留选择。
-/// - “加入歌单…”把选中的曲目（按 `displayedTracks` 的显示顺序）交给调用方，由调用方弹出 `AddToPlaylistSheet`。
-/// - 正在播放电台时不能插队（`QueueEditingPolicy`）：“播放下一首”“稍后播放”禁用，栏内首行小字说明“正在播放电台，不能加入队列”；“加入歌单…”照常。
+/// - “加入歌单…”把选中的曲目（按 `displayedTracks` 的显示顺序）交给调用方，由调用方决定加到哪里：资料库 / 重复歌曲页弹出
+///   `AddToPlaylistSheet`（Apple Music 歌单）；每日推荐页把按钮名改为“添加到歌单…”（`addToPlaylistTitle`），弹出 MusicMate 歌单选择器。
+/// - 正在播放电台或个性化流时不能插队（`QueueEditingPolicy`）：“播放下一首”“稍后播放”禁用，栏内首行小字说明“正在播放电台，不能加入队列”；“加入歌单…”照常。
 struct TrackSelectionBar: View {
     let selection: TrackSelectionModel
     /// 当前列表的显示顺序（决定交出去的曲目顺序）。
     let displayedTracks: [TrackItem]
+    /// 加入歌单按钮的名称（默认“加入歌单…”）。
+    var addToPlaylistTitle = String(localized: "加入歌单…")
     let onAddToPlaylist: ([TrackItem]) -> Void
 
     @Environment(PlayerCoordinator.self) private var player
@@ -69,7 +72,7 @@ struct TrackSelectionBar: View {
     @State private var isEnqueuing = false
 
     var body: some View {
-        let policy = QueueEditingPolicy(station: player.currentStation)
+        let policy = player.queueEditingPolicy
         VStack(alignment: .leading, spacing: 0) {
             if let note = policy.insertUnavailableNote {
                 Text(note)
@@ -115,7 +118,7 @@ struct TrackSelectionBar: View {
                     }
                 }
                 .disabled(!policy.allows(.insert))
-                action(String(localized: "加入歌单…"), systemImage: "text.badge.plus", showsTitle: showsTitles) {
+                action(addToPlaylistTitle, systemImage: "text.badge.plus", showsTitle: showsTitles) {
                     onAddToPlaylist(selection.selectedTracks(orderedBy: displayedTracks))
                 }
             }

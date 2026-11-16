@@ -5,6 +5,7 @@ import Testing
 struct PlayerErrorTests {
     private static let allErrors: [PlayerError] = [
         .notAuthorized, .subscriptionRequired, .notPlayable, .network, .queueEmpty, .unknown("X#1"),
+        .streamQueueNotEditable("猜你喜欢"), .streamExhausted,
     ]
 
     @Test func recoveryActions() {

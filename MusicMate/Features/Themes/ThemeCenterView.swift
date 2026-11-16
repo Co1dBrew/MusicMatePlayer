@@ -15,7 +15,7 @@ struct ThemePreviewTarget: Identifiable, Hashable {
 
 /// 主题中心（PRD 4 节）：当前主题、内置 / 已导入主题网格、导入主题包、外观模式、App 图标入口、恢复默认主题。
 /// 点卡片打开预览（`ThemePreviewView`），应用、重命名、删除都在预览里。导入面板由根视图的 `.themeImportPresenter()` 弹出。
-/// 自身不带 NavigationStack。
+/// 自身不带 NavigationStack：由设置标签推入（设置 > 外观 > 主题，`SettingsRoute`；主题不是单独的标签）。
 struct ThemeCenterView: View {
     @Environment(ThemeStore.self) private var themes
     @Environment(EntitlementStore.self) private var entitlements
@@ -25,8 +25,15 @@ struct ThemeCenterView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .body) private var cardMinWidth: CGFloat = 150
 
+    /// 推入后立即打开预览的主题（`SettingsRoute.themePreview`）；nil 不打开。
+    private let initialPreviewThemeID: String?
     @State private var previewTarget: ThemePreviewTarget? = nil
+    @State private var didOpenInitialPreview = false
     @State private var isPickingFile = false
+
+    init(initialPreviewThemeID: String? = nil) {
+        self.initialPreviewThemeID = initialPreviewThemeID
+    }
 
     var body: some View {
         ScrollView {
@@ -50,6 +57,11 @@ struct ThemeCenterView: View {
         }
         .sheet(item: $previewTarget) { target in
             ThemePreviewView(themeID: target.id)
+        }
+        .onAppear {
+            guard let initialPreviewThemeID, !didOpenInitialPreview else { return }
+            didOpenInitialPreview = true
+            previewTarget = ThemePreviewTarget(id: initialPreviewThemeID)
         }
         // 导入开始（含从其他 App 打开 .mtheme）时收起预览：根视图的导入面板要等别的 sheet 关闭后才能弹出。
         .onChange(of: themeImport.phase == .idle) { _, isIdle in

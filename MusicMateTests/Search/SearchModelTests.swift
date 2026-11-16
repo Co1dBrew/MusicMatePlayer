@@ -69,6 +69,8 @@ private final class FakeSearchRepository: MusicRepository {
     func catalogChartSongs(limit: Int) async throws -> [TrackItem] { throw MusicDataError.unavailable }
     func catalogSongs(matching term: String, limit: Int) async throws -> [TrackItem] { throw MusicDataError.unavailable }
     func songs(in item: RecommendedItem, limit: Int) async throws -> [TrackItem] { throw MusicDataError.unavailable }
+    func album(containing track: TrackItem) async throws -> AlbumItem? { throw MusicDataError.unavailable }
+    func artists(of track: TrackItem) async throws -> [ArtistItem] { throw MusicDataError.unavailable }
 }
 
 @MainActor

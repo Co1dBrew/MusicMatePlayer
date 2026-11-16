@@ -1,14 +1,15 @@
 import MusicMateCore
 import SwiftUI
 
-/// “首页”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）：继续播放、猜你喜欢、最近播放、为你推荐（1.2）。
-/// （原“今日主题推荐”区块按真机反馈 UI5 删除；原“为你推荐”下方的本地推荐入口行被“猜你喜欢”取代。）
-/// - 进入首页、下拉刷新只读数据，不发任何播放命令；只有用户点“继续播放”、某首歌或电台卡片才开播（冷启动恢复的队列保持暂停）。
-/// - “猜你喜欢”“最近播放”与“为你推荐”需要音乐权限，各自单独包一个 `MusicAccessGate`（嵌入样式：没有权限时只在该区块显示一张紧凑的说明卡片）；
+/// “首页”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）：继续播放、“猜你喜欢”/“每日推荐”两张卡片、最近播放、为你推荐（1.2）。
+/// （原“今日主题推荐”区块按真机反馈 UI5 删除；原“猜你喜欢”8 首网格与列表页按真机反馈改为一点就播的无限流。）
+/// - 进入首页、下拉刷新只读数据，不发任何播放命令；只有用户点“继续播放”、“猜你喜欢”卡片、某首歌或电台卡片才开播（冷启动恢复的队列保持暂停）。
+/// - 两张卡片（`PersonalPicksEntryCards`，与“为你推荐”页顶部共用）：“猜你喜欢”直接开播（开播中小进度、防连点），“每日推荐”推入每日推荐页；
+///   在权限门外、始终显示（每日推荐页自己有权限门，没有权限时开播由播放器提示）；宽度不够时上下排。
+/// - “最近播放”与“为你推荐”需要音乐权限，各自单独包一个 `MusicAccessGate`（嵌入样式：没有权限时只在该区块显示一张紧凑的说明卡片）；
 ///   继续播放卡片没有权限也显示；右侧有常驻“正在播放”栏（宽布局）时不显示。
-/// - “猜你喜欢”区块（`HomeGuessYouLikeSection`）显示前 8 首，“查看全部”推入详情页 `GuessYouLikeView`；状态用首页持有的 `GuessYouLikeModel`。
 /// - “为你推荐”区块（`HomeRecommendationsSection`）只显示 Apple Music 推荐第一个货架的前几项，“查看全部”推入整页 `RecommendationsView`；
-///   状态用 `RecommendationsModel`（只加载 Apple 那一块），下拉刷新与最近播放、猜你喜欢一起刷新。
+///   状态用 `RecommendationsModel`（只加载 Apple 那一块），下拉刷新与最近播放一起刷新。
 struct HomeView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(PlayerCoordinator.self) private var player
@@ -16,14 +17,12 @@ struct HomeView: View {
     /// 右侧是否显示着常驻“正在播放”栏（宽布局）。
     @Environment(\.isDockedPlayerShown) private var isDockedPlayerShown
     @State private var model = HomeModel()
-    /// “猜你喜欢”区块（需要 AppEnvironment 的服务，区块第一次加载时创建）。
-    @State private var guessYouLike: GuessYouLikeModel?
     /// “为你推荐”区块：只用到 Apple Music 推荐（`loadAppleIfNeeded()` / `refreshApple()`）。
     @State private var recommendations = RecommendationsModel()
     #if DEBUG_PANEL
-    /// `-MMDemoScreen recommendations[:empty|failed]` / `recommendations:local` / `guessYouLike` / `dailyRecommendations[:…]`：
-    /// 首页第一次出现时推入“为你推荐”整页、“猜你喜欢”页或“每日推荐”页（`local` 先写入示例收听日志，`guessYouLike` 先写入各种示例信号，
-    /// `dailyRecommendations` 再设好曲库 / 订阅的模拟并删掉每日推荐缓存）。
+    /// `-MMDemoScreen recommendations[:empty|failed|local]` / `dailyRecommendations[:…]`：
+    /// 首页第一次出现时推入“为你推荐”整页或“每日推荐”页（`local` 先写入示例收听日志，页面底部“根据你的收听”读到的就是示例记录；
+    /// `dailyRecommendations` 先写入各种示例信号、设好曲库 / 订阅的模拟并删掉每日推荐缓存）。
     /// 正式入口“查看全部”是 `NavigationLink`，不能由代码触发，所以截图钩子仍用这一处。
     @State private var demoDestination: HomeDemoDestination?
     @State private var didApplyDemoScreen = false
@@ -39,7 +38,7 @@ struct HomeView: View {
                     }
                     .padding(.horizontal)
                 }
-                HomeGuessYouLikeSection(model: $guessYouLike)
+                PersonalPicksEntryCards()
                 recentlyPlayed
                 HomeRecommendationsSection(model: recommendations)
             }
@@ -57,7 +56,6 @@ struct HomeView: View {
         .navigationDestination(item: $demoDestination) { destination in
             switch destination {
             case .recommendations: RecommendationsView()
-            case .guessYouLike: GuessYouLikeView()
             case .dailyRecommendations: DailyRecommendationsView()
             }
         }
@@ -74,20 +72,14 @@ struct HomeView: View {
         switch AppDemoScreen.fromLaunchArguments() {
         case let .recommendations(mode)?:
             environment.prepareRecommendationsDemo(mode)
-            guard mode.opensGuessYouLike else {
+            guard mode.writesSampleListeningLog else {
                 demoDestination = .recommendations
                 return
             }
-            // local：原“根据本地规则”卡片已移到“猜你喜欢”页底部的“按主题”；示例收听日志写完再推入，页面读到的就是示例记录。
+            // local：示例收听日志写完再推入，页面底部“根据你的收听”读到的就是示例记录。
             Task {
                 await environment.prepareLocalRecommendationsDemo()
-                demoDestination = .guessYouLike
-            }
-        case .guessYouLike?:
-            // 两个开关、示例收听日志 / 搜索 / 识曲 / 收藏写完再推入。
-            Task {
-                await environment.prepareGuessYouLikeDemo()
-                demoDestination = .guessYouLike
+                demoDestination = .recommendations
             }
         case let .dailyRecommendations(mode)?:
             // 示例信号、曲库 / 订阅的模拟设好、旧缓存删掉后再推入，页面第一次 `load()` 就当场生成。
@@ -115,7 +107,7 @@ struct HomeView: View {
         }
     }
 
-    /// 下拉刷新：继续播放卡片直接读播放器，随时是新的；猜你喜欢、最近播放与“为你推荐”同时重新读取（各自保留旧内容到新结果回来）。
+    /// 下拉刷新：继续播放卡片直接读播放器，随时是新的；最近播放与“为你推荐”同时重新读取（各自保留旧内容到新结果回来）。
     /// 没有音乐权限时都不请求。
     private func refresh() async {
         let access = MusicAccessStatus.resolve(
@@ -124,19 +116,12 @@ struct HomeView: View {
             requirement: .catalog
         )
         guard !access.blocksContent else { return }
-        let home = model, recommendations = recommendations, guessYouLike = guessYouLike
-        let repository = ObjectIdentifier(environment.repository)
+        let home = model, recommendations = recommendations
         home.setRepository(environment.repository)
         recommendations.setRepository(environment.repository)
         async let recent: Void = home.refresh()
         async let picks: Void = recommendations.refreshApple()
-        async let guessed: Void = Self.refresh(guessYouLike, repository: repository)
-        _ = await (recent, picks, guessed)
-    }
-
-    /// 猜你喜欢的模型在区块第一次加载时才创建；还没有就不用刷新（区块出现时会自己加载）。
-    private static func refresh(_ model: GuessYouLikeModel?, repository: ObjectIdentifier) async {
-        await model?.refresh(repository: repository)
+        _ = await (recent, picks)
     }
 }
 
@@ -144,7 +129,6 @@ struct HomeView: View {
 /// 截图钩子推入的页面（`HomeView.applyDemoScreen()`）。
 enum HomeDemoDestination: Hashable {
     case recommendations
-    case guessYouLike
     case dailyRecommendations
 }
 #endif
@@ -240,7 +224,7 @@ private struct HomeRecentlyPlayedSection: View {
 }
 
 /// 首页横向翻看的歌曲列（每列 `rowsPerColumn` 首；`TrackRow`：点按从这首开始播放整个列表，长按 / 滑动加入队列），
-/// 已套 `VerticalToolbarShelfClip`。“最近播放”（每列 4 首，第二行艺人）与“猜你喜欢”（每列 2 首，第二行“艺人 · 理由”）共用。
+/// 已套 `VerticalToolbarShelfClip`。现在只有“最近播放”在用（每列 4 首，第二行艺人，均为默认参数）。
 struct HomeTrackCarousel: View {
     let tracks: [TrackItem]
     var rowsPerColumn = 4

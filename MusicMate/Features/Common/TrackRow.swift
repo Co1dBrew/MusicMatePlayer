@@ -25,7 +25,7 @@ enum TrackRowDetail: Hashable {
 /// - 可播性来自 `player.playability(of:)`：可播 → 点按 `player.play(tracks, startAt: index)`；
 ///   需要订阅 → 显示“需订阅”，点按打开官方订阅页（`router.presentSubscriptionOffer`）；不可播放 → 置灰、标注“不可播放”，点按给出说明。
 /// - 长按菜单、左右滑动：“下一首播放”“加入队列”（`showsQueueActions: false` 关掉，例如队列页自己定义操作）；
-///   正在播放电台时不能插队，这两项不显示（`QueueEditingPolicy`）。
+///   正在播放电台或个性化流时不能插队，这两项不显示（`QueueEditingPolicy`）。
 /// - VoiceOver 读作一个按钮（标题、艺人、专辑、可播性）；需要补充状态时在外面加 `.accessibilityValue(…)`。
 /// - 只想要外观（例如队列页自定义点按行为）用 `TrackRowLabel`。
 struct TrackRow<Trailing: View>: View {
@@ -67,7 +67,7 @@ struct TrackRow<Trailing: View>: View {
 
     var body: some View {
         let playability = player.playability(of: track)
-        let allowsInsert = QueueEditingPolicy(station: player.currentStation).allows(.insert)
+        let allowsInsert = player.queueEditingPolicy.allows(.insert)
         Button {
             activate(playability)
         } label: {

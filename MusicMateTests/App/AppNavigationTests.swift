@@ -21,7 +21,49 @@ private func makeAuth(_ state: MusicAuthService.SimulatedState) -> MusicAuthServ
 @MainActor
 struct AppRouterTests {
     @Test func tabNamesAreFixed() {
-        #expect(AppTab.allCases.map { $0.title } == ["首页", "搜索", "资料库", "主题", "设置"])
+        // 用户文档列出的四个页面标签，按标签栏顺序；主题不是标签（从设置进）。
+        #expect(AppTab.pages.map { $0.title } == ["首页", "搜索", "资料库", "设置"])
+        #expect(AppTab.pages.allSatisfy { $0.isPage })
+        // 识曲圆钮不是页面，排在最后（标签栏右侧）。
+        #expect(AppTab.allCases == AppTab.pages + [.recognize])
+        #expect(!AppTab.recognize.isPage)
+        #expect(AppTab.recognize.title == "听歌识曲")
+        #expect(AppTab.recognize.systemImage == "shazam.logo.fill")
+        #expect(!AppTab.recognize.showsMusicDetails)
+    }
+
+    @Test func openingThemeCenterSwitchesToSettingsAndQueuesRoute() {
+        let router = AppRouter(store: makeTemporaryStore(), log: AppLog())
+        router.selectedTab = .library
+        router.presentNowPlaying()
+        router.openSettings(.themeCenter)
+
+        #expect(router.selectedTab == .settings)
+        #expect(!router.isNowPlayingPresented)
+        #expect(router.takePendingSettingsRoute() == .themeCenter)
+        // 取走即清空。
+        #expect(router.takePendingSettingsRoute() == nil)
+        #expect(router.pendingSettingsRoute == nil)
+    }
+
+    @Test func openingThemePreviewQueuesPreviewRoute() {
+        let router = AppRouter(store: makeTemporaryStore(), log: AppLog())
+        router.openSettings(.themePreview(themeID: "app.musicmate.noir"))
+
+        #expect(router.selectedTab == .settings)
+        #expect(router.takePendingSettingsRoute() == .themePreview(themeID: "app.musicmate.noir"))
+        #expect(router.takePendingSettingsRoute() == nil)
+    }
+
+    @Test func repeatedSettingsRouteIsANewRequest() throws {
+        let router = AppRouter(store: makeTemporaryStore(), log: AppLog())
+        router.openSettings(.themeCenter)
+        let first = try #require(router.pendingSettingsRoute)
+        router.openSettings(.themeCenter)
+        // 同一页再打开一次也算新请求（设置根视图的 onChange 能观察到）。
+        #expect(router.pendingSettingsRoute?.id != first.id)
+        #expect(router.takePendingSettingsRoute() == .themeCenter)
+        #expect(router.takePendingSettingsRoute() == nil)
     }
 
     @Test func firstLaunchShowsOnboarding() {
@@ -277,9 +319,20 @@ struct AppDemoScreenTests {
         #expect(AppDemoScreen.fromLaunchArguments(["MusicMate", "-MMDemoScreen", "stationNowPlaying"]) == .stationNowPlaying)
         #expect(AppDemoScreen.parse("stationNowPlaying:vinyl") == nil)
         #expect(AppDemoScreen.parse("themeCenter") == .theme(.themeCenter))
+        #expect(AppDemoScreen.parse("themePreview:app.musicmate.noir") == .theme(.themePreview(themeID: "app.musicmate.noir")))
+        #expect(AppDemoScreen.parse("iconPicker") == .theme(.iconPicker))
+        #expect(AppDemoScreen.parse("importReview:/tmp/a.mtheme") == .theme(.importReview(path: "/tmp/a.mtheme")))
         #expect(AppDemoScreen.parse("unknown") == nil)
         #expect(AppDemoScreen.fromLaunchArguments(["MusicMate", "-MMDemoScreen", "main"]) == .main)
         #expect(AppDemoScreen.fromLaunchArguments(["MusicMate"]) == nil)
+    }
+
+    @Test func themeScreensOpenThroughSettings() {
+        // 主题不是标签：截图钩子都经设置导航栈推入，与“设置 > 外观 > 主题 / App 图标”同一目的地。
+        #expect(ThemeDemoScreen.themeCenter.settingsRoute == .themeCenter)
+        #expect(ThemeDemoScreen.themePreview(themeID: "app.musicmate.noir").settingsRoute == .themePreview(themeID: "app.musicmate.noir"))
+        #expect(ThemeDemoScreen.iconPicker.settingsRoute == .appIcon)
+        #expect(ThemeDemoScreen.importReview(path: "/tmp/a.mtheme").settingsRoute == .themeCenter)
     }
 
     @Test func parsesDailyRecommendationsValues() {

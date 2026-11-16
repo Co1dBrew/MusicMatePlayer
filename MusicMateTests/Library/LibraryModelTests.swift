@@ -92,6 +92,8 @@ private final class FakeLibraryRepository: MusicRepository {
     func catalogChartSongs(limit: Int) async throws -> [TrackItem] { [] }
     func catalogSongs(matching term: String, limit: Int) async throws -> [TrackItem] { [] }
     func songs(in item: RecommendedItem, limit: Int) async throws -> [TrackItem] { [] }
+    func album(containing track: TrackItem) async throws -> AlbumItem? { nil }
+    func artists(of track: TrackItem) async throws -> [ArtistItem] { [] }
 }
 
 private func makeSong(_ index: Int, genres: [String] = [], playCount: Int? = nil) -> TrackItem {

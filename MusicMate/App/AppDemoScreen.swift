@@ -28,9 +28,11 @@ import MusicMateCore
 /// - `duplicates`：假数据，切到资料库标签并推入重复歌曲页（`LibraryView` 读取；假数据里有“同一录音”与“可能重复”样例）
 /// - `recommendations[:empty|failed|local]`：假数据，切到首页标签并推入“为你推荐”整页（`HomeView` 读取）；
 ///   `empty` / `failed` 把假数据的推荐与电台设为空 / 网络错误（`MockMusicRepository.recommendationsMode`）；
-///   `local` 同 `empty`，并在推入前清空、写入示例收听日志，推入的是“猜你喜欢”页（原“根据本地规则”卡片在它底部的“按主题”）
-/// - `guessYouLike`：假数据，打开收听日志与“记录搜索与识曲记录”，清空后写入示例收听日志、示例搜索词与识曲记录，
-///   并收藏 3 首 Mock 歌（`AppEnvironment.prepareGuessYouLikeDemo()`，`HomeView` 写完再推入“猜你喜欢”页）
+///   `local` 同 `empty`，并在推入前清空、写入示例收听日志（页面底部“根据你的收听”显示本地规则卡片）
+/// - `guessYouLike` / `guessYouLikeStream[:queue]`（两者相同；原“猜你喜欢”列表页已删除）：假数据，打开收听日志与“记录搜索与识曲记录”，
+///   清空后写入示例收听日志、示例搜索词与识曲记录，并收藏 3 首 Mock 歌（`AppEnvironment.prepareGuessYouLikeDemo()`），
+///   再开播“猜你喜欢”无限流（`AppEnvironment.startGuessYouLikeStream()`，Mock 引擎不出声）后打开正在播放页（`RootView` 做）；
+///   末尾 `queue` 表示一打开就是“队列已打开”（同 `nowPlaying:…:queue`，用来确认流模式下没有“接下来”）
 /// - `dailyRecommendations[:offline|notSubscribed]`：假数据，写入与 `guessYouLike` 相同的示例信号，删掉每日推荐缓存后推入
 ///   每日推荐页（`AppEnvironment.prepareDailyRecommendationsDemo(_:)`，`HomeView` 做完再推入，页面当场生成今天的推荐）；
 ///   `offline` 让曲库取歌都按网络错误失败（`MockMusicRepository.catalogMode`）→ 只推资料库 + 离线说明；
@@ -40,7 +42,7 @@ import MusicMateCore
 ///   停在审核页（模拟模型给“最近 90 天未播放 + 播放次数 ≥ 5”与搜索词，“在资料库中挑选”“搜索”“保存为智能歌单”三个操作都有）
 /// - `personalizationInvite`：跳过首启、使用假数据，停在首页并弹出“开启个性化推荐”邀请（`PersonalizationInvitePolicy`
 ///   按启动参数强制弹出，不看也不改偏好里的 `hasShownPersonalizationInvite`；点了按钮才照常写入）
-/// - 其余值交给 `ThemeDemoScreen`（主题中心、预览、图标页、导入面板）
+/// - 其余值交给 `ThemeDemoScreen`（设置 → 主题中心、预览、图标页、导入面板；主题不是标签，都在设置标签里推入）
 ///
 ///     xcrun simctl launch <UDID> <bundle id> -MMDemoScreen main
 enum AppDemoScreen: Equatable {
@@ -63,10 +65,12 @@ enum AppDemoScreen: Equatable {
     case addToPlaylist
     case duplicates
     case recommendations(RecommendationsDemoMode)
-    /// “猜你喜欢”页（各来源都有示例信号）。
+    /// 同 `guessYouLikeStream`（不打开队列）：原“猜你喜欢”列表页已删除。
     case guessYouLike
     /// “每日推荐”页（模拟正常 / 离线 / 确认未订阅）。
     case dailyRecommendations(DailyRecommendationsDemoMode)
+    /// 正在播放页 + “猜你喜欢”无限流（各来源都有示例信号）；`showsQueue` 为 true 时一打开就显示队列。
+    case guessYouLikeStream(showsQueue: Bool = false)
     /// 自然语言选曲面板；`review` 为 true 时自动生成并停在审核页。
     case naturalSelection(review: Bool)
     /// “开启个性化推荐”邀请（值同 `PersonalizationInvitePolicy.LaunchOverride.demoScreenValue`）。
@@ -99,6 +103,14 @@ enum AppDemoScreen: Equatable {
     static func fromLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> AppDemoScreen? {
         guard let index = arguments.firstIndex(of: ThemeDemoScreen.argument), arguments.indices.contains(index + 1) else { return nil }
         return parse(arguments[index + 1])
+    }
+
+    /// 打开正在播放页时一开始就显示队列：`nowPlaying:…:queue` 与 `guessYouLikeStream:queue`（`NowPlayingView` 读取）。
+    var opensNowPlayingQueue: Bool {
+        switch self {
+        case let .nowPlaying(_, _, showsQueue), let .guessYouLikeStream(showsQueue): showsQueue
+        default: false
+        }
     }
 
     static func parse(_ value: String) -> AppDemoScreen? {
@@ -146,6 +158,8 @@ enum AppDemoScreen: Equatable {
         case "addToPlaylist": return .addToPlaylist
         case "duplicates": return .duplicates
         case "guessYouLike": return .guessYouLike
+        case "guessYouLikeStream": return .guessYouLikeStream()
+        case "guessYouLikeStream:" + nowPlayingQueueSuffix: return .guessYouLikeStream(showsQueue: true)
         case PersonalizationInvitePolicy.LaunchOverride.demoScreenValue: return .personalizationInvite
         default: return ThemeDemoScreen.parse(value).map { AppDemoScreen.theme($0) }
         }
@@ -186,7 +200,7 @@ enum RecommendationsDemoMode: String, Equatable {
     case normal
     case empty
     case failed
-    /// 本地推荐：Apple Music 推荐为空 + 推入前写入示例收听日志；推入“猜你喜欢”页（本地规则卡片在它底部的“按主题”）。
+    /// 本地推荐：Apple Music 推荐为空 + 推入前写入示例收听日志；“为你推荐”页底部“根据你的收听”显示本地规则卡片。
     case local
 
     var mockMode: MockMusicRepository.RecommendationsMode {
@@ -199,9 +213,6 @@ enum RecommendationsDemoMode: String, Equatable {
 
     /// 推入整页前先清空并写入示例收听日志（`AppEnvironment.prepareLocalRecommendationsDemo()`，会开启记录）。
     var writesSampleListeningLog: Bool { self == .local }
-
-    /// 推入“猜你喜欢”页而不是“为你推荐”整页（原 N2 卡片已移到猜你喜欢页底部）。
-    var opensGuessYouLike: Bool { self == .local }
 }
 
 /// `-MMDemoScreen dailyRecommendations:<模式>` 的模式部分：曲库取歌与订阅状态的模拟。
@@ -266,7 +277,7 @@ extension AppEnvironment {
         _ = try? await writeSampleListeningLog(seed: ListeningLogSampleGenerator.defaultSeed)
     }
 
-    /// `-MMDemoScreen guessYouLike`：切到假数据，打开收听日志与“记录搜索与识曲记录”；清空后写入示例收听日志（默认种子，会开启记录）、
+    /// `-MMDemoScreen guessYouLike` / `guessYouLikeStream[:queue]`（开播前）：切到假数据，打开收听日志与“记录搜索与识曲记录”；清空后写入示例收听日志（默认种子，会开启记录）、
     /// 示例搜索词（两位资料库艺人名 + 一个示例词）与 2 条识曲记录，再收藏 3 首 Mock 歌（已在收藏里的不动），
     /// 让猜你喜欢的摘要与理由覆盖收听、收藏、搜索、识曲各个来源。
     func prepareGuessYouLikeDemo() async {
