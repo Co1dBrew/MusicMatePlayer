@@ -61,4 +61,24 @@ protocol MusicRepository: AnyObject {
     /// 以这首歌为起点的电台；没有电台、或资料库歌曲没有曲库版本（按曲库 ID、ISRC 都找不到）时返回 nil。
     /// 曲库歌曲不存在时抛 `.notFound`。
     func trackStation(_ track: TrackItem) async throws -> StationItem?
+
+    // MARK: 曲库取歌（每日推荐用）
+    //
+    // 四个方法的结果都按 `TrackItem.id` 去重（保留先出现的，顺序不变），最多 `limit` 首（夹在 1...`CatalogSongFetch.maxLimit`）。
+    // 得到的是曲库歌曲：ref 为 catalogId + isrc，libraryId 为 nil；是否已在资料库里由调用方按 ref 比对。
+    // 转成 Core 的 `RuleTrack` 用 `TrackItem.ruleTrack`。
+
+    /// 曲库里这位艺人的热门歌曲：按名字搜曲库艺人，标准化后（`CatalogSongFetch.artistKey`）同名的优先，否则取第一个结果，
+    /// 再取它的热门歌曲（Apple Music 的 topSongs）。名字去掉首尾空白后为空（不发请求）或搜不到艺人时返回空数组。
+    func catalogTopSongs(forArtistNamed name: String, limit: Int) async throws -> [TrackItem]
+
+    /// 曲库排行榜歌曲（最常播放，所在地区的榜单），按榜单顺序。
+    func catalogChartSongs(limit: Int) async throws -> [TrackItem]
+
+    /// 按词搜曲库歌曲（与 `searchCatalog` 同一实现，只搜歌曲、按页取到 `limit`）。词去掉首尾空白后为空时返回空数组，不发请求。
+    func catalogSongs(matching term: String, limit: Int) async throws -> [TrackItem]
+
+    /// 把推荐里的专辑 / 歌单展开为歌曲（按专辑 / 歌单顺序，只含歌曲）；电台没有固定曲目，返回空数组（不发请求）。
+    /// 专辑 / 歌单不存在时抛 `.notFound`。
+    func songs(in item: RecommendedItem, limit: Int) async throws -> [TrackItem]
 }

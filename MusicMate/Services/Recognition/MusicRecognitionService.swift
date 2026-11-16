@@ -11,13 +11,23 @@ nonisolated struct RecognizedSong: Hashable, Sendable {
     var title: String
     var artistName: String
     var artworkURL: URL?
+    /// 识别结果带的流派名（ShazamKit `SHMediaItem.genres`）；没有为空。写进识曲记录（`RecognitionHistoryEntry.genreNames`）。
+    var genreNames: [String]
     /// 可播放、可收藏的曲目（识别结果带 Apple Music 曲库 ID 或 ISRC 时才有）。
     var track: TrackItem?
 
-    init(title: String, artistName: String, artworkURL: URL? = nil, catalogID: String? = nil, isrc: String? = nil) {
+    init(
+        title: String,
+        artistName: String,
+        artworkURL: URL? = nil,
+        catalogID: String? = nil,
+        isrc: String? = nil,
+        genreNames: [String] = []
+    ) {
         self.title = title
         self.artistName = artistName
         self.artworkURL = artworkURL
+        self.genreNames = genreNames
         track = TrackRef(catalogId: catalogID, isrc: isrc).map { ref in
             TrackItem(
                 id: "recognized:" + ref.preferredKey,
@@ -25,15 +35,18 @@ nonisolated struct RecognizedSong: Hashable, Sendable {
                 title: title,
                 artistName: artistName,
                 artwork: artworkURL.map { .url($0) },
+                genreNames: genreNames,
                 source: .catalog
             )
         }
     }
 
+    /// 假数据识别器用：歌名、艺人与流派取自曲目。
     init(track: TrackItem) {
         title = track.title
         artistName = track.artistName
         artworkURL = nil
+        genreNames = track.genreNames
         self.track = track
     }
 }
@@ -58,7 +71,8 @@ protocol MusicRecognizing: AnyObject {
 /// 听歌识曲的状态（悬浮按钮与识别面板读它）。
 ///
 /// - 只在用户点按后才开始听；一次识别结束（匹配、没有匹配、失败、取消）即停止使用麦克风。
-/// - 声音由 ShazamKit 在设备上转成识别特征再去匹配，本 App 不保存、不上传录音，也不记录识别历史。
+/// - 声音由 ShazamKit 在设备上转成识别特征再去匹配，本 App 不保存、不上传录音。
+/// - 识别成功时把结果交给 `onMatched`（App 里写进本机识曲记录，“记录搜索与识曲记录”关闭时不写）。
 /// - 用的是麦克风，识别的是周围环境里的音乐（不是本 App 自己正在播放的队列）。
 @MainActor
 @Observable
@@ -78,10 +92,12 @@ final class MusicRecognitionService {
     @ObservationIgnored private let log: AppLog
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private let onMatched: (@MainActor (RecognizedSong) -> Void)?
 
-    init(recognizer: any MusicRecognizing, log: AppLog) {
+    init(recognizer: any MusicRecognizing, log: AppLog, onMatched: (@MainActor (RecognizedSong) -> Void)? = nil) {
         self.recognizer = recognizer
         self.log = log
+        self.onMatched = onMatched
     }
 
     /// 开始一次识别（正在听时不重复开始）。
@@ -107,6 +123,7 @@ final class MusicRecognitionService {
             guard let self, generation == self.generation else { return }
             self.phase = outcome
             self.log.info(.music, "recognition finished: \(Self.logName(outcome))")
+            if case .matched(let song) = outcome { self.onMatched?(song) }
         }
     }
 
@@ -173,7 +190,8 @@ final class ShazamMusicRecognizer: MusicRecognizing {
                 artistName: item.artist ?? "",
                 artworkURL: item.artworkURL,
                 catalogID: item.appleMusicID,
-                isrc: item.isrc
+                isrc: item.isrc,
+                genreNames: item.genres
             )
         case .noMatch:
             return nil

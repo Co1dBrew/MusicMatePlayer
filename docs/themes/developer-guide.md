@@ -145,7 +145,7 @@ sequenceDiagram
 | 已安装主题损坏，或与当前 App 不兼容 | `ThemeLibrary.scan()` | 跳过（`skipped` 里带原因），`ThemeImportCoordinator` 记日志 `installed theme skipped`；如果它是当前主题，`register(installed:)` 切回默认主题并保存 | 主题从列表里消失，界面回到默认主题 |
 | 启动时 `activeAppearance` 文件损坏，或记录的主题、图标未知 | `ThemeStore` 初始化 | 用默认值；损坏的文件由 `JSONFileStore` 隔离为 `activeAppearance.corrupt-<UTC 时间戳>.json`。选中的是导入主题时，在 `register` 之前先按默认主题渲染，并保留这个选择 | — |
 | `apply` 传入未知 ID | `ThemeStore.apply(themeID:)` | 回退默认主题、记日志、返回 false | — |
-| Pro 失效（退款、撤销等） | `AppEnvironment.init` 里唯一的权益回调 → `themes.enforceEntitlement(isPro:)`、`icons.enforceEntitlement(isPro:)` | 当前主题需要 Pro 时切回默认主题，并设 `notice = .proThemeRevoked(themeName:)`；当前是备用图标时换回默认图标。权益还没核对完（`isDetermined == false`）时不调用，避免误回退 | 主题中心的提示条（`dismissNotice()` 关闭） |
+| Pro 失效（退款、撤销等） | `AppEnvironment.init` 里唯一的权益回调 → `themes.enforceEntitlement(isPro:)`、`icons.enforceEntitlement(isPro:)` | 当前主题需要 Pro 时把它记进 `ActiveAppearance.revertedThemeId`、切回默认主题，并设 `notice = .proThemeRevoked(themeName:)`；当前是备用图标时换回默认图标。恢复 Pro 后（同一个回调传 `isPro: true`：恢复购买、重新购买，或 StoreKit 一时没返回交易后又核对到）会自动还原原来的主题：记下的主题还在、且当前仍是默认主题（用户之后没自己换过）时换回去并撤掉提示条，图标设为跟随主题时经 `onThemeApplied` 一并换回；主题已被删除时只清掉记录，用户自己换主题也会清掉记录。权益还没核对完（`isDetermined == false`）时不调用，避免误回退 | 主题中心的提示条（`dismissNotice()` 关闭） |
 | 删除当前主题 | `ThemeImportCoordinator.delete(themeID:)` | 先 `themes.apply(默认主题)`，让“图标跟随主题”把图标换回默认，再删除目录并 `register(installed:)` | 回到默认主题 |
 | 导入失败 | `ThemeImportCoordinator` | `phase = failed`，丢弃暂存；当前主题与已安装主题都不变 | 中文原因 + 错误码 |
 | 替换中途失败或崩溃 | `ThemeLibrary` | 所有改动都是同一卷内的目录改名。下次初始化时清空 `staging/`，并处理 `backup/` 的残留：已安装目录还在就删除备份，不在就把备份改名回去 | 旧版本仍然可用 |

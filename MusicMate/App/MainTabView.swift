@@ -119,7 +119,7 @@ private struct TabContentContainer<Content: View>: View {
         HStack(spacing: 0) {
             content
                 .environment(\.isDockedPlayerShown, showsDockedPlayer)
-                // 听歌识曲：内容区右侧约三分之一高度处的圆形按钮（不放进底部标签栏）。
+                // 听歌识曲：贴在内容区右缘（可拖到左缘）半藏的侧边气泡（不放进底部标签栏）。
                 .musicRecognitionButton(scope: .content, isShown: isSelected)
             if showsDockedPlayer {
                 Group {
@@ -155,8 +155,8 @@ extension View {
     /// 标签导航栈里的页面根视图用（GAP1）：常驻栏显示时忽略 trailing 一侧的容器安全区，页面铺到常驻栏旁（页面自己的边距
     /// 留作间距），滚动指示条紧挨常驻栏；只改页面、不动 TabView，标签栏仍竖排在右侧竖条里。常驻栏不显示（iPhone、iPad 窄宽度、
     /// Duo 外屏）或不在标签里时边集合为空、不起作用。必须挂在导航栈**里面**的页面上（原因见 `TabContentContainer`）。
-    /// 已挂：五个标签的根页面（`MainTabView`）、`musicDetailDestinations()`（专辑 / 歌单 / 艺人）、为你推荐、资料库的
-    /// 智能规则 / 重复歌曲、主题中心的 App 图标页；设置、收听日志、调试面板等处的推入页未挂（仍停在常驻栏左侧 84 pt 处）。
+    /// 已挂：五个标签的根页面（`MainTabView`）、`musicDetailDestinations()`（专辑 / 歌单 / 艺人）、为你推荐、猜你喜欢、资料库的
+    /// 智能规则 / 重复歌曲、主题中心的 App 图标页，以及设置、收听日志（含记录列表）、调试面板里推入的各页。新增推入页同样要挂。
     func extendsToDockedPlayer() -> some View {
         modifier(DockedPlayerTrailingInset())
     }

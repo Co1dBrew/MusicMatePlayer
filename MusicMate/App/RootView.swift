@@ -44,6 +44,8 @@ struct RootView: View {
                     .transition(.opacity)
             case .main:
                 MainTabView()
+                    // 首次进入主界面时邀请开启个性化推荐（新装：引导完成后立即；老用户：下次启动），见 `PersonalizationInvitePolicy`。
+                    .personalizationInvitePresenter()
                     .transition(.opacity)
             }
         }
@@ -67,6 +69,16 @@ struct RootView: View {
             // 关键词由 SearchView 读取启动参数预填。
             router.forcedRootScreen = .main
             environment.useMockData = true
+            router.selectedTab = .search
+        case .searchRecents?:
+            // 打开记录开关、清空后写入示例搜索词（倒序写，最先的显示在最前），停在搜索页空查询状态（“最近搜索”）。
+            router.forcedRootScreen = .main
+            environment.useMockData = true
+            environment.personalization.setRecommendationSignalsEnabled(true)
+            try? environment.searchHistory.clearAll()
+            for query in AppDemoScreen.sampleSearchQueries.reversed() {
+                environment.searchHistory.record(query: query)
+            }
             router.selectedTab = .search
         case .library?, .smartRules?, .smartRuleEditor?, .librarySelect?, .addToPlaylist?, .duplicates?:
             // 内容种类、智能歌单、选择模式、加入歌单面板与重复歌曲页由 LibraryView 读取启动参数切换。
@@ -99,11 +111,29 @@ struct RootView: View {
             // 假数据与推荐的模拟结果在这里和 HomeView 里各设一次（都不改变已有结果，谁先执行都行）；整页由 HomeView 读取启动参数推入。
             router.forcedRootScreen = .main
             environment.prepareRecommendationsDemo(mode)
-            // 除 local 外先关掉收听日志并清空：截图不受模拟器上残留的示例记录影响（local 由 HomeView 写入示例记录）。
+            // 除 local 外先关掉收听日志并清空：截图不受模拟器上残留的示例记录影响（local 由 HomeView 写入示例记录后推入“猜你喜欢”页）。
             if mode != .local {
                 environment.listening.setEnabled(false)
                 try? await environment.listening.clearAll()
             }
+            router.selectedTab = .home
+        case .guessYouLike?:
+            // 假数据；两个开关与示例收听日志 / 搜索 / 识曲 / 收藏由 HomeView 写入（`prepareGuessYouLikeDemo()`）后再推入“猜你喜欢”页，
+            // 页面第一次计算读到的就是示例信号。
+            router.forcedRootScreen = .main
+            environment.useMockData = true
+            router.selectedTab = .home
+        case .dailyRecommendations?:
+            // 假数据；示例信号、曲库取歌 / 订阅状态的模拟与删缓存由 HomeView 做完（`prepareDailyRecommendationsDemo(_:)`）
+            // 再推入每日推荐页，页面第一次 `load()` 就按它们生成。
+            router.forcedRootScreen = .main
+            environment.useMockData = true
+            router.selectedTab = .home
+        case .personalizationInvite?:
+            // 跳过首启（不写偏好）、假数据，停在首页；邀请由主界面的 `personalizationInvitePresenter()` 按启动参数强制弹出
+            // （不看、也不改偏好里的 `hasShownPersonalizationInvite`；点了按钮才照常写入）。
+            router.forcedRootScreen = .main
+            environment.useMockData = true
             router.selectedTab = .home
         case .naturalSelection?:
             // 假数据 + 模拟模型；面板由 SearchView 在切到搜索标签后读取启动参数打开（review 时自动生成）。

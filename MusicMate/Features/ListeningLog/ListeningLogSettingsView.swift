@@ -3,6 +3,7 @@ import SwiftUI
 
 /// 设置 > 收听日志与隐私 > 收听日志（PRD FR-REC-01）：一次性邀请卡（`ListeningLogInviteCard`）、“记录收听日志”开关、
 /// 记录内容与保存方式的说明、记录条数、“查看记录”、“清除全部收听记录”（二次确认）。
+/// 末尾是“搜索与识曲记录”（`RecommendationSignalsSettingsSections`）：开关、说明、两种记录的条数与清除。
 /// 不带 NavigationStack，由设置页推入。状态在 `ListeningLogSettingsModel`；收听日志只经 `env.listening` 读写。
 struct ListeningLogSettingsView: View {
     @Environment(AppEnvironment.self) private var environment
@@ -60,6 +61,7 @@ struct ListeningLogSettingsView: View {
         // 记录（查看 / 清除）放在说明前面：说明很长，放后面要滚动才看得到入口。
         recordsSection(model)
         factsSection
+        RecommendationSignalsSettingsSections()
     }
 
     // MARK: 开关
@@ -186,4 +188,109 @@ struct ListeningLogSettingsView: View {
         }
     }
     #endif
+}
+
+/// 收听日志页末尾的“搜索与识曲记录”（“猜你喜欢 / 每日推荐”的本机偏好信号）：开关（`env.personalization`）、
+/// 说明、两种记录的条数与清除（`env.searchHistory` / `env.recognitionHistory`，各自二次确认）。
+/// 关闭开关只停止记录，已有记录保留到用户清除。
+private struct RecommendationSignalsSettingsSections: View {
+    private enum HistoryKind {
+        case search, recognition
+    }
+
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(AppRouter.self) private var router
+    @Environment(\.theme) private var theme
+
+    @State private var isConfirmingSearchClear = false
+    @State private var isConfirmingRecognitionClear = false
+    @State private var clearFailure: HistoryKind?
+
+    var body: some View {
+        let personalization = environment.personalization
+        Section {
+            Toggle(
+                isOn: Binding(
+                    get: { personalization.recommendationSignalsEnabled },
+                    set: { personalization.setRecommendationSignalsEnabled($0) }
+                ).animation(theme.motion.animation)
+            ) {
+                Label("记录搜索与识曲记录", systemImage: "sparkle.magnifyingglass")
+                    .foregroundStyle(theme.colors.textPrimary)
+            }
+            .themedFont(.body)
+            .themedListRowBackground()
+        } header: {
+            Text("搜索与识曲记录")
+        } footer: {
+            Text("开启后，MusicMate 会在本机记录你的搜索词、从搜索结果打开的内容和听歌识曲的结果，用于“猜你喜欢”和“每日推荐”。这些记录只保存在这台设备上，不会上传。关闭只停止记录，已保存的记录可以在下面清除。")
+                .themedFont(.footnote)
+                .foregroundStyle(theme.colors.textSecondary)
+        }
+        Section {
+            countRow(Text("搜索记录 \(environment.searchHistory.count) 条"), systemImage: "magnifyingglass")
+            countRow(Text("识曲记录 \(environment.recognitionHistory.count) 条"), systemImage: "shazam.logo")
+            clearButton(String(localized: "清除搜索记录"), count: environment.searchHistory.count, isConfirming: $isConfirmingSearchClear)
+                .confirmationDialog(Text("清除全部搜索记录？"), isPresented: $isConfirmingSearchClear, titleVisibility: .visible) {
+                    Button("清除搜索记录", role: .destructive) { clear(.search) }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("将删除这台设备上的全部搜索记录，无法恢复。“记录搜索与识曲记录”开关保持不变。")
+                }
+            clearButton(String(localized: "清除识曲记录"), count: environment.recognitionHistory.count, isConfirming: $isConfirmingRecognitionClear)
+                .confirmationDialog(Text("清除全部识曲记录？"), isPresented: $isConfirmingRecognitionClear, titleVisibility: .visible) {
+                    Button("清除识曲记录", role: .destructive) { clear(.recognition) }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("将删除这台设备上的全部识曲记录，无法恢复。“记录搜索与识曲记录”开关保持不变。")
+                }
+            if let clearFailure {
+                Label(
+                    clearFailure == .search ? String(localized: "清除搜索记录失败，请稍后再试。") : String(localized: "清除识曲记录失败，请稍后再试。"),
+                    systemImage: "exclamationmark.triangle"
+                )
+                .themedFont(.footnote)
+                .foregroundStyle(theme.colors.danger)
+                .themedListRowBackground()
+            }
+        }
+    }
+
+    private func countRow(_ text: Text, systemImage: String) -> some View {
+        Label { text } icon: { Image(systemName: systemImage) }
+            .themedFont(.body)
+            .foregroundStyle(theme.colors.textPrimary)
+            .themedListRowBackground()
+    }
+
+    private func clearButton(_ title: String, count: Int, isConfirming: Binding<Bool>) -> some View {
+        Button(role: .destructive) {
+            isConfirming.wrappedValue = true
+        } label: {
+            Label(title, systemImage: "trash")
+                .themedFont(.body)
+                .foregroundStyle(count > 0 ? theme.colors.danger : theme.colors.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .disabled(count == 0)
+        .themedListRowBackground()
+    }
+
+    private func clear(_ kind: HistoryKind) {
+        do {
+            switch kind {
+            case .search: try environment.searchHistory.clearAll()
+            case .recognition: try environment.recognitionHistory.clearAll()
+            }
+        } catch {
+            clearFailure = kind
+            return
+        }
+        if clearFailure == kind { clearFailure = nil }
+        router.showNotice(
+            kind == .search ? String(localized: "已清除搜索记录") : String(localized: "已清除识曲记录"),
+            systemImage: "checkmark.circle"
+        )
+    }
 }

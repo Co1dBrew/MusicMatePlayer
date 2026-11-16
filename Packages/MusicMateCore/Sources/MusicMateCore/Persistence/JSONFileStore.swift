@@ -41,10 +41,18 @@ public struct JSONFileStore: Sendable {
     }
 
     /// 编码后原子写入 `key` 对应的文件（目录不存在时先创建）。失败时抛错，原文件保持不变。
-    public func save<T: Encodable>(_ value: T, forKey key: StoreKey) throws {
+    ///
+    /// `excludedFromBackup` 为 `true` 时，写入后把这个文件标记为不随 iCloud 或电脑备份（`isExcludedFromBackup`）。
+    /// 原子写入会换掉原文件、标记随之丢失，所以要每次写入都传；标记失败不影响写入结果。
+    public func save<T: Encodable>(_ value: T, forKey key: StoreKey, excludedFromBackup: Bool = false) throws {
         let data = try Self.makeEncoder().encode(value)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try data.write(to: fileURL(forKey: key), options: .atomic)
+        var url = fileURL(forKey: key)
+        try data.write(to: url, options: .atomic)
+        guard excludedFromBackup else { return }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
     }
 
     /// 删除 `key` 对应的文件；文件本就不存在时不报错。

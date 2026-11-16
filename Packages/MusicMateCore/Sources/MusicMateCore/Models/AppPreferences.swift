@@ -13,22 +13,32 @@ public struct AppPreferences: Sendable, Hashable, Codable {
     public var listeningLogEnabled: Bool
     /// 是否显示开启听歌记录的邀请。
     public var showsListeningLogInvite: Bool
+    /// 是否记录搜索与识曲记录（"猜你喜欢"的偏好信号）。默认关闭，只在用户主动开启后记录，只存本机。
+    public var recommendationSignalsEnabled: Bool
+    /// 首次启动时的"猜你喜欢"邀请弹窗是否已经弹过。
+    public var hasShownPersonalizationInvite: Bool
 
     public init(
         hasCompletedOnboarding: Bool = false,
         listeningLogEnabled: Bool = false,
-        showsListeningLogInvite: Bool = true
+        showsListeningLogInvite: Bool = true,
+        recommendationSignalsEnabled: Bool = false,
+        hasShownPersonalizationInvite: Bool = false
     ) {
         self.hasCompletedOnboarding = hasCompletedOnboarding
         self.listeningLogEnabled = listeningLogEnabled
         self.showsListeningLogInvite = showsListeningLogInvite
+        self.recommendationSignalsEnabled = recommendationSignalsEnabled
+        self.hasShownPersonalizationInvite = hasShownPersonalizationInvite
     }
 
     private enum CodingKeys: String, CodingKey {
         case hasCompletedOnboarding, listeningLogEnabled, showsListeningLogInvite
+        case recommendationSignalsEnabled, hasShownPersonalizationInvite
     }
 
-    /// 向前兼容解码：任一字段缺失或无法识别时取该字段默认值。顶层不是 JSON 对象时仍会抛错。
+    /// 向前兼容解码：任一字段缺失或无法识别时取该字段默认值（旧版本存的 JSON 没有后加的键）。
+    /// 顶层不是 JSON 对象时仍会抛错。
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let fallback = Self.default
@@ -38,5 +48,9 @@ public struct AppPreferences: Sendable, Hashable, Codable {
             ?? fallback.listeningLogEnabled
         showsListeningLogInvite = (try? container.decodeIfPresent(Bool.self, forKey: .showsListeningLogInvite))
             ?? fallback.showsListeningLogInvite
+        recommendationSignalsEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .recommendationSignalsEnabled))
+            ?? fallback.recommendationSignalsEnabled
+        hasShownPersonalizationInvite = (try? container.decodeIfPresent(Bool.self, forKey: .hasShownPersonalizationInvite))
+            ?? fallback.hasShownPersonalizationInvite
     }
 }

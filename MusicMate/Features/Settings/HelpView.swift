@@ -64,6 +64,21 @@ nonisolated struct HelpTopic: Identifiable, Hashable, Sendable {
             answer: String(localized: "不用。播放、搜索和资料库浏览永久免费、没有广告，不受 Pro 影响。收听曲库里的歌曲需要 Apple Music 订阅。")
         ),
         HelpTopic(
+            id: "recognition",
+            question: String(localized: "听歌识曲为什么需要麦克风？识别不出来怎么办？"),
+            answer: String(localized: "识曲要“听到”周围的音乐，所以需要麦克风；只在你轻点识曲按钮时使用，一次识别结束即停止。声音在设备上转成识别特征，由系统的 ShazamKit 交给 Shazam 匹配，MusicMate 不保存、不上传录音。识别不出来时，检查网络、靠近声源、避开说话声，让音乐多放几秒再试；提示没有麦克风权限时，在系统“设置 > 隐私与安全性 > 麦克风”里打开 MusicMate，识别面板里也有前往系统设置的入口。")
+        ),
+        HelpTopic(
+            id: "picks",
+            question: String(localized: "“猜你喜欢”和“每日推荐”是怎么来的？"),
+            answer: String(localized: "两者都在本机计算，参考你的收藏和歌单、资料库里的播放次数和最近加入的内容，以及（开启时的）收听日志和搜索、识曲记录，每首都附一句推荐理由。每日推荐每天生成一次、约 30 首，当天再打开还是这一份，第二天换新；一部分来自资料库，其余用你偏好的艺人和搜索词等去 Apple Music 曲库找歌（未订阅或没有网络时只从资料库挑）。想让推荐更准，在“设置 > 收听日志与隐私 > 收听日志”打开“记录收听日志”和“记录搜索与识曲记录”，多听、多收藏或把歌加入歌单。")
+        ),
+        HelpTopic(
+            id: "history",
+            question: String(localized: "怎样查看或清除收听日志、搜索记录和识曲记录？"),
+            answer: String(localized: "在“设置 > 收听日志与隐私 > 收听日志”：轻点“查看记录”按天查看收听日志；轻点“清除全部收听记录”“清除搜索记录”或“清除识曲记录”并确认即可删除，搜索页“最近搜索”旁的“清除”也能删除搜索记录。清除时会一并删除由这些记录生成的每日推荐，下次打开时重新生成。关闭记录开关只会停止记录，已有记录会保留。这些记录只保存在本机，不随 iCloud 或电脑备份，删除 App 也会一并删除。")
+        ),
+        HelpTopic(
             id: "diagnostics",
             question: String(localized: "遇到问题怎么办？"),
             answer: String(localized: "在“设置 > 帮助 > 诊断信息”导出诊断日志，附在反馈里。诊断日志不含资料库内容和听歌记录。")

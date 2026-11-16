@@ -6,11 +6,14 @@ import SwiftUI
 struct SearchView: View {
     /// 歌曲分组收起时显示的条数。
     static let songPreviewCount = 5
+    /// “最近搜索”最多显示的个数。
+    static let recentQueryLimit = 10
 
     @Environment(AppEnvironment.self) private var environment
     @Environment(AppRouter.self) private var router
     @Environment(\.theme) private var theme
     @State private var model = SearchModel()
+    @State private var isConfirmingClearRecents = false
     /// 自然语言选曲面板（入口卡片在搜索框为空时显示）。
     @State private var naturalSelection: NaturalSelectionRequest?
     #if DEBUG_PANEL
@@ -24,7 +27,7 @@ struct SearchView: View {
         .navigationTitle(Text("搜索"))
         .musicDetailDestinations()
         .onAppear {
-            model.setRepository(environment.repository)
+            prepareModel()
             consumePendingSearch()
         }
         .onChange(of: ObjectIdentifier(environment.repository)) {
@@ -41,9 +44,14 @@ struct SearchView: View {
         #endif
     }
 
+    private func prepareModel() {
+        model.setRepository(environment.repository)
+        model.setHistory(environment.searchHistory)
+    }
+
     private func consumePendingSearch() {
         guard router.pendingSearchQuery != nil else { return }
-        model.setRepository(environment.repository)
+        prepareModel()
         model.consumePendingSearch(from: router)
     }
 
@@ -81,14 +89,19 @@ struct SearchView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 12)
                 }
-                MusicStatusView(
-                    systemImage: "magnifyingglass",
-                    title: String(localized: "搜索音乐"),
-                    message: model.scope == .catalog
-                        ? String(localized: "在 Apple Music 曲库中搜索歌曲、艺人、专辑和歌单。")
-                        : String(localized: "在你的资料库中搜索歌曲、艺人、专辑和歌单。")
-                )
-                .frame(maxHeight: .infinity)
+                let recents = recentQueries
+                if recents.isEmpty {
+                    MusicStatusView(
+                        systemImage: "magnifyingglass",
+                        title: String(localized: "搜索音乐"),
+                        message: model.scope == .catalog
+                            ? String(localized: "在 Apple Music 曲库中搜索歌曲、艺人、专辑和歌单。")
+                            : String(localized: "在你的资料库中搜索歌曲、艺人、专辑和歌单。")
+                    )
+                    .frame(maxHeight: .infinity)
+                } else {
+                    recentSearches(recents)
+                }
             }
         case .loading:
             MusicLoadingView(title: String(localized: "正在搜索…"))
@@ -121,6 +134,65 @@ struct SearchView: View {
         )
     }
 
+    // MARK: 最近搜索
+
+    /// 搜索框为空且“记录搜索与识曲记录”开启时的最近搜索词（新的在前）；开关关闭时为空（已有记录保留，只是不显示）。
+    private var recentQueries: [String] {
+        guard SearchModel.normalizedTerm(model.query) == nil, environment.personalization.recommendationSignalsEnabled else { return [] }
+        return environment.searchHistory.recentQueries(limit: Self.recentQueryLimit)
+    }
+
+    private func recentSearches(_ queries: [String]) -> some View {
+        List {
+            Section {
+                ForEach(queries, id: \.self) { term in
+                    Button { model.searchRecent(term) } label: {
+                        Label(term, systemImage: "clock.arrow.circlepath")
+                            .themedFont(.body)
+                            .foregroundStyle(theme.colors.textPrimary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(Text(term))
+                    .accessibilityHint(Text("填入并搜索"))
+                    .themedListRowBackground()
+                }
+            } header: {
+                HStack {
+                    DetailSectionHeader(title: String(localized: "最近搜索"))
+                    Spacer(minLength: 8)
+                    Button { isConfirmingClearRecents = true } label: {
+                        Text("清除")
+                            .themedFont(.callout, weight: .semibold)
+                            .foregroundStyle(theme.colors.accent)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("清除最近搜索"))
+                    .confirmationDialog(Text("清除全部搜索记录？"), isPresented: $isConfirmingClearRecents, titleVisibility: .visible) {
+                        Button("清除全部搜索记录", role: .destructive) { clearRecents() }
+                        Button("取消", role: .cancel) {}
+                    } message: {
+                        Text("将删除这台设备上的全部搜索记录，无法恢复。")
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
+    }
+
+    private func clearRecents() {
+        do {
+            try environment.searchHistory.clearAll()
+        } catch {
+            router.showNotice(String(localized: "清除搜索记录失败，请稍后再试"), systemImage: "exclamationmark.triangle")
+        }
+    }
+
     // MARK: 结果
 
     private var resultsList: some View {
@@ -130,7 +202,7 @@ struct SearchView: View {
                 Section {
                     let visible = model.showsAllSongs ? results.songs.count : min(results.songs.count, Self.songPreviewCount)
                     ForEach(0 ..< visible, id: \.self) { index in
-                        TrackRow(tracks: results.songs, index: index)
+                        TrackRow(tracks: results.songs, index: index, onPlay: { model.didPlay(results.songs[index]) })
                             .themedListRowBackground()
                     }
                     songsFooter(results)
@@ -144,7 +216,7 @@ struct SearchView: View {
                         NavigationLink(value: MusicDetailRoute.artist(artist)) {
                             CollectionCard(artwork: artist.artwork, title: artist.name, size: 110, circular: true, kind: String(localized: "艺人"))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SearchResultLinkStyle { model.didOpen(.artist(artist)) })
                     }
                 } header: {
                     DetailSectionHeader(title: String(localized: "艺人"))
@@ -156,7 +228,7 @@ struct SearchView: View {
                         NavigationLink(value: MusicDetailRoute.album(album)) {
                             CollectionCard(artwork: album.artwork, title: album.title, subtitle: album.artistName, kind: String(localized: "专辑"))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SearchResultLinkStyle { model.didOpen(.album(album)) })
                     }
                 } header: {
                     DetailSectionHeader(title: String(localized: "专辑"))
@@ -168,7 +240,7 @@ struct SearchView: View {
                         NavigationLink(value: MusicDetailRoute.playlist(playlist)) {
                             CollectionCard(artwork: playlist.artwork, title: playlist.name, subtitle: playlist.curatorName, kind: String(localized: "歌单"))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SearchResultLinkStyle { model.didOpen(.playlist(playlist)) })
                     }
                 } header: {
                     DetailSectionHeader(title: String(localized: "歌单"))
@@ -235,7 +307,7 @@ struct SearchView: View {
     /// 截图钩子 `-MMDemoScreen search:<关键词>`：预填关键词并立即搜索（假数据由 `RootView` 打开）。
     private func applyDemoQuery() {
         guard case let .search(term)? = AppDemoScreen.fromLaunchArguments(), !term.isEmpty, model.query.isEmpty else { return }
-        model.setRepository(environment.repository)
+        prepareModel()
         model.query = term
         model.submit()
     }
@@ -249,4 +321,20 @@ struct SearchView: View {
         naturalSelection = NaturalSelectionRequest(initialText: AppDemoScreen.naturalSelectionText(review: review), generatesOnAppear: review)
     }
     #endif
+}
+
+/// 搜索结果里专辑 / 艺人 / 歌单卡片的链接样式：外观同 `.plain`，触发（点按、VoiceOver、键盘）时先调用 `onTrigger`
+/// （记“从搜索结果打开”），再照常推入详情页。
+private struct SearchResultLinkStyle: PrimitiveButtonStyle {
+    let onTrigger: () -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            onTrigger()
+            configuration.trigger()
+        } label: {
+            configuration.label
+        }
+        .buttonStyle(.plain)
+    }
 }

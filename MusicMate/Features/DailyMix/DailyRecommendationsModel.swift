@@ -1,0 +1,348 @@
+import Foundation
+import MusicMateCore
+import Observation
+
+/// 每日推荐的一首：显示 / 播放用的 `TrackItem` + Core 的条目（来源、是否在资料库）。
+nonisolated struct DailyRecommendationEntry: Sendable, Hashable, Identifiable {
+    var track: TrackItem
+    var item: DailyMixItem
+    /// 换到了真正的曲目（资料库快照、生成时取到的曲库歌曲或 `resolveTracks`）。为 false 时 `track` 只是用条目里的
+    /// 标题 / 艺人 / 专辑拼的占位（`isPlayable == false`，不可播放）；下次 `load()` 会再解析一次。
+    var isResolved: Bool
+
+    var id: String { item.id }
+    /// 推荐理由（中文，`DailyMixSource.message`）。
+    var reason: String { item.source.message }
+}
+
+/// 每日推荐的状态。已显示当天的内容时，重试 / 解析期间保留内容（`isWorking` 为 true），不回到 loading。
+nonisolated enum DailyRecommendationsPhase: Sendable, Equatable {
+    case idle
+    /// 正在生成或从缓存恢复（文案 `DailyRecommendationsModel.loadingMessage`）。
+    case loading
+    /// 当天的推荐（非空）；`note` 为资料库兜底 / 冷启动的说明（`DailyMixNote.message`）。
+    case loaded(entries: [DailyRecommendationEntry], day: String, note: DailyMixNote?)
+    /// 没有可推荐的歌（资料库与曲库都没有候选）：一句中文说明。
+    case unavailable(String)
+    /// 读取资料库失败：中文原因（可重试）。
+    case failed(String)
+}
+
+/// 生成每日推荐的两步纯计算（资料库可能上万首，放在主线程外）。
+nonisolated struct DailyMixPreparation: Sendable {
+    var profile: PreferenceProfile
+    /// “猜你喜欢”的排序结果（资料库部分从中挑）。
+    var local: GuessYouLikeResult
+    var queries: [DailyMixQuery]
+
+    /// 画像 → “猜你喜欢”排序（最多 `libraryLimit` 首）→ 查询规划。
+    @concurrent
+    static func prepare(signals: PreferenceSignals, now: Date, libraryLimit: Int) async -> DailyMixPreparation {
+        let profile = PreferenceProfileBuilder().build(from: signals, now: now)
+        let local = GuessYouLikeRanker().rank(profile: profile, library: signals.library, now: now, limit: libraryLimit)
+        return DailyMixPreparation(profile: profile, local: local, queries: DailyMixPlanner().plan(profile: profile))
+    }
+
+    @concurrent
+    static func compose(
+        _ prepared: DailyMixPreparation, day: String, catalog: [DailyMixCandidate], previousDay: [TrackRef],
+        catalogAllowed: Bool, note: DailyMixNote?, now: Date, targetCount: Int
+    ) async -> DailyMix {
+        DailyMixComposer().compose(
+            day: day, local: prepared.local, catalog: catalog, profile: prepared.profile, previousDay: previousDay,
+            catalogAllowed: catalogAllowed, note: note, now: now, targetCount: targetCount
+        )
+    }
+}
+
+/// 每日推荐：每天（公历日键）生成一次并缓存（`DailyRecommendationsCache`），当天再进入直接用缓存、不发曲库请求。
+///
+/// 生成：收集偏好信号 → 主线程外建画像、排“猜你喜欢”（最多 100 首，资料库部分从中挑）、规划查询 → 曲库执行查询
+/// （`DailyMixQueryRunner`：并发 4、单条 10 秒超时；已确认未订阅时不发曲库请求）→ 合并（`DailyMixComposer`，
+/// 排除前一天的歌）→ 存缓存（新的为 current，原来不是今天的 current 移为 previous）→ 换成 `TrackItem` 显示。
+/// - note：确认未订阅 `.libraryOnlyNotSubscribed`；没有一条查询成功且有网络类失败 `.libraryOnlyOffline`
+///   （也保存、显示，但当天下次 `load()` 会重新生成）；否则没有明确信号时 `.coldStart`。
+/// - 显示：资料库条目用资料库快照，曲库条目用生成时取到的 `TrackItem`；从缓存恢复（冷启动）时其余的用一次
+///   `resolveTracks` 批量解析，解析不到的保留为不可播放的占位（`DailyRecommendationEntry.isResolved == false`），下次 `load()` 再试。
+/// - 生成在模型自己的 Task 里进行：页面消失不会打断（生成完照常缓存）；同一天进行中的 `load()` 会等它完成而不重复发起；
+///   跨天或（调试）重新生成时取消旧的，generation 丢弃过期结果。
+///
+/// 界面：`.task(id: model.currentDayKey) { await model.load() }`，回前台（scenePhase 变为 active）时也调 `load()`；
+/// 当天已显示完整内容时 `load()` 只读一次缓存文件，什么也不做。
+@MainActor
+@Observable
+final class DailyRecommendationsModel {
+    /// 各项输入（注入，便于单测）。
+    struct Sources {
+        var collect: @MainActor () async -> PreferenceSignals
+        var repository: @MainActor () -> any MusicRepository
+        var isConfirmedNotSubscribed: @MainActor () -> Bool
+        /// 资料库快照里的 `TrackItem`；找不到（或快照还没读）为 nil。
+        var libraryItem: @MainActor (TrackRef) -> TrackItem?
+        /// 资料库读取失败的说明；没失败为 nil。
+        var libraryFailure: @MainActor () -> String?
+    }
+
+    /// 每天推荐几首。
+    nonisolated static let targetCount = 30
+    /// “猜你喜欢”排几首给资料库部分挑。
+    nonisolated static let libraryCandidateLimit = 100
+
+    private(set) var phase: DailyRecommendationsPhase = .idle
+    /// 正在生成或解析：已显示当天的内容时 phase 不变，界面可据此显示小的进度。
+    private(set) var isWorking = false
+
+    @ObservationIgnored private let sources: Sources
+    @ObservationIgnored private let store: JSONFileStore
+    @ObservationIgnored private let log: AppLog?
+    @ObservationIgnored private let queryTimeout: Duration
+    @ObservationIgnored private let now: @MainActor () -> Date
+    @ObservationIgnored private let currentCalendar: @MainActor () -> Calendar
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var inFlight: InFlight?
+    /// 正在显示的那份推荐；没有内容为 nil。
+    @ObservationIgnored private var shown: Shown?
+    /// 已换到的曲目（键为 `DailyMixItem.id`）：同一份推荐再显示时不再解析。
+    @ObservationIgnored private var knownTracks: [String: TrackItem] = [:]
+
+    private struct InFlight {
+        var day: String
+        var generation: Int
+        var task: Task<Void, Never>
+    }
+
+    private struct Shown {
+        var day: String
+        var itemIDs: [String]
+        var note: DailyMixNote?
+        var isComplete: Bool
+
+        func represents(_ mix: DailyMix) -> Bool {
+            day == mix.day && note == mix.note && itemIDs == mix.items.map(\.id)
+        }
+    }
+
+    /// - Parameter currentCalendar: 用户当前的日历（只取时区；日键总是公历，见 `dayKey(for:currentCalendar:)`）。
+    init(
+        sources: Sources,
+        store: JSONFileStore,
+        log: AppLog? = nil,
+        queryTimeout: Duration = DailyMixQueryRunner.defaultTimeout,
+        now: @escaping @MainActor () -> Date = { .now },
+        currentCalendar: @escaping @MainActor () -> Calendar = { .autoupdatingCurrent }
+    ) {
+        self.sources = sources
+        self.store = store
+        self.log = log
+        self.queryTimeout = queryTimeout
+        self.now = now
+        self.currentCalendar = currentCalendar
+    }
+
+    /// App 用：信号来自 `env.signalsCollector`（收集时按当前数据仓库读好资料库快照），曲目从 `env.librarySnapshot` 换回。
+    convenience init(environment: AppEnvironment) {
+        let collector = environment.signalsCollector
+        let snapshots = environment.librarySnapshot
+        let auth = environment.auth
+        self.init(
+            sources: Sources(
+                collect: { await collector.collect() },
+                repository: { environment.repository },
+                isConfirmedNotSubscribed: { auth.isConfirmedNotSubscribed },
+                libraryItem: { snapshots.snapshot?.item(for: $0) },
+                libraryFailure: { snapshots.failure?.errorDescription }
+            ),
+            store: environment.store,
+            log: environment.log
+        )
+    }
+
+    // MARK: 读取
+
+    /// 已加载的推荐；没有时为空。
+    var entries: [DailyRecommendationEntry] {
+        if case let .loaded(entries, _, _) = phase { entries } else { [] }
+    }
+
+    /// 已加载的推荐的说明；没有时为 nil。
+    var note: DailyMixNote? {
+        if case let .loaded(_, _, note) = phase { note } else { nil }
+    }
+
+    /// 现在的日键（公历 `yyyy-MM-dd`，当前时区）。界面拿它做 `.task(id:)`：跨天后重新求值即变，触发 `load()`。
+    var currentDayKey: String {
+        Self.dayKey(for: now(), currentCalendar: currentCalendar())
+    }
+
+    /// 日键总用公历、时区取 `currentCalendar` 的：用户把系统日历设成佛历 / 和历时 `Calendar.current` 的年份不同。
+    nonisolated static func dayKey(for date: Date, currentCalendar: Calendar) -> String {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = currentCalendar.timeZone
+        return DailyMixDay.key(for: date, calendar: gregorian)
+    }
+
+    nonisolated static var loadingMessage: String {
+        String(localized: "正在为你挑选今天的歌…")
+    }
+
+    nonisolated static var emptyMessage: String {
+        String(localized: "资料库和曲库里暂时都没有可推荐的歌，稍后再试试。")
+    }
+
+    // MARK: 加载
+
+    /// 进入页面、回前台、跨天时调用：当天的缓存可用就直接显示（不发曲库请求），否则生成。
+    /// 当天已显示完整内容时什么也不做；同一天的生成正在进行时等它完成。
+    func load() async {
+        let date = now()
+        let day = Self.dayKey(for: date, currentCalendar: currentCalendar())
+        if let inFlight, inFlight.day == day {
+            await inFlight.task.value
+            return
+        }
+        let cache = readCache()
+        if let mix = cache.usableMix(for: day), let shown, shown.represents(mix), shown.isComplete { return }
+        await start(day: day, now: date, cache: cache, forceGenerate: false)
+    }
+
+    #if DEBUG_PANEL
+    /// 调试用：忽略缓存重新生成今天的推荐（替换缓存里今天的那份，previous 不变）。
+    func regenerate() async {
+        let date = now()
+        let day = Self.dayKey(for: date, currentCalendar: currentCalendar())
+        await start(day: day, now: date, cache: readCache(), forceGenerate: true)
+    }
+    #endif
+
+    private func start(day: String, now date: Date, cache: DailyRecommendationsCache, forceGenerate: Bool) async {
+        inFlight?.task.cancel()
+        generation += 1
+        let current = generation
+        if !isShowingContent(for: day) { phase = .loading }
+        isWorking = true
+        let task = Task {
+            if !forceGenerate, let mix = cache.usableMix(for: day) {
+                await self.present(mix, generated: [:], generation: current)
+            } else {
+                await self.generate(day: day, now: date, cache: cache, generation: current)
+            }
+        }
+        inFlight = InFlight(day: day, generation: current, task: task)
+        await task.value
+        if inFlight?.generation == current {
+            inFlight = nil
+            isWorking = false
+        }
+    }
+
+    private func generate(day: String, now date: Date, cache: DailyRecommendationsCache, generation current: Int) async {
+        let signals = await sources.collect()
+        guard current == generation else { return }
+        if signals.library.isEmpty, let failure = sources.libraryFailure() {
+            log?.error(.music, "dailyMix library unavailable")
+            if !isShowingContent(for: day) {
+                shown = nil
+                phase = .failed(failure)
+            }
+            return
+        }
+
+        let prepared = await DailyMixPreparation.prepare(signals: signals, now: date, libraryLimit: Self.libraryCandidateLimit)
+        guard current == generation else { return }
+
+        let notSubscribed = sources.isConfirmedNotSubscribed()
+        let fetched = notSubscribed
+            ? DailyMixFetchResult.empty
+            : await DailyMixQueryRunner(repository: sources.repository(), timeout: queryTimeout).run(prepared.queries)
+        guard current == generation else { return }
+
+        let note = Self.note(notSubscribed: notSubscribed, fetched: fetched, hasExplicitSignals: prepared.profile.hasExplicitSignals)
+        let mix = await DailyMixPreparation.compose(
+            prepared, day: day, catalog: fetched.candidates, previousDay: cache.previousDayTracks(for: day),
+            catalogAllowed: !notSubscribed && fetched.succeededCount > 0, note: note, now: date, targetCount: Self.targetCount
+        )
+        guard current == generation else { return }
+
+        log?.info(
+            .music,
+            "dailyMix generated items=\(mix.items.count) queries=\(prepared.queries.count) ok=\(fetched.succeededCount) "
+                + "network=\(fetched.networkFailureCount) other=\(fetched.otherFailureCount) note=\(note?.rawValue ?? "none")"
+        )
+        // 空的不存：资料库加了歌、恢复联网后当天还能再生成。
+        if !mix.items.isEmpty { save(mix) }
+        await present(mix, generated: fetched.tracks, generation: current)
+    }
+
+    /// 确认未订阅 → 只用资料库；没有一条查询成功、且有网络类失败 → 离线兜底；否则没有明确信号 → 冷启动说明。
+    nonisolated static func note(notSubscribed: Bool, fetched: DailyMixFetchResult, hasExplicitSignals: Bool) -> DailyMixNote? {
+        if notSubscribed { return .libraryOnlyNotSubscribed }
+        if fetched.succeededCount == 0, fetched.networkFailureCount > 0 { return .libraryOnlyOffline }
+        return hasExplicitSignals ? nil : .coldStart
+    }
+
+    /// 把条目换成 `TrackItem`：生成时取到的 / 已换到的、资料库快照，其余一次 `resolveTracks`；仍换不到的用占位。
+    private func present(_ mix: DailyMix, generated: [String: TrackItem], generation current: Int) async {
+        var tracks: [TrackItem?] = mix.items.map { item in
+            let fresh = generated[item.id] ?? knownTracks[item.id]
+            return item.isInLibrary ? (sources.libraryItem(item.track) ?? fresh) : (fresh ?? sources.libraryItem(item.track))
+        }
+        let missing = tracks.indices.filter { tracks[$0] == nil }
+        if !missing.isEmpty {
+            let refs = missing.map { mix.items[$0].track }
+            let resolved = try? await sources.repository().resolveTracks(refs)
+            guard current == generation else { return }
+            if let resolved, resolved.count == refs.count {
+                for (offset, index) in missing.enumerated() { tracks[index] = resolved[offset] }
+            } else {
+                log?.error(.music, "dailyMix resolve failed count=\(refs.count)")
+            }
+        }
+
+        let entries = zip(mix.items, tracks).map { item, track in
+            DailyRecommendationEntry(track: track ?? Self.placeholder(for: item), item: item, isResolved: track != nil)
+        }
+        knownTracks = Dictionary(
+            entries.filter(\.isResolved).map { ($0.id, $0.track) }, uniquingKeysWith: { first, _ in first }
+        )
+        if entries.isEmpty {
+            shown = nil
+            phase = .unavailable(Self.emptyMessage)
+        } else {
+            shown = Shown(
+                day: mix.day, itemIDs: mix.items.map(\.id), note: mix.note, isComplete: entries.allSatisfy(\.isResolved)
+            )
+            phase = .loaded(entries: entries, day: mix.day, note: mix.note)
+        }
+    }
+
+    /// 换不到曲目时的占位：条目里的标题 / 艺人 / 专辑 / 时长，渐变占位封面，不可播放。
+    nonisolated static func placeholder(for item: DailyMixItem) -> TrackItem {
+        let ref = item.track
+        let id = (item.isInLibrary ? ref.libraryId : ref.catalogId) ?? ref.catalogId ?? ref.libraryId ?? item.id
+        return TrackItem(
+            id: id, ref: ref, title: item.title, artistName: item.artistName, albumTitle: item.albumTitle,
+            duration: item.duration, artwork: .placeholder(seed: item.id), isPlayable: false,
+            source: item.isInLibrary ? .library : .catalog
+        )
+    }
+
+    private func isShowingContent(for day: String) -> Bool {
+        guard case .loaded = phase, let shown else { return false }
+        return shown.day == day
+    }
+
+    // MARK: 缓存
+
+    private func readCache() -> DailyRecommendationsCache {
+        store.load(DailyRecommendationsCache.self, forKey: .dailyRecommendations) ?? DailyRecommendationsCache()
+    }
+
+    /// 存入时重读一次文件（另一个实例可能刚存过），按 `DailyRecommendationsCache.storing` 更新。
+    private func save(_ mix: DailyMix) {
+        do {
+            try store.save(readCache().storing(mix), forKey: .dailyRecommendations, excludedFromBackup: true)
+        } catch {
+            log?.error(.music, "dailyMix save failed")
+        }
+    }
+}

@@ -131,7 +131,7 @@ player.transition = .crossfade        // iOS 18+
 - `MusicPersonalRecommendationsRequest()`：`limit`、`offset`；`response().recommendations: MusicItemCollection<MusicPersonalRecommendation>`，每项 `id`、`title?`、`reason?`、`nextRefreshDate?`、`albums` / `playlists` / `stations`、`items`——元素是 enum `MusicPersonalRecommendation.Item`（`.album(Album)` / `.playlist(Playlist)` / `.station(Station)`，非 frozen，switch 要 `@unknown default`），不是 PlayableMusicItem，按 case 取具体类型。响应里没有“为什么为空”的字段（新账户、未订阅、地区都可能为空）。
   - 相似艺人：`artist.with([.similarArtists])` → `similarArtists: MusicItemCollection<Artist>?`；电台：`Artist.station`、`Song.station`（`with([.station])`），Album / Playlist 没有 station。资料库艺人 / 歌曲要先换成曲库对象（App：艺人用 `with(_:preferredSource: .catalog)`，歌曲按曲库 ID / ISRC 找），行为待真机（M0 C2、C3）。
   - `Station`：PlayableMusicItem、Sendable；`id`、`name`、`isLive`、`artwork?`、`playParameters?`、`stationProviderName?`、`url?`。没有 StationsRequest，按 ID 用 `MusicCatalogResourceRequest<Station>(matching: \.id, equalTo:)`；播放 `ApplicationMusicPlayer.Queue(for: [station])`。电台队列条目是否为歌曲、切歌限制待真机（M0 C4）。
-- `MusicCatalogChartsRequest(genre:kinds:types:)`：kinds `.mostPlayed/.cityTop/.dailyGlobalTop`。
+- `MusicCatalogChartsRequest(genre:kinds:types:)`：kinds `.mostPlayed/.cityTop/.dailyGlobalTop`（详见 2.7）。
 
 ### 2.4 模型字段
 - `Song`：id、title、artistName、albumTitle?、duration?、genreNames、**isrc?**、releaseDate?、artwork?、playParameters?、url?、hasLyrics、trackNumber?、discNumber?；iOS 16+：**playCount?、lastPlayedDate?、libraryAddedDate?**；关系 `.albums/.artists/.genres/.station`。
@@ -157,6 +157,22 @@ try await MusicLibrary.shared.edit(playlist, name:description:authorDisplayName:
 ### 2.6 iOS 27 新增
 - `MusicCatalogResourceResponse.item(for: MusicItemID)`（27.0）
 - `musicPicker(isPresented:title:selection:)`（27.0，_MusicKit_SwiftUI；selection 可为单个、数组或 MusicItemCollection，元素为 Song/MusicVideo/Track）
+
+### 2.7 曲库热门歌与排行榜（每日推荐的曲库取歌：`MusicRepository.catalogTopSongs` / `catalogChartSongs`；2026-11-15 核对）
+```swift
+// 没有“按名字取艺人”的请求：曲库搜索 Artist 再自己挑（App：标准化后同名的优先，否则第一个，见 CatalogSongFetch.bestArtist）
+var search = MusicCatalogSearchRequest(term: name, types: [Artist.self]); search.limit = 10
+let detailed = try await artist.with([.topSongs])        // 关系属性 Artist.topSongs → detailed.topSongs: MusicItemCollection<Song>?
+// 排行榜（iOS 16+）：init(genre: Genre? = nil, kinds: [MusicCatalogChartKind] = [.mostPlayed], types: [any MusicCatalogChartRequestable.Type])
+var charts = MusicCatalogChartsRequest(kinds: [.mostPlayed], types: [Song.self])
+charts.limit = 25                                         // limit、offset 都是 Int?；genre / kinds / types 只读，只能在 init 里给
+let response = try await charts.response()                // MusicCatalogChartsResponse：songCharts / albumCharts / playlistCharts / musicVideoCharts
+response.songCharts                                       // [MusicCatalogChart<Song>]：每项 id、kind、title、items（MusicItemCollection，可 nextBatch）
+```
+- `MusicCatalogChartKind`：`.mostPlayed` / `.cityTop` / `.dailyGlobalTop`；可请求排行榜的类型（`MusicCatalogChartRequestable`）只有 Song、Album、Playlist、MusicVideo。
+- 排行榜的请求、响应、`MusicCatalogChart` 都是 Sendable（曲库搜索的请求 / 响应不是）。
+- 按词搜歌就是 `MusicCatalogSearchRequest(types: [Song.self])`：每页上限 25，按 offset 翻页（App 复用 `searchCatalog` 的实现）。
+- 待真机：排行榜是否按账户所在地区；`limit` 的服务端上限（App 每页 25，跟随 nextBatch 取到所需条数，最多 100）；topSongs 第一批多少首、能否 nextBatch；topSongs / 排行榜里的 Song 是否都带 `isrc`、`genreNames`（缺了则与资料库比对只能靠 catalogId，流派偏好也算不进去）；同名艺人（多位同名、译名不同）时挑中的是否正确。
 
 ## 3. FoundationModels（端上模型；1.2 自然语言选曲 FR-REC-04）
 
@@ -198,3 +214,21 @@ session.prewarm(promptPrefix:)      // 预热（打开自然语言选曲输入�
 - 不用 `PrivateCloudComputeLanguageModel`（服务器端，违背“端上”）与 `Adapter`。
 - 模拟器能否用取决于宿主 Mac 的 Apple 智能，不可靠 → DEBUG_PANEL 有模拟生成器，模拟器上默认打开。
 - 模型随系统版本更新（27 SDK 里另有 `SystemLanguageModel.Variant`，App 未用）：同一描述在 26.x 与 27.x 上的输出可能不同，按 M0 N 组在真机复测；上下文窗口有限，指令 + 至多 40 个流派候选 + 200 字描述要保持精简。
+
+## 4. ShazamKit（听歌识曲，1.3 已用；`Services/Recognition/MusicRecognitionService.swift` 的 `ShazamMusicRecognizer`）
+
+```swift
+guard await AVAudioApplication.requestRecordPermission() else { … }   // AVFAudio，iOS 17+；拒绝 → MusicRecognitionError.microphoneDenied
+let session = SHManagedSession()      // iOS 17+；另有 init(catalog: SHCatalog)。会话自己开麦克风、录音、生成特征并匹配 Shazam 曲库
+let result = await session.result()   // 不 throws；返回 SHSession.Result（@frozen、Sendable）
+session.cancel()                      // 打断进行中的识别
+switch result {
+case .match(let match):               // SHMatch；App 只取 match.mediaItems.first（SHMatchedMediaItem）
+    item.title; item.artist; item.artworkURL; item.appleMusicID; item.isrc   // 都是 Optional
+case .noMatch:                        // .noMatch(SHSignature)
+case .error(let error, _):            // .error(Error, SHSignature)；App 只记错误码
+}
+```
+- `SHManagedSession` 另有 `prepare() async`（预先准备录音）、`results`（连续识别的 AsyncSequence）、`state`（@MainActor）：App 都没用。
+- 交给界面的是 `RecognizedSong`（title、artistName、artworkURL、catalogID = appleMusicID、isrc）。
+- 待真机：开发者后台给 App ID 开启 ShazamKit 服务（App Services），`NSMicrophoneUsageDescription` 已配；模拟器不能真识别（DEBUG_PANEL 下用 `MockMusicRecognizer`）；`cancel()` 后 `result()` 返回什么（App 另用 Task 取消 + `checkCancellation` 兜底）；`ApplicationMusicPlayer` 正在播放时识别，音频会话是否打断 / 压低播放；无网络、环境嘈杂时出现的是 `.noMatch` 还是 `.error`；`appleMusicID` 为 nil（Shazam 认得、Apple Music 没有）的情况有多常见。

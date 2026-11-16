@@ -6,24 +6,22 @@ import SwiftUI
 /// - 来自 Apple Music 推荐：每个货架 = 标题（没有时为“为你推荐”）+ 推荐理由 + 来源标签 + 横向卡片（专辑 / 歌单 → 详情页，
 ///   电台 → 播放）。返回空时说明可能与地区、账号或推荐还在生成有关，不说成“你没有偏好”。
 /// - 相似艺人（→ 艺人详情）与电台（→ 播放）：以最近播放为种子，种子拿不到或返回空时整块不显示。
-/// - 根据本地规则（N2，`LocalRecommendationsSection` + `LocalRecommendationsModel`）：Apple Music 推荐有结果（或失败）后才开始
-///   读收听日志与资料库快照、在主线程外计算；日志未开启 / 数据不足时只给说明（或一次性邀请），不编造卡片。
+/// - 最上方两张入口卡片（`PersonalPicksEntryCards`）：“猜你喜欢”（推入 `GuessYouLikeView`）与“每日推荐”（推入 `DailyRecommendationsView`）。
+///   原“根据本地规则”部分（N2，`LocalRecommendationsSection`）已移到猜你喜欢页底部的“按主题”。
 ///
-/// 进入、下拉刷新只读数据，不发播放命令；只有用户点电台卡片、本地推荐的歌曲或“播放”才开播（播放错误由 AppFeedbackHost 统一弹出）。
+/// 进入、下拉刷新只读数据，不发播放命令；只有用户点电台卡片才开播（播放错误由 AppFeedbackHost 统一弹出）。
 struct RecommendationsView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var model = RecommendationsModel()
-    /// 本地推荐（需要 AppEnvironment 的服务，页面第一次出现时创建）。
-    @State private var local: LocalRecommendationsModel?
 
     var body: some View {
         MusicAccessGate(requirement: .catalog) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
+                    PersonalPicksEntryCards()
                     AppleRecommendationsSection(model: model)
                     SimilarArtistsSection(model: model)
                     SeededStationsSection(model: model)
-                    localRecommendationsSection
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 12)
@@ -33,53 +31,17 @@ struct RecommendationsView: View {
             .refreshable {
                 model.setRepository(environment.repository)
                 await model.refresh()
-                // 本地推荐排在 Apple 部分之后重算：重读收听日志，资料库快照在 10 分钟内沿用缓存。
-                await local?.refresh(from: environment.repository)
             }
             .themedBackground()
             .task(id: ObjectIdentifier(environment.repository)) {
-                if local == nil { local = LocalRecommendationsModel(environment: environment) }
                 model.setRepository(environment.repository)
                 await model.loadIfNeeded()
-            }
-            // 挂在始终存在的滚动视图上（本地部分“等待中”时不显示任何内容，挂在它上面不会触发）。
-            .task(id: localTrigger) {
-                guard localTrigger.isAppleSettled, let local else { return }
-                await local.loadIfNeeded(from: environment.repository)
             }
         }
         .navigationTitle(Text("为你推荐"))
         // 首页“查看全部”与截图钩子都推入本页，在页面里挂一次（常驻栏旁铺满，GAP1）。
         .extendsToDockedPlayer()
     }
-
-    /// 根据本地规则（N2）：卡片的来源标签为 `RecommendationSourceBadge(source: .localRules)`。
-    @ViewBuilder
-    private var localRecommendationsSection: some View {
-        if let local {
-            LocalRecommendationsSection(model: local)
-        }
-    }
-
-    /// 本地推荐什么时候（重新）检查要不要计算：Apple Music 推荐有结果后、换数据仓库、收听日志开关变化（如在邀请卡上开启）、
-    /// 日志内容变化（清空收听记录等，`changeToken`）。页面不可见时的变化等下次出现（`.task` 重新执行）再检查。
-    private var localTrigger: LocalRecommendationsTrigger {
-        LocalRecommendationsTrigger(
-            hasModel: local != nil,
-            repository: ObjectIdentifier(environment.repository),
-            isAppleSettled: LocalRecommendationsModel.isReady(after: model.applePhase),
-            isListeningLogEnabled: environment.listening.isEnabled,
-            listeningLogChange: environment.listening.changeToken
-        )
-    }
-}
-
-private struct LocalRecommendationsTrigger: Equatable {
-    var hasModel: Bool
-    var repository: ObjectIdentifier
-    var isAppleSettled: Bool
-    var isListeningLogEnabled: Bool
-    var listeningLogChange: Int
 }
 
 // MARK: - 来自 Apple Music 推荐

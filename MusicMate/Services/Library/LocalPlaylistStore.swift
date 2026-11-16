@@ -20,6 +20,7 @@ nonisolated struct LocalPlaylist: Codable, Hashable, Identifiable, Sendable {
         var durationSeconds: TimeInterval?
         /// 只保存能直接下载的封面地址。
         var artworkURL: URL?
+        /// 加入时间（加入时写当前时间）。
         var addedAt: Date
 
         /// 播放、显示用的曲目（交给播放器后由引擎按 `ref` 解析）。
@@ -90,6 +91,8 @@ final class LocalPlaylistStore {
     private(set) var playlists: [LocalPlaylist] = []
     /// 快速收藏的目标歌单；nil 表示还没选（第一次收藏时自动新建）。
     private(set) var favoritesPlaylistID: UUID?
+    /// 歌单或快速收藏目标变了就加 1（每次保存成功后）；“猜你喜欢”的信号汇总（`PreferenceSignalsCollector`）观察它。
+    private(set) var changeToken = 0
 
     @ObservationIgnored private let store: JSONFileStore
     @ObservationIgnored private let log: AppLog
@@ -268,6 +271,7 @@ final class LocalPlaylistStore {
         }
         playlists = state.playlists
         favoritesPlaylistID = state.favoritesPlaylistID
+        changeToken &+= 1
     }
 
     private nonisolated static func entry(for track: TrackItem, at date: Date) -> LocalPlaylist.Entry {

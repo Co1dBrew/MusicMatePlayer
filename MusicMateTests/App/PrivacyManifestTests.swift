@@ -29,12 +29,23 @@ struct PrivacyManifestTests {
     /// 隐私说明页覆盖约定的几项（访问的数据、本机处理、无广告与统计、诊断日志、收听日志、自然语言选曲、导入主题），且不含任何网址。
     @Test func privacyStatementCoversRequiredTopicsWithoutURLs() {
         let ids = Set(PrivacyStatementItem.all.map(\.id))
-        #expect(ids.isSuperset(of: ["access", "local", "ads", "diagnostics", "listeningLog", "naturalSelection", "themes", "recognition", "localPlaylists"]))
+        #expect(ids.isSuperset(of: [
+            "access", "local", "ads", "diagnostics", "listeningLog", "searchAndRecognitionHistory", "recommendations",
+            "naturalSelection", "themes", "recognition", "localPlaylists",
+        ]))
         let recognition = PrivacyStatementItem.all.first { $0.id == "recognition" }
         #expect(recognition?.detail.contains("麦克风") == true)
         #expect(recognition?.detail.contains("不保存、不上传录音") == true)
+        #expect(recognition?.detail.contains("不保留识别历史") == false)
         let listeningLog = PrivacyStatementItem.all.first { $0.id == "listeningLog" }
         #expect(listeningLog?.detail.contains("设置 > 收听日志与隐私 > 收听日志") == true)
+        #expect(listeningLog?.detail.contains("默认关闭；首次启动时会询问你是否开启") == true)
+        let signals = PrivacyStatementItem.all.first { $0.id == "searchAndRecognitionHistory" }
+        #expect(signals?.detail.contains("默认关闭") == true)
+        #expect(signals?.detail.contains("只保存在本机") == true)
+        let recommendations = PrivacyStatementItem.all.first { $0.id == "recommendations" }
+        #expect(recommendations?.detail.contains("不申请通知权限") == true)
+        #expect(recommendations?.detail.contains("不会离开这台设备") == true)
         let naturalSelection = PrivacyStatementItem.all.first { $0.id == "naturalSelection" }
         #expect(naturalSelection?.detail.contains("端上模型") == true)
         #expect(naturalSelection?.detail.contains("不会上传") == true)

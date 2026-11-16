@@ -6,13 +6,13 @@ import SwiftUI
 nonisolated enum MusicRecognitionButtonScope: Sendable {
     /// 整个窗口：系统把标签栏摆成竖向栏（iPhone Duo 内屏横持等）时用，按钮放进屏幕一侧的那条竖条里、标签栏上方。
     case window
-    /// 标签内容区：没有竖向栏时用，按钮在内容右侧。
+    /// 标签内容区：没有竖向栏时用，贴在内容区左 / 右缘的侧边气泡（可拖动换边，见 `MusicRecognitionEdgeBubbleLayer`）。
     case content
 }
 
 extension View {
-    /// 叠一个圆形的“听歌识曲”按钮，约在三分之一高度处（独立于标签栏）。
-    /// 有竖向栏时只有 `.window` 那一层显示（在竖条里），没有时只有 `.content` 那一层显示（内容区右侧），两层都要挂。
+    /// 叠一个“听歌识曲”按钮（独立于标签栏）：`.window` 层是竖条里约三分之一高度处的圆按钮，`.content` 层是贴边的侧边气泡。
+    /// 有竖向栏时只有 `.window` 那一层显示（在竖条里），没有时只有 `.content` 那一层显示（内容区边缘），两层都要挂。
     func musicRecognitionButton(scope: MusicRecognitionButtonScope, isShown: Bool = true) -> some View {
         modifier(MusicRecognitionButtonPlacement(scope: scope, isShown: isShown))
     }
@@ -72,7 +72,10 @@ private struct MusicRecognitionButtonLayer: View {
     let showsRecognition: Bool
 
     var body: some View {
-        if isShown, (verticalEdge != nil) == (scope == .window) {
+        if isShown, scope == .content, verticalEdge == nil {
+            // 没有竖向栏：贴边半藏的侧边气泡，不压住页面里的按钮。
+            MusicRecognitionEdgeBubbleLayer()
+        } else if isShown, scope == .window, verticalEdge != nil {
             GeometryReader { safe in
                 let insets = safe.safeAreaInsets
                 GeometryReader { full in

@@ -7,17 +7,42 @@
 ```
 MusicMate.xcodeproj/        手写工程（objectVersion 77，文件夹同步：往下面两个目录放文件即自动编入，不要改 pbxproj）
 MusicMate/                  App target
-  App/                      @main、AppEnvironment（依赖装配）、RootView
+  App/                      @main、AppEnvironment（依赖装配）、AppRouter、RootView、MainTabView、截图钩子 AppDemoScreen（仅 DEBUG_PANEL）
   Services/
     Player/                 PlayerCoordinator、PlaybackEngine 协议与实现
-    Music/                  MusicRepository 协议、MusicKitRepository、MockMusicRepository、授权/订阅
-    Theme/                  ThemeStore、内置主题加载
-    Store/                  EntitlementStore（StoreKit 2）
+    Music/                  MusicRepository 协议、MusicKitRepository、MockMusicRepository、授权/订阅、推荐与电台模型、曲库取歌的共用规则（CatalogSongFetch）
+    Theme/                  ThemeStore、内置主题加载、主题包导入流程（ThemeImportCoordinator）
+    Store/                  EntitlementStore（StoreKit 2）、ProFeature（Pro 门控项）
     Icons/                  AppIconManager
     Listening/              ListeningRecorder（收听日志采集，默认关闭；写入 Core 的 ListeningLogStore，只存本机）
+    Library/                资料库写入唯一入口 PlaylistWriteGateway（含 Mock）、App 创建的歌单记录、智能歌单同步与分支策略；本机歌单 LocalPlaylistStore
+    NaturalLanguage/        自然语言选曲服务：输入校验、可用性、提示词、端上模型生成（含 Mock）
+    Recognition/            听歌识曲 MusicRecognitionService（ShazamKit，含 Mock）
+    Personalization/        搜索 / 识曲记录、“记录搜索与识曲记录”开关、偏好信号汇总 PreferenceSignalsCollector（都只存本机）
     Logging/                AppLog
   DesignSystem/             Token → SwiftUI 桥接、通用组件（ArtworkView、主题背景等）
-  Features/                 Home/ Search/ Library/ NowPlaying/ Themes/ Settings/ ListeningLog/ Onboarding/ Debug/
+  Features/                 页面，一个目录一块功能：
+    Home/                   首页：继续播放卡片、猜你喜欢区块、最近播放、为你推荐区块
+    Search/                 搜索（曲库 / 资料库）、最近搜索
+    Library/                资料库四个种类与分页列表；多选（Selection/）、重复歌曲（Duplicates/）
+    Detail/                 专辑 / 歌单 / 艺人详情与路由
+    NowPlaying/             正在播放页（classic / vinyl 模板）、迷你播放条、队列
+    Adaptive/               宽布局常驻栏、半折叠、竖向栏等自适应布局
+    Themes/                 主题中心、主题预览、导入审核
+    Settings/               设置页、App 图标、诊断信息、隐私说明
+    Store/                  Pro 购买页
+    Onboarding/             首启引导与授权
+    Common/                 跨页面组件：TrackRow、权限门、全局提示、货架组件等
+    SmartRules/             智能歌单：规则列表、编辑器（即时预览）、详情、同步流程、规则求值用的资料库快照
+    ListeningLog/           收听日志设置页（含“搜索与识曲记录”分组）、邀请卡、记录列表
+    Recommendations/        “为你推荐”整页、页顶入口卡片、本地规则卡片（显示在猜你喜欢页底部）
+    NaturalSelection/       自然语言选曲：搜索页入口、输入、生成、审核
+    LocalPlaylists/         MusicMate 歌单（只存本机）：资料库里的行、详情、“添加到…”、收藏组合
+    Recognition/            听歌识曲按钮（竖条内按钮 / 侧边气泡）与识别面板
+    GuessYouLike/           猜你喜欢详情页与状态
+    DailyMix/               每日推荐：按天缓存、曲库查询、状态与页面
+    Personalization/        首次启动的“开启个性化推荐”邀请
+    Debug/                  调试面板与能力矩阵探测（整目录仅 DEBUG_PANEL）
   Resources/                Assets.xcassets（内置主题图片在 Assets.xcassets/Themes/，主题本身用 Swift 定义在 Services/Theme/BuiltInThemes.swift）
 MusicMateTests/             App 单测（Swift Testing，宿主为 App）
 Packages/MusicMateCore/     纯逻辑包：只依赖 Foundation / ImageIO / CryptoKit / ZIPFoundation

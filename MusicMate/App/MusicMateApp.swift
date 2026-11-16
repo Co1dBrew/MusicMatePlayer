@@ -21,6 +21,10 @@ struct MusicMateApp: App {
                 .environment(appEnvironment.router)
                 .environment(appEnvironment.localPlaylists)
                 .environment(appEnvironment.recognition)
+                .environment(appEnvironment.recognitionBubble)
+                .environment(appEnvironment.personalization)
+                .environment(appEnvironment.searchHistory)
+                .environment(appEnvironment.recognitionHistory)
                 .task { await appEnvironment.start() }
                 // 从文件 App / 分享菜单 / AirDrop 打开的 .mtheme（系统拷进收件箱的副本）；其他 URL 忽略。
                 .onOpenURL { url in

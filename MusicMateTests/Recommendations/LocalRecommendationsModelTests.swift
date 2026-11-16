@@ -312,21 +312,17 @@ struct LocalRecommendationsModelTests {
         )
     }
 
-    // MARK: 首页入口与截图钩子
-
-    @Test func homeEntryOnlyWhenLogIsOn() {
-        #expect(HomeLocalRecommendationsEntry.isVisible(isListeningLogEnabled: true, isListeningLogAvailable: true))
-        #expect(!HomeLocalRecommendationsEntry.isVisible(isListeningLogEnabled: false, isListeningLogAvailable: true))
-        #expect(!HomeLocalRecommendationsEntry.isVisible(isListeningLogEnabled: true, isListeningLogAvailable: false))
-        #expect(!HomeLocalRecommendationsEntry.isVisible(isListeningLogEnabled: false, isListeningLogAvailable: false))
-    }
+    // MARK: 截图钩子
 
     @Test func demoScreenParsesLocalMode() {
         #expect(AppDemoScreen.parse("recommendations:local") == .recommendations(.local))
         #expect(RecommendationsDemoMode.local.mockMode == .empty)
         #expect(RecommendationsDemoMode.local.writesSampleListeningLog)
+        // 原 N2 卡片已移到“猜你喜欢”页底部，local 推入的是猜你喜欢页。
+        #expect(RecommendationsDemoMode.local.opensGuessYouLike)
         for mode in [RecommendationsDemoMode.normal, .empty, .failed] {
             #expect(!mode.writesSampleListeningLog)
+            #expect(!mode.opensGuessYouLike)
         }
     }
 }

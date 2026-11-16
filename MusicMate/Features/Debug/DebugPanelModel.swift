@@ -12,6 +12,8 @@ final class DebugPanelModel {
     private(set) var capabilityReport: PlaylistCapabilityReport?
     /// 正在写入示例收听日志。
     private(set) var isWritingSampleListeningLog = false
+    /// 正在重新生成今天的每日推荐。
+    private(set) var isRegeneratingDailyRecommendations = false
 
     init(environment: AppEnvironment) {
         self.environment = environment
@@ -106,6 +108,32 @@ final class DebugPanelModel {
             let code = AppLog.code(of: error)
             environment.log.error(.debug, "write sample listening log failed: \(code)")
             environment.router.showNotice("写入示例收听日志失败（错误码：\(code)）", systemImage: "exclamationmark.triangle")
+        }
+    }
+
+    /// 忽略缓存重新生成今天的每日推荐（`DailyRecommendationsModel.regenerate()`：按当前数据来源生成，替换缓存里今天的那份，
+    /// 前一天的不变）；完成后用提示条显示首数或原因。每日推荐页下次出现（`load()`）时读到新的缓存。
+    func regenerateDailyRecommendations() async {
+        guard !isRegeneratingDailyRecommendations else { return }
+        isRegeneratingDailyRecommendations = true
+        defer { isRegeneratingDailyRecommendations = false }
+        let daily = DailyRecommendationsModel(environment: environment)
+        await daily.regenerate()
+        let notice = Self.dailyRegenerationNotice(for: daily.phase)
+        environment.router.showNotice(notice.message, systemImage: notice.systemImage)
+    }
+
+    /// 重新生成每日推荐后的提示条文案与图标。
+    nonisolated static func dailyRegenerationNotice(for phase: DailyRecommendationsPhase) -> (message: String, systemImage: String) {
+        switch phase {
+        case let .loaded(entries, _, _):
+            (String(localized: "已重新生成今天的每日推荐（\(entries.count) 首）"), "checkmark.circle")
+        case let .unavailable(message):
+            (String(localized: "没有生成出每日推荐：\(message)"), "exclamationmark.triangle")
+        case let .failed(reason):
+            (String(localized: "重新生成每日推荐失败：\(reason)"), "exclamationmark.triangle")
+        case .idle, .loading:
+            (String(localized: "每日推荐没有生成出来"), "exclamationmark.triangle")
         }
     }
 

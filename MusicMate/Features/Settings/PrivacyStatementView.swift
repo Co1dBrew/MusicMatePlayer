@@ -79,7 +79,17 @@ nonisolated struct PrivacyStatementItem: Identifiable, Hashable, Sendable {
         PrivacyStatementItem(
             id: "listeningLog",
             title: String(localized: "收听日志"),
-            detail: String(localized: "默认关闭，只有你打开“记录收听日志”后才会记录。它只记录在本 App 内播放的歌曲（播放不足 2 秒的不记）：歌曲的资料库或 Apple Music 曲库 ID 与 ISRC、开始播放的时间、实际收听的时长和结束方式（播完、跳过、切歌或中断），不保存歌名等文字。收听日志只保存在本机，不进入 iCloud 或电脑备份，不会上传、同步或用于广告，只保留最近 365 天、最多 5 万条，用于“为你推荐”中“根据本地规则”的推荐；导出的诊断日志不含收听日志。你可以随时在“设置 > 收听日志与隐私 > 收听日志”中关闭或清除。")
+            detail: String(localized: "默认关闭；首次启动时会询问你是否开启，只有你同意或打开“记录收听日志”后才会记录。它只记录在本 App 内播放的歌曲（播放不足 2 秒的不记）：歌曲的资料库或 Apple Music 曲库 ID 与 ISRC、开始播放的时间、实际收听的时长和结束方式（播完、跳过、切歌或中断），不保存歌名等文字。收听日志只保存在本机，不进入 iCloud 或电脑备份，不会上传、同步或用于广告，只保留最近 365 天、最多 5 万条，用于“为你推荐”中“根据本地规则”的推荐，以及“猜你喜欢”和“每日推荐”；导出的诊断日志不含收听日志。你可以随时在“设置 > 收听日志与隐私 > 收听日志”中关闭或清除。")
+        ),
+        PrivacyStatementItem(
+            id: "searchAndRecognitionHistory",
+            title: String(localized: "搜索与识曲记录"),
+            detail: String(localized: "默认关闭；首次启动时会询问你是否开启，也可以在“设置 > 收听日志与隐私 > 收听日志”中打开“记录搜索与识曲记录”。开启后，本 App 会在这台设备上记录你的搜索词、从搜索结果打开的内容和听歌识曲的结果（歌名、艺人、流派与曲库 ID），用于“猜你喜欢”和“每日推荐”。这些记录只保存在本机，不进入 iCloud 或电脑备份，不会上传或出售；关闭后不再记录，已有记录可以随时在同一页面清除。")
+        ),
+        PrivacyStatementItem(
+            id: "recommendations",
+            title: String(localized: "推荐与通知"),
+            detail: String(localized: "“猜你喜欢”和“每日推荐”只在 App 里显示；MusicMate 不发送通知，也不申请通知权限。每日推荐会用你偏好的艺人名、相似艺人和最近的搜索词向 Apple Music 曲库查询歌曲（经 Apple 的 MusicKit，与你自己搜索相同）；收听日志、搜索记录和识曲记录本身不会离开这台设备。")
         ),
         PrivacyStatementItem(
             id: "naturalSelection",
@@ -89,7 +99,7 @@ nonisolated struct PrivacyStatementItem: Identifiable, Hashable, Sendable {
         PrivacyStatementItem(
             id: "recognition",
             title: String(localized: "听歌识曲与麦克风"),
-            detail: String(localized: "只有在你轻点“听歌识曲”按钮时才会使用麦克风，一次识别结束即停止。声音在设备上转成识别特征，由系统的 ShazamKit 交给 Apple 的 Shazam 服务匹配，适用 Apple 的隐私政策；本 App 不保存、不上传录音，也不保留识别历史。你可以随时在系统设置里关闭本 App 的麦克风权限。")
+            detail: String(localized: "只有在你轻点“听歌识曲”按钮时才会使用麦克风，一次识别结束即停止。声音在设备上转成识别特征，由系统的 ShazamKit 交给 Apple 的 Shazam 服务匹配，适用 Apple 的隐私政策；本 App 不保存、不上传录音。识别出的歌只在你开启“搜索与识曲记录”后才记在本机（见“搜索与识曲记录”）。你可以随时在系统设置里关闭本 App 的麦克风权限。")
         ),
         PrivacyStatementItem(
             id: "localPlaylists",

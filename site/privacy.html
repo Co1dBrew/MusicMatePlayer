@@ -51,11 +51,12 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>你的资料库和播放信息只在你的设备上处理，不上传、不出售，也不用于广告或追踪。</li>
 <li>本 App 没有广告，没有接入任何第三方统计、分析、广告或追踪 SDK。</li>
 <li>Pro 的购买由 Apple App Store 处理，我们拿不到你的付款信息。</li>
+<li>收听日志和搜索、识曲记录默认关闭，只有你同意后才在本机记录，可以随时关闭或清除。“猜你喜欢”和“每日推荐”在你的设备上计算，只在 App 里显示；本 App 不发送任何通知。每日推荐会用你偏好的艺人名和最近的搜索词，经 Apple 的 MusicKit 向 Apple Music 曲库查询歌曲（见第 7 节）。</li>
 </ul>
 </div>
 
 <h2>1. 本 App 会用到哪些数据</h2>
-<p>在你允许本 App 访问“媒体与 Apple Music”后，本 App 通过 Apple 提供的 MusicKit 读取 Apple Music 曲库、你的媒体资料库（歌曲、专辑、艺人、歌单）以及播放信息（当前播放、播放队列、最近播放），只用于搜索、播放、浏览和整理资料库，以及“为你推荐”和自然语言选曲。</p>
+<p>在你允许本 App 访问“媒体与 Apple Music”后，本 App 通过 Apple 提供的 MusicKit 读取 Apple Music 曲库、你的媒体资料库（歌曲、专辑、艺人、歌单）以及播放信息（当前播放、播放队列、最近播放），只用于搜索、播放、浏览和整理资料库，以及“为你推荐”“猜你喜欢”“每日推荐”和自然语言选曲。</p>
 <p>你可以随时在 iPhone 或 iPad 的“设置 &gt; 隐私与安全性 &gt; 媒体与 Apple Music”中关闭本 App 的访问权限；关闭后，本 App 将无法搜索、播放或浏览资料库。</p>
 
 <h2>2. 数据只在你的设备上处理</h2>
@@ -63,9 +64,10 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>上述数据只在你的设备上处理。播放队列、偏好设置、Pro 解锁状态和你导入的主题，也只保存在本机。</li>
 <li>本 App 不会把你的资料库内容和听歌记录上传给我们或任何第三方，不会出售，也不会用于广告或追踪。</li>
 <li>自然语言选曲：你输入的描述由设备上的 Apple 端上模型处理，不会上传，本 App 也不会保存或记录这段文字。</li>
-<li>听歌识曲：只有在你轻点“听歌识曲”按钮时才会使用麦克风，一次识别结束即停止。声音在设备上转成识别特征，由系统的 ShazamKit 交给 Apple 的 Shazam 服务匹配，这部分适用 Apple 的隐私政策；本 App 不保存、不上传录音，也不保留识别历史。</li>
+<li>听歌识曲：只有在你轻点“听歌识曲”按钮时才会使用麦克风，一次识别结束即停止。声音在设备上转成识别特征，由系统的 ShazamKit 交给 Apple 的 Shazam 服务匹配，这部分适用 Apple 的隐私政策；本 App 不保存、不上传录音。识别出的歌只有在你打开“记录搜索与识曲记录”后才会记在本机（见第 7 节）。</li>
+<li>“猜你喜欢”与“每日推荐”：在你的设备上计算，只在 App 里显示。每日推荐从 Apple Music 曲库选歌时，会把你偏好的艺人名和最近的搜索词作为查询，经 MusicKit 发给 Apple；收听日志、搜索记录和识曲记录本身不会离开你的设备（见第 7 节）。</li>
 <li>MusicMate 歌单与快速收藏：带“仅 MusicMate”角标的歌单只保存在本机，不会上传，也不会写入你的 Apple Music 资料库；只有你选择“导入到 Apple Music…”并确认后，才会把里面的歌写进资料库的歌单。</li>
-<li>搜索、播放和 Apple Music 推荐（含相似艺人与电台）由系统的 MusicKit 直接向 Apple Music 发出请求，这部分适用 <a href="https://www.apple.com/legal/privacy/">Apple 的隐私政策</a>。</li>
+<li>搜索、播放、Apple Music 推荐（含相似艺人与电台）和每日推荐的曲库查询，都由系统的 MusicKit 直接向 Apple Music 发出请求，这部分适用 <a href="https://www.apple.com/legal/privacy/">Apple 的隐私政策</a>。</li>
 </ul>
 
 <h2>3. 没有广告、统计与追踪</h2>
@@ -81,10 +83,24 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>诊断日志只有在你于“设置 &gt; 帮助 &gt; 诊断信息”中轻点“导出诊断日志”时才会生成，并交给系统的分享面板，由你决定发给谁（例如用邮件发给我们）。本 App 不会自动发送诊断日志。</p>
 <p>导出的内容包括：App 版本与构建号、构建配置、设备型号、系统版本、Apple Music 授权与订阅状态、当前主题 ID、Pro 是否已解锁，以及 App 的运行日志（只记录事件类型、状态与错误码）。诊断日志不含你的资料库内容和听歌记录。</p>
 
-<h2>7. 收听日志</h2>
-<p>“收听日志”默认关闭。你第一次打开“设置 &gt; 收听日志与隐私 &gt; 收听日志”时，本 App 会说明它的用途并询问是否开启；只有你打开“记录收听日志”后才会开始记录。它只记录在本 App 内播放的歌曲，不包括其他 App 或其他设备上的收听，播放不足 2 秒的也不记录。每条记录包括：歌曲的资料库或 Apple Music 曲库 ID 与 ISRC（录音制品的国际标准编码）、开始播放的时间、实际收听的时长，以及结束方式（播完、跳过、切歌或中断），不保存歌名等文字。</p>
-<p>收听日志只保存在本机，不会进入 iCloud 或电脑备份；它不会上传，不会在设备之间同步，也不会用于广告。它用于在本机按规则生成推荐并说明推荐理由（“为你推荐”中“根据本地规则”的内容）；未开启收听日志或记录不足时，“为你推荐”只显示 Apple Music 官方推荐。本 App 只保留最近 365 天、最多 5 万条记录，超出时自动删除最早的记录。导出的诊断日志不含收听日志。</p>
-<p>你可以随时关闭“记录收听日志”。关闭只会停止记录，已有记录仍保留在本机，直到你轻点“清除全部收听记录”并确认。删除本 App 也会删除全部收听记录。</p>
+<h2>7. 收听日志与个性化推荐</h2>
+<p>“收听日志”和“搜索与识曲记录”都默认关闭。首次启动时（完成引导后；从旧版本更新的用户，在更新后的下一次启动时），本 App 会弹出一次“开启个性化推荐”的说明：记录只保存在本机，不会上传或出售；推荐只在 App 里显示，不会发送通知；可以随时在设置中关闭或清除。选择“开启”会同时打开“记录收听日志”和“记录搜索与识曲记录”；选择“暂不开启”不会改变任何设置，也不影响其他功能。之后你可以随时在“设置 &gt; 收听日志与隐私 &gt; 收听日志”中分别打开或关闭这两项。</p>
+
+<h3>收听日志</h3>
+<p>只有你在上述说明中选择“开启”，或打开“记录收听日志”后，本 App 才会开始记录收听日志。它只记录在本 App 内播放的歌曲，不包括其他 App 或其他设备上的收听，播放不足 2 秒的也不记录。每条记录包括：歌曲的资料库或 Apple Music 曲库 ID 与 ISRC（录音制品的国际标准编码）、开始播放的时间、实际收听的时长，以及结束方式（播完、跳过、切歌或中断），不保存歌名等文字。</p>
+<p>收听日志只保存在本机，不会进入 iCloud 或电脑备份；它不会上传，不会在设备之间同步，也不会用于广告。它用于在本机按规则生成推荐并说明推荐理由（“为你推荐”中“根据本地规则”的内容），以及“猜你喜欢”和“每日推荐”；未开启收听日志或记录不足时，“为你推荐”中不显示“根据本地规则”的推荐。本 App 只保留最近 365 天、最多 5 万条记录，超出时自动删除最早的记录。导出的诊断日志不含收听日志。</p>
+<p>你可以随时关闭“记录收听日志”。关闭只会停止记录，已有记录仍保留在本机，直到你轻点“清除全部收听记录”并确认；清除时会一并删除由它生成的每日推荐。删除本 App 也会删除全部收听记录。</p>
+
+<h3>搜索与识曲记录</h3>
+<p>只有你在上述说明中选择“开启”，或打开“记录搜索与识曲记录”后，本 App 才会在本机记录：你在本 App 中搜索的词、你从搜索结果中打开或播放的内容（歌曲、专辑、艺人或歌单的名称与 ID），以及听歌识曲识别出的歌（歌名、艺人、流派与 Apple Music 曲库 ID）。不记录录音。搜索记录最多保留最近 180 天内的 200 条，识曲记录最多保留最近 365 天内的 200 条，超出时自动删除最早的记录。</p>
+<p>这些记录用于“猜你喜欢”“每日推荐”，以及搜索页的“最近搜索”。它们只保存在本机，本 App 不会上传或同步，不会出售，也不会用于广告；导出的诊断日志不含这些记录。与收听日志一样，它们不会进入 iCloud 或电脑备份。</p>
+<p>关闭“记录搜索与识曲记录”只会停止记录，已有记录仍保留在本机。你可以在同一页面查看两类记录各有多少条，并轻点“清除搜索记录”或“清除识曲记录”删除。开启期间，搜索页在搜索框为空时会显示“最近搜索”，轻点旁边的“清除”也能删除全部搜索记录。清除记录时会一并删除由它们生成的每日推荐（见下文）。删除本 App 也会删除这些记录。</p>
+
+<h3>“猜你喜欢”与“每日推荐”</h3>
+<p>“猜你喜欢”显示在首页和“为你推荐”页，“每日推荐”在“为你推荐”页。两者都在你的设备上计算，用到的信息包括：收听日志（开启时）、你的收藏与 MusicMate 歌单、资料库中的播放次数与最近加入的内容，以及搜索与识曲记录（开启时）。</p>
+<p>每日推荐每天（按你设备上的日期）生成一次，一部分歌来自你的资料库，其余来自 Apple Music 曲库。为了从曲库中选歌，本 App 会把你偏好的艺人名、相似艺人、最近的搜索词和识曲识别出的艺人作为查询，经 Apple 的 MusicKit 向 Apple Music 曲库查询热门歌曲，并展开 Apple Music 为你推荐的专辑和歌单；还没有这些信息时，改用 Apple Music 排行榜。这些查询与你自己在本 App 中搜索一样，由系统直接发给 Apple，不经过我们（我们没有接收这些数据的服务器），适用 Apple 的隐私政策；查询中只有艺人名和搜索词，收听日志、搜索记录和识曲记录本身不会离开你的设备。未订阅 Apple Music 或没有网络时，每日推荐只从资料库中选歌，并在页面上说明。</p>
+<p>每日推荐的结果只缓存在本机，只保留最近两天的结果，生成新一天的推荐时替换更早的那份；它和收听日志、搜索与识曲记录一样不会进入 iCloud 或电脑备份。你清除收听日志、搜索记录或识曲记录时，会一并删除由它们生成的每日推荐，下次打开每日推荐时重新生成；删除本 App 也会一并删除。</p>
+<p>推荐只在 App 里显示。本 App 不发送任何通知，也不申请通知权限。</p>
 
 <h2>8. 你主动发给我们的信息</h2>
 <p>如果你通过电子邮件联系我们（包括附上诊断日志或主题包），我们只会用这些信息回复你、排查问题，不会出售，也不会用于其他目的。如需删除这些往来邮件，请告诉我们。</p>
@@ -92,8 +108,11 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <h2>9. 你的控制</h2>
 <ul>
 <li>随时在系统设置中关闭本 App 对“媒体与 Apple Music”的访问。</li>
+<li>随时在系统设置中关闭本 App 的麦克风权限（只影响听歌识曲）。</li>
 <li>随时在主题页删除导入的主题包。</li>
+<li>在首次启动时的“开启个性化推荐”说明中选择“暂不开启”，不影响其他功能。</li>
 <li>随时在 App 的“设置 &gt; 收听日志与隐私 &gt; 收听日志”中关闭收听日志，并清除全部收听记录。</li>
+<li>随时在同一页面关闭“记录搜索与识曲记录”，并清除搜索记录或识曲记录；搜索记录也可以在搜索页的“最近搜索”中清除。</li>
 <li>删除本 App，会同时删除它保存在本机的全部数据。</li>
 </ul>
 
@@ -124,11 +143,12 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>Your library and playback information are processed only on your device. They are never uploaded, never sold, and never used for advertising or tracking.</li>
 <li>The App has no ads and contains no third-party analytics, advertising, or tracking SDKs.</li>
 <li>Pro purchases are handled by the Apple App Store. We never receive your payment information.</li>
+<li>The Listening Log and search and recognition history are off by default. They are recorded on your device only if you agree, and you can turn them off or clear them at any time. You Might Like and Daily Picks are computed on your device and appear only in the App, which never sends notifications. Daily Picks uses the names of artists you favor and your recent search terms to look up songs in the Apple Music catalog through Apple’s MusicKit framework (see section 7).</li>
 </ul>
 </div>
 
 <h2>1. Data the App uses</h2>
-<p>After you allow the App to access Media &amp; Apple Music, it uses Apple’s MusicKit framework to read the Apple Music catalog, your media library (songs, albums, artists, and playlists), and playback information (now playing, the playback queue, and recently played) solely to search, play, browse, and organize your library, and for For You recommendations and natural-language song selection.</p>
+<p>After you allow the App to access Media &amp; Apple Music, it uses Apple’s MusicKit framework to read the Apple Music catalog, your media library (songs, albums, artists, and playlists), and playback information (now playing, the playback queue, and recently played) solely to search, play, browse, and organize your library, and for For You, You Might Like, Daily Picks, and natural-language song selection.</p>
 <p>You can turn off this access at any time in Settings &gt; Privacy &amp; Security &gt; Media &amp; Apple Music on your iPhone or iPad. Without it, the App cannot search, play, or browse your library.</p>
 
 <h2>2. Processed on your device only</h2>
@@ -136,9 +156,10 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>This data is processed only on your device. Your playback queue, preferences, Pro unlock status, and imported themes are also stored only on your device.</li>
 <li>The App never uploads your library contents or listening history to us or to anyone else. We do not sell this data or use it for advertising or tracking.</li>
 <li>Natural-language song selection: the description you type is processed by Apple’s on-device model on your device. It is never uploaded, and the App does not save or log it.</li>
-<li>Music recognition: the microphone is used only when you tap the music recognition button, and stops as soon as one recognition finishes. The sound is turned into a signature on your device, and the system’s ShazamKit framework sends that signature to Apple’s Shazam service for matching, which is governed by Apple’s Privacy Policy. The App does not save or upload recordings and keeps no recognition history.</li>
+<li>Music recognition: the microphone is used only when you tap the music recognition button, and stops as soon as one recognition finishes. The sound is turned into a signature on your device, and the system’s ShazamKit framework sends that signature to Apple’s Shazam service for matching, which is governed by Apple’s Privacy Policy. The App does not save or upload recordings. Identified songs are saved on your device only if you turn on “Record Search &amp; Recognition History” (see section 7).</li>
+<li>You Might Like and Daily Picks: recommendations are computed on your device and appear only in the App. To pick songs from the Apple Music catalog, Daily Picks sends the names of artists you favor and your recent search terms to Apple as catalog queries through MusicKit. Your Listening Log, search history, and recognition history themselves never leave your device (see section 7).</li>
 <li>MusicMate playlists and quick favorites: playlists marked “MusicMate only” are stored only on your device. They are never uploaded and are not written to your Apple Music library unless you choose “Import to Apple Music…” in a playlist and confirm.</li>
-<li>Search, playback, and Apple Music recommendation requests (including similar artists and stations) are sent directly to Apple Music by the system’s MusicKit framework and are governed by <a href="https://www.apple.com/legal/privacy/">Apple’s Privacy Policy</a>.</li>
+<li>Search, playback, Apple Music recommendation requests (including similar artists and stations), and Daily Picks catalog queries are sent directly to Apple Music by the system’s MusicKit framework and are governed by <a href="https://www.apple.com/legal/privacy/">Apple’s Privacy Policy</a>.</li>
 </ul>
 
 <h2>3. No ads, analytics, or tracking</h2>
@@ -154,10 +175,24 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>A diagnostic log is created only when you tap “Export Diagnostic Log” in Settings &gt; Help &gt; Diagnostics. It is handed to the system share sheet, and you decide where it goes (for example, emailing it to us). The App never sends diagnostic logs automatically.</p>
 <p>An exported log contains the app version and build number, build configuration, device model, OS version, Apple Music authorization and subscription status, current theme ID, whether Pro is unlocked, and the App’s activity log (event types, states, and error codes only). It never contains your library contents or listening history.</p>
 
-<h2>7. Listening Log</h2>
-<p>The Listening Log is off by default. The first time you open Settings &gt; Listening Log &amp; Privacy &gt; Listening Log, the App explains what it is for and asks whether you want to turn it on. Nothing is recorded until you turn on “Record Listening Log” there. It records only songs played in this App, not your listening in other apps or on other devices, and does not record anything played for less than 2 seconds. Each record contains the song’s library or Apple Music catalog ID and its ISRC (International Standard Recording Code), when playback started, how long you actually listened, and how playback ended (finished, skipped, switched to another song, or interrupted). Song titles and other text are not stored.</p>
-<p>The Listening Log is stored only on your device and is excluded from iCloud and computer backups. It is never uploaded, synced between devices, or used for advertising. It is used to generate recommendations on your device using local rules, each with the reason it was recommended (the “Based on local rules” items in For You). If the Listening Log is off or there is not enough data, For You shows only Apple Music’s own recommendations. The App keeps only the most recent 365 days and at most 50,000 records, and automatically deletes the oldest records beyond that. Exported diagnostic logs never include the Listening Log.</p>
-<p>You can turn off “Record Listening Log” at any time. Turning it off only stops recording; existing records stay on your device until you tap “Clear All Listening Records” and confirm. Deleting the App also deletes all listening records.</p>
+<h2>7. Listening Log and personalized recommendations</h2>
+<p>The Listening Log and search and recognition history are both off by default. On first launch (after onboarding; if you are updating from an earlier version, on the first launch after the update), the App shows a one-time “Turn On Personalized Recommendations” prompt. It explains that records are stored only on your device and never uploaded or sold, that recommendations appear only in the App and no notifications are sent, and that you can turn this off or clear the records at any time in Settings. “Turn On” turns on both “Record Listening Log” and “Record Search &amp; Recognition History”; “Not Now” changes no settings and does not affect any other feature. You can turn either one on or off at any time in Settings &gt; Listening Log &amp; Privacy &gt; Listening Log.</p>
+
+<h3>Listening Log</h3>
+<p>Nothing is recorded in the Listening Log until you choose “Turn On” in that prompt or turn on “Record Listening Log”. It records only songs played in this App, not your listening in other apps or on other devices, and does not record anything played for less than 2 seconds. Each record contains the song’s library or Apple Music catalog ID and its ISRC (International Standard Recording Code), when playback started, how long you actually listened, and how playback ended (finished, skipped, switched to another song, or interrupted). Song titles and other text are not stored.</p>
+<p>The Listening Log is stored only on your device and is excluded from iCloud and computer backups. It is never uploaded, synced between devices, or used for advertising. It is used to generate recommendations on your device using local rules, each with the reason it was recommended (the “Based on local rules” items in For You), and for You Might Like and Daily Picks. If the Listening Log is off or there is not enough data, For You does not show the “Based on local rules” items. The App keeps only the most recent 365 days and at most 50,000 records, and automatically deletes the oldest records beyond that. Exported diagnostic logs never include the Listening Log.</p>
+<p>You can turn off “Record Listening Log” at any time. Turning it off only stops recording; existing records stay on your device until you tap “Clear All Listening Records” and confirm; clearing them also deletes the Daily Picks generated from them. Deleting the App also deletes all listening records.</p>
+
+<h3>Search and recognition history</h3>
+<p>Nothing is recorded until you choose “Turn On” in that prompt or turn on “Record Search &amp; Recognition History”. Once it is on, the App records on your device the words you search for in the App, what you open or play from search results (the name and ID of the song, album, artist, or playlist), and songs identified by music recognition (title, artist, genre, and Apple Music catalog ID). No audio is recorded. Search history keeps at most 200 entries from the last 180 days, and recognition history at most 200 entries from the last 365 days; older entries are deleted automatically.</p>
+<p>These records are used for You Might Like, Daily Picks, and Recent Searches on the Search screen. They are stored only on your device. The App never uploads or syncs them, and they are never sold or used for advertising. Exported diagnostic logs never include them. Like the Listening Log, they are excluded from iCloud and computer backups.</p>
+<p>Turning off “Record Search &amp; Recognition History” only stops recording; existing records stay on your device. On the same screen you can see how many records of each kind there are, and tap “Clear Search History” or “Clear Recognition History” to delete them. While it is on, the Search screen shows Recent Searches when the search field is empty, and tapping “Clear” there also deletes all search history. Clearing these records also deletes the Daily Picks generated from them (see below). Deleting the App also deletes these records.</p>
+
+<h3>You Might Like and Daily Picks</h3>
+<p>You Might Like appears on the Home screen and the For You page; Daily Picks is on the For You page. Both are computed on your device, using the Listening Log (when on), your favorites and MusicMate playlists, play counts and recently added items in your library, and search and recognition history (when on).</p>
+<p>Daily Picks is generated once a day (by your device’s date). Some of its songs come from your library and the rest from the Apple Music catalog. To pick catalog songs, the App uses Apple’s MusicKit framework to look up popular songs in the Apple Music catalog using the names of artists you favor, similar artists, your recent search terms, and artists identified by music recognition, and expands albums and playlists from Apple Music’s recommendations for you; when there is no such information yet, it uses the Apple Music charts. Like searches you type yourself, these queries are sent by the system directly to Apple, never to us (we don’t run any server to receive them), and are governed by Apple’s Privacy Policy. They contain only artist names and search terms; your Listening Log, search history, and recognition history themselves never leave your device. Without an Apple Music subscription or a network connection, Daily Picks uses only your library and tells you so.</p>
+<p>Daily Picks results are cached only on your device, and only for the two most recent days; when a new day’s picks are generated, the older set is dropped. Like the Listening Log and search and recognition history, the cache is excluded from iCloud and computer backups. When you clear the Listening Log, search history, or recognition history, the Daily Picks generated from them are deleted too and are generated again the next time you open Daily Picks. Deleting the App also deletes the cache.</p>
+<p>Recommendations appear only in the App. The App never sends notifications and never asks for permission to send them.</p>
 
 <h2>8. Information you send us</h2>
 <p>If you contact us by email (including attaching a diagnostic log or a theme package), we use that information only to reply to you and troubleshoot the issue. We do not sell it or use it for any other purpose. If you’d like this correspondence deleted, just let us know.</p>
@@ -165,8 +200,11 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <h2>9. Your choices</h2>
 <ul>
 <li>Turn off the App’s access to Media &amp; Apple Music in the system Settings at any time.</li>
+<li>Turn off the App’s microphone access in the system Settings at any time (this affects only music recognition).</li>
 <li>Delete imported theme packages from the Themes screen at any time.</li>
+<li>Choose “Not Now” in the one-time “Turn On Personalized Recommendations” prompt; this doesn’t affect any other feature.</li>
 <li>Turn off the Listening Log and clear all its records at any time in the App’s Settings &gt; Listening Log &amp; Privacy &gt; Listening Log.</li>
+<li>On the same screen, turn off “Record Search &amp; Recognition History” and clear search history or recognition history at any time. Search history can also be cleared from Recent Searches on the Search screen.</li>
 <li>Deleting the App removes all data it has stored on your device.</li>
 </ul>
 

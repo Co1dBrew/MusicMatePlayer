@@ -222,6 +222,21 @@ private struct DebugPanelContent: View {
             }
             .disabled(model.isWritingSampleListeningLog)
             .themedListRowBackground()
+            Button {
+                Task { await model.regenerateDailyRecommendations() }
+            } label: {
+                HStack {
+                    Label("重新生成今天的每日推荐", systemImage: "calendar.badge.clock")
+                        .themedFont(.body)
+                    Spacer(minLength: 8)
+                    if model.isRegeneratingDailyRecommendations {
+                        ProgressView()
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .disabled(model.isRegeneratingDailyRecommendations)
+            .themedListRowBackground()
             Button(action: clearCache) {
                 Label("清除缓存（\(cacheBytes.map { $0.formatted(.byteCount(style: .file)) } ?? "…")）", systemImage: "trash")
                     .themedFont(.body)
@@ -237,7 +252,7 @@ private struct DebugPanelContent: View {
         } header: {
             Text("工具")
         } footer: {
-            footer("写入示例收听日志：取当前数据来源资料库前 100 首，写入 40 条最近 30 天的记录（未开启记录时一并开启），足够生成本地推荐。清空本地存储会删除 JSONFileStore 的全部键（可选同时删除已导入主题）；内存里的状态不变，完成后请重启 App。")
+            footer("写入示例收听日志：取当前数据来源资料库前 100 首，写入 40 条最近 30 天的记录（未开启记录时一并开启），足够生成本地推荐。重新生成今天的每日推荐：忽略缓存按当前数据来源重新生成、替换今天的那份（前一天的不变），每日推荐页下次出现时显示新的。清空本地存储会删除 JSONFileStore 的全部键（可选同时删除已导入主题）；内存里的状态不变，完成后请重启 App。")
         }
     }
 

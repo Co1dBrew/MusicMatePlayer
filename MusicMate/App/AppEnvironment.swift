@@ -48,6 +48,27 @@ final class AppEnvironment {
     let localPlaylists: LocalPlaylistStore
     /// 听歌识曲（ShazamKit，用麦克风识别周围在放的音乐）。整个进程只有这一个。
     let recognition: MusicRecognitionService
+    /// “猜你喜欢 / 每日推荐”的本机信号设置（“记录搜索与识曲记录”，默认关闭）。整个进程只有这一个。
+    let personalization: PersonalizationSettings
+    /// 搜索记录（只在 `personalization.recommendationSignalsEnabled` 开启时写入，只存本机）。整个进程只有这一个。
+    let searchHistory: SearchHistoryStore
+    /// 识曲记录（同上）。整个进程只有这一个。
+    let recognitionHistory: RecognitionHistoryStore
+    /// 听歌识曲侧边气泡的位置（贴哪一边 + 竖直比例，只存本机 JSON）。整个进程只有这一个。
+    let recognitionBubble: MusicRecognitionBubbleSettings
+    /// 汇总收听日志、本机歌单、搜索 / 识曲记录与资料库快照（`collect()`；变化看 `changeToken`），按两个开关取舍。
+    /// 第一次用到时创建：资料库来源要读当时的授权与数据仓库（切换假数据后跟着换）。整个进程只有这一个。
+    @ObservationIgnored private(set) lazy var signalsCollector: PreferenceSignalsCollector = PreferenceSignalsCollector(
+        listening: self.listening,
+        personalization: self.personalization,
+        searchHistory: self.searchHistory,
+        recognitionHistory: self.recognitionHistory,
+        localPlaylists: self.localPlaylists,
+        library: { [weak self] in
+            guard let self, self.auth.isAuthorized else { return [] }
+            return await self.librarySnapshot.load(from: self.repository)?.ruleTracks ?? []
+        }
+    )
 
     @ObservationIgnored private let liveRepository: MusicKitRepository
     @ObservationIgnored private let liveSelectionGenerator: FoundationModelsSelectionGenerator
@@ -93,7 +114,19 @@ final class AppEnvironment {
         )
         self.smartRules = SmartRuleStore(fileStore: store)
         self.localPlaylists = LocalPlaylistStore(store: store, log: log)
-        self.recognition = MusicRecognitionService(recognizer: ShazamMusicRecognizer(), log: log)
+        let personalization = PersonalizationSettings(store: store, log: log)
+        self.personalization = personalization
+        let recordsSignals: @MainActor () -> Bool = { [weak personalization] in
+            personalization?.recommendationSignalsEnabled ?? false
+        }
+        self.searchHistory = SearchHistoryStore(store: store, log: log, isEnabled: recordsSignals)
+        let recognitionHistory = RecognitionHistoryStore(store: store, log: log, isEnabled: recordsSignals)
+        self.recognitionHistory = recognitionHistory
+        self.recognitionBubble = MusicRecognitionBubbleSettings(store: store, log: log)
+        // 识别成功写进识曲记录（开关关闭时 `record` 什么也不做）。
+        self.recognition = MusicRecognitionService(recognizer: ShazamMusicRecognizer(), log: log) { [weak recognitionHistory] song in
+            recognitionHistory?.record(song)
+        }
         let librarySnapshot = LibrarySnapshotProvider()
         self.librarySnapshot = librarySnapshot
         let liveSelectionGenerator = FoundationModelsSelectionGenerator()

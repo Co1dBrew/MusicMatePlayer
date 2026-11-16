@@ -1,4 +1,5 @@
 import Foundation
+import MusicMateCore
 import Observation
 
 /// 搜索范围（PRD 4 节“搜索”）。
@@ -47,6 +48,8 @@ extension MusicDataError {
 /// - 切换范围、`submit()`（键盘“搜索”）、`retry()` 不等防抖。
 /// - 曲库歌曲分页：`loadMore()` 把下一页拼到 `results.songs` 后面（按 id 去重）。资料库搜索不分页。
 /// - 内存缓存最近 `cacheCapacity` 次查询（范围 + 搜索词）的结果（含已加载的分页）；失败不缓存；换数据仓库时清空。
+/// - 搜索记录（`SearchHistoryStore`，开关关闭时它自己不写）：用户明确提交（`submit()`，含自然语言选曲转来的词、点“最近搜索”）
+///   时记搜索词，不是每次按键；从结果播放歌曲（`didPlay`）、打开专辑 / 艺人 / 歌单（`didOpen`）时记到当前词上。
 @MainActor
 @Observable
 final class SearchModel {
@@ -110,15 +113,27 @@ final class SearchModel {
     @ObservationIgnored private var isDebouncing = false
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var loadMoreTask: Task<Void, Never>?
+    @ObservationIgnored private var history: SearchHistoryStore?
+    /// 防抖等待（单测注入，用来断言哪些操作没有等防抖）。
+    @ObservationIgnored private let sleeper: @MainActor (Duration) async throws -> Void
 
     init(
         repository: (any MusicRepository)? = nil,
         debounce: Duration = SearchModel.defaultDebounce,
-        cacheCapacity: Int = SearchModel.defaultCacheCapacity
+        cacheCapacity: Int = SearchModel.defaultCacheCapacity,
+        history: SearchHistoryStore? = nil,
+        sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.repository = repository
         self.debounce = debounce
         self.cacheCapacity = max(0, cacheCapacity)
+        self.history = history
+        self.sleeper = sleep
+    }
+
+    /// 视图出现时接上搜索记录（`env.searchHistory`）。
+    func setHistory(_ history: SearchHistoryStore) {
+        self.history = history
     }
 
     /// 视图出现、或调试面板切换假数据 / 真实数据时调用：换了仓库就清空缓存并重新搜索当前词。
@@ -130,10 +145,32 @@ final class SearchModel {
         if let activeKey { startSearch(activeKey, delay: .zero) }
     }
 
-    /// 键盘“搜索”：不等防抖，立即搜索当前词。
+    /// 键盘“搜索”：记一次搜索词；还在防抖时不再等，立即搜索当前词。
     func submit() {
-        guard isDebouncing, let activeKey else { return }
+        guard let activeKey else { return }
+        history?.record(query: activeKey.term)
+        guard isDebouncing else { return }
         startSearch(activeKey, delay: .zero)
+    }
+
+    /// 点了“最近搜索”里的词：填入并提交。
+    func searchRecent(_ term: String) {
+        query = term
+        submit()
+    }
+
+    /// 从结果里点按播放了这首歌：记到当前搜索词上。
+    func didPlay(_ track: TrackItem) {
+        recordSelection(.init(kind: .song, title: track.title, artistName: track.artistName, track: track.ref))
+    }
+
+    /// 从结果里打开了专辑 / 艺人 / 歌单详情：记到当前搜索词上（歌单的策划者 Core 不当作艺人）。
+    func didOpen(_ route: MusicDetailRoute) {
+        switch route {
+        case .album(let album): recordSelection(.init(kind: .album, title: album.title, artistName: album.artistName))
+        case .artist(let artist): recordSelection(.init(kind: .artist, title: artist.name))
+        case .playlist(let playlist): recordSelection(.init(kind: .playlist, title: playlist.name, artistName: playlist.curatorName))
+        }
     }
 
     /// 取走 `router` 的待搜索词（自然语言选曲的“搜索 Apple Music”）并在曲库中立即搜索；没有待搜索词时不动、返回 false。
@@ -198,13 +235,19 @@ final class SearchModel {
         if activeKey != key { showsAllSongs = false }
         activeKey = key
         isDebouncing = delay > .zero
+        let sleeper = self.sleeper
         searchTask = Task { [weak self] in
             if delay > .zero {
-                do { try await Task.sleep(for: delay) } catch { return }
+                do { try await sleeper(delay) } catch { return }
             }
             guard !Task.isCancelled else { return }
             await self?.perform(key, generation: generation)
         }
+    }
+
+    private func recordSelection(_ selection: SearchHistoryEntry.Selection) {
+        guard let term = activeTerm else { return }
+        history?.recordSelection(selection, forQuery: term)
     }
 
     private func cancelPendingWork() {

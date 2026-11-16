@@ -17,6 +17,17 @@ struct LocalPlaylistStoreTests {
         TrackItem(id: id, ref: TrackRef(catalogId: id, isrc: isrc)!, title: "歌曲 \(id)", artistName: "测试艺人", duration: 180, source: .catalog)
     }
 
+    @Test func newEntriesRecordAddedAtAndBumpChangeToken() throws {
+        let addedAt = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let store = LocalPlaylistStore(store: fileStore, log: AppLog(), now: { addedAt })
+        let playlist = try store.createPlaylist(name: "收集")
+        let token = store.changeToken
+        try store.add(song("1"), to: playlist.id)
+        #expect(store.playlist(id: playlist.id)?.entries.first?.addedAt == addedAt)
+        #expect(store.changeToken == token + 1)
+        #expect(makeStore().playlist(id: playlist.id)?.entries.first?.addedAt == addedAt)
+    }
+
     @Test func createsRenamesAndDeletesPlaylists() throws {
         let store = makeStore()
         let first = try store.createPlaylist(name: "  通勤  ")

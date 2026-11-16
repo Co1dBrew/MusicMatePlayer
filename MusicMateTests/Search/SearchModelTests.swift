@@ -65,6 +65,10 @@ private final class FakeSearchRepository: MusicRepository {
     func similarArtists(_ artist: ArtistItem) async throws -> [ArtistItem] { throw MusicDataError.unavailable }
     func artistStation(_ artist: ArtistItem) async throws -> StationItem? { throw MusicDataError.unavailable }
     func trackStation(_ track: TrackItem) async throws -> StationItem? { throw MusicDataError.unavailable }
+    func catalogTopSongs(forArtistNamed name: String, limit: Int) async throws -> [TrackItem] { throw MusicDataError.unavailable }
+    func catalogChartSongs(limit: Int) async throws -> [TrackItem] { throw MusicDataError.unavailable }
+    func catalogSongs(matching term: String, limit: Int) async throws -> [TrackItem] { throw MusicDataError.unavailable }
+    func songs(in item: RecommendedItem, limit: Int) async throws -> [TrackItem] { throw MusicDataError.unavailable }
 }
 
 @MainActor
@@ -219,20 +223,20 @@ struct SearchModelTests {
         repository.catalogHandler = { term, _ in SearchResults(songs: [Self.song("c-\(term)")], songsNextOffset: 25) }
         // 资料库即使给了 offset 也不分页。
         repository.libraryHandler = { term in SearchResults(songs: [Self.song("l-\(term)", source: .library)], songsNextOffset: 100) }
-        let model = SearchModel(repository: repository, debounce: .seconds(5))
+        // 不看墙钟（负载高时会超时）：注入的防抖等待只记下要等多久并立即返回，断言提交与切换范围根本没有等防抖。
+        let waits = DebounceWaits()
+        let model = SearchModel(repository: repository, debounce: .seconds(5), sleep: waits.sleep)
 
-        var start = ContinuousClock.now
         model.query = "晚安"
         model.submit()
         await model.waitUntilIdle()
-        #expect(ContinuousClock.now - start < .seconds(2))
+        #expect(waits.durations.isEmpty)
         #expect(model.results.songs.map(\.id) == ["c-晚安"])
         #expect(model.canLoadMore)
 
-        start = ContinuousClock.now
         model.scope = .library
         await model.waitUntilIdle()
-        #expect(ContinuousClock.now - start < .seconds(2))
+        #expect(waits.durations.isEmpty)
         #expect(model.results.songs.map(\.id) == ["l-晚安"])
         #expect(!model.canLoadMore)
 
@@ -281,4 +285,123 @@ struct SearchModelTests {
         #expect(AppDemoScreen.parse("main") == .main)
     }
     #endif
+}
+
+// MARK: - 搜索记录
+
+/// 注入 `SearchModel` 的防抖等待：记下每次要等多久并立即返回；任务已取消时照 `Task.sleep` 抛出 `CancellationError`。
+@MainActor
+private final class DebounceWaits {
+    private(set) var durations: [Duration] = []
+
+    func sleep(_ duration: Duration) async throws {
+        try Task.checkCancellation()
+        durations.append(duration)
+    }
+}
+
+/// 可拨动的“记录搜索与识曲记录”开关。
+@MainActor
+private final class SignalsSwitch {
+    var isOn = true
+}
+
+extension SearchModelTests {
+    private func makeHistory(_ toggle: SignalsSwitch) -> SearchHistoryStore {
+        let directory = URL.temporaryDirectory.appending(path: "SearchModelTests/\(UUID().uuidString)", directoryHint: .isDirectory)
+        return SearchHistoryStore(store: JSONFileStore(directory: directory), log: AppLog(), isEnabled: { toggle.isOn })
+    }
+
+    @Test func submittingRecordsQueryOnlyWhenSignalsEnabled() async {
+        let toggle = SignalsSwitch()
+        let history = makeHistory(toggle)
+        let model = SearchModel(repository: FakeSearchRepository(), debounce: .seconds(5), history: history)
+
+        // 打字不记，按“搜索”才记；防抖结束后再按一次也算提交（同一个词只有一条）。
+        model.query = "晚安"
+        #expect(history.count == 0)
+        model.submit()
+        await model.waitUntilIdle()
+        model.submit()
+        #expect(history.recentQueries(limit: 10) == ["晚安"])
+
+        // 开关关闭：照常搜索，但不记。
+        toggle.isOn = false
+        model.query = "夜曲"
+        model.submit()
+        await model.waitUntilIdle()
+        #expect(model.activeTerm == "夜曲")
+        #expect(history.recentQueries(limit: 10) == ["晚安"])
+
+        // 空白搜索词不算提交。
+        toggle.isOn = true
+        model.query = "  "
+        model.submit()
+        #expect(history.count == 1)
+    }
+
+    @Test func naturalSelectionSearchCountsAsSubmission() async {
+        let history = makeHistory(SignalsSwitch())
+        let directory = URL.temporaryDirectory.appending(path: "SearchModelTests/\(UUID().uuidString)", directoryHint: .isDirectory)
+        let router = AppRouter(store: JSONFileStore(directory: directory), log: AppLog())
+        let model = SearchModel(repository: FakeSearchRepository(), debounce: .seconds(5), history: history)
+        model.scope = .library
+
+        router.requestSearch("雨天咖啡馆")
+        #expect(model.consumePendingSearch(from: router))
+        await model.waitUntilIdle()
+        #expect(model.scope == .catalog)
+        #expect(history.recentQueries(limit: 10) == ["雨天咖啡馆"])
+    }
+
+    @Test func recentSearchFillsQueryAndSearchesWithoutDebounce() async {
+        let history = makeHistory(SignalsSwitch())
+        history.record(query: "爵士钢琴")
+        history.record(query: "城市夜跑")
+        let repository = FakeSearchRepository()
+        let waits = DebounceWaits()
+        let model = SearchModel(repository: repository, debounce: .seconds(5), history: history, sleep: waits.sleep)
+
+        model.searchRecent("爵士钢琴")
+        await model.waitUntilIdle()
+        #expect(model.query == "爵士钢琴")
+        #expect(repository.calls == [.init(scope: .catalog, term: "爵士钢琴", offset: 0)])
+        #expect(waits.durations.isEmpty)
+        #expect(history.recentQueries(limit: 10) == ["爵士钢琴", "城市夜跑"])
+    }
+
+    @Test func playingOrOpeningResultRecordsSelectionOnCurrentTerm() async {
+        let toggle = SignalsSwitch()
+        let history = makeHistory(toggle)
+        let song = Self.song("s1")
+        let repository = FakeSearchRepository()
+        repository.catalogHandler = { _, _ in SearchResults(songs: [song]) }
+        // 防抖等待立即返回：不提交、等防抖后自动搜索的情形，也不用等真实时间。
+        let waits = DebounceWaits()
+        let model = SearchModel(repository: repository, debounce: .seconds(5), history: history, sleep: waits.sleep)
+
+        model.didPlay(song)
+        #expect(history.count == 0, "没有搜索词时不记")
+
+        // 没按“搜索”：这个词还没有记录，选择时新建一条。
+        model.query = "晚安"
+        await model.waitUntilIdle()
+        #expect(model.phase == .results)
+        model.didPlay(song)
+        #expect(history.entries.map(\.query) == ["晚安"])
+        #expect(history.entries.first?.selection == SearchHistoryEntry.Selection(
+            kind: .song, title: song.title, artistName: song.artistName, track: song.ref
+        ))
+
+        model.didOpen(.album(AlbumItem(id: "a1", title: "夜航", artistName: "林间信号", source: .catalog, trackCount: 10)))
+        #expect(history.entries.first?.selection == SearchHistoryEntry.Selection(kind: .album, title: "夜航", artistName: "林间信号"))
+        model.didOpen(.artist(ArtistItem(id: "r1", name: "林间信号", source: .catalog)))
+        #expect(history.entries.first?.selection == SearchHistoryEntry.Selection(kind: .artist, title: "林间信号"))
+        #expect(history.count == 1)
+
+        // 开关关闭：不记。
+        toggle.isOn = false
+        model.didPlay(song)
+        #expect(history.entries.first?.selection?.kind == .artist)
+    }
 }

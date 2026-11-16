@@ -63,7 +63,8 @@ nonisolated struct SplitMix64: RandomNumberGenerator, Sendable {
 ///   约 15% 歌曲 playCount 为 nil、约 25% lastPlayedDate 为 nil、约 20% 没有 ISRC；
 ///   含重复曲目样例（两组"同一录音"、一组"可能重复"，见 `applyDuplicateSamples`）；
 /// - 曲库：资料库 300 首的曲库版本（有 ISRC 的共用同一 ISRC）+ 15 位曲库独有艺人的 100 首，共 400 首；
-///   曲库条目没有播放次数、加入 / 播放日期。
+///   曲库条目没有播放次数、加入 / 播放日期；
+/// - 另有曲库里不在资料库的 60 首（`discoverySongs`，曲库取歌用；不计入 `catalogSongs`，见 `makeDiscoverySongs`）。
 nonisolated struct MockMusicData: Sendable {
     /// 生成数据用的固定"当前时间"（2026-11-01 00:00 UTC），不读系统时钟，保证确定。
     static let referenceDate = Date(timeIntervalSince1970: 1_793_491_200)
@@ -76,6 +77,8 @@ nonisolated struct MockMusicData: Sendable {
     let catalogAlbums: [AlbumItem]
     let catalogArtists: [ArtistItem]
     let catalogPlaylists: [PlaylistItem]
+    /// 曲库里不在资料库的歌（每日推荐的曲库取歌用，60 首），见 `makeDiscoverySongs`。
+    let discoverySongs: [TrackItem]
 
     /// 专辑 ID（资料库与曲库）→ 曲目 ID，按曲序。
     let albumTrackIDs: [String: [String]]
@@ -350,10 +353,15 @@ nonisolated struct MockMusicData: Sendable {
         self.albumTrackIDs = albumTrackIDs
         self.playlistTrackIDs = playlistTrackIDs
         self.artistAlbumIDs = artistAlbumIDs
-        self.songsByID = Dictionary((librarySongs + catalogSongs).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let discoverySongs = Self.makeDiscoverySongs(libraryArtists: libraryArtists, catalogArtists: catalogArtists)
+        self.discoverySongs = discoverySongs
+        self.songsByID = Dictionary(
+            (librarySongs + catalogSongs + discoverySongs).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         self.albumsByID = Dictionary((libraryAlbums + catalogAlbums).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var byISRC: [String: TrackItem] = [:]
-        for song in catalogSongs {
+        for song in catalogSongs + discoverySongs {
             guard let isrc = song.ref.isrc, byISRC[isrc] == nil else { continue }
             byISRC[isrc] = song
         }
@@ -813,6 +821,71 @@ final class MockMusicRepository: MusicRepository {
         return MockMusicData.station(id: "ra.mock-song-\(catalog.id)", name: "\(catalog.title) 电台")
     }
 
+    // MARK: 曲库取歌（每日推荐用）
+
+    /// 曲库取歌四个方法（`catalogTopSongs`、`catalogChartSongs`、`catalogSongs(matching:)`、`songs(in:)`）的模拟结果。
+    nonisolated enum CatalogMode: Hashable, Sendable {
+        /// 确定的假数据（`MockMusicData.discoverySongs`、`chartSongs`；推荐项按已有的专辑 / 歌单曲目）。
+        case normal
+        /// 什么都没有：四个方法都返回空数组（测空态）。
+        case empty
+        /// 每次都抛出该错误，直到改回 `.normal`（测错误态；只失败一次用 `failNextRequest(with:)`）。
+        case failing(MusicDataError)
+    }
+
+    /// 曲库取歌的模拟结果，默认 `.normal`。照常计延迟与 `failNextRequest(with:)`。
+    var catalogMode: CatalogMode = .normal
+
+    /// 在曲库艺人里"搜"这个名字（标准化后包含即算），同名的优先、否则第一个，返回该艺人在 `discoverySongs` 里的歌（数据顺序）。
+    /// 艺人在曲库但没有新歌（没被选中的资料库艺人）时也是空数组。
+    func catalogTopSongs(forArtistNamed name: String, limit: Int) async throws -> [TrackItem] {
+        guard let name = Self.searchTerm(name) else { return [] }
+        guard try await beginCatalogRequest() else { return [] }
+        let key = CatalogSongFetch.artistKey(name)
+        let candidates = data.catalogArtists.filter { CatalogSongFetch.artistKey($0.name).contains(key) }
+        guard let artist = CatalogSongFetch.bestArtist(in: candidates, named: name, nameOf: { $0.name }) else { return [] }
+        let songs = data.discoverySongs.filter { $0.artistName == artist.name }
+        return Array(songs.uniquedByID().prefix(CatalogSongFetch.clampedLimit(limit)))
+    }
+
+    /// 排行榜：`MockMusicData.chartSongs`（30 首）的前 `limit` 首。
+    func catalogChartSongs(limit: Int) async throws -> [TrackItem] {
+        guard try await beginCatalogRequest() else { return [] }
+        return Array(data.chartSongs.uniquedByID().prefix(CatalogSongFetch.clampedLimit(limit)))
+    }
+
+    /// 在 `discoverySongs` 里按标题 / 艺人包含匹配（不区分大小写与变音符号，同 `searchCatalog`）。
+    func catalogSongs(matching term: String, limit: Int) async throws -> [TrackItem] {
+        guard let term = Self.searchTerm(term) else { return [] }
+        guard try await beginCatalogRequest() else { return [] }
+        let songs = data.discoverySongs.filter { MockQuery.matches(term, in: $0.title, $0.artistName) }
+        return Array(songs.uniquedByID().prefix(CatalogSongFetch.clampedLimit(limit)))
+    }
+
+    /// 推荐项按 ID 取已有的专辑 / 歌单曲目（与 `albumTracks`、`playlistTracks` 相同，确定）；电台返回空数组（不计请求）。
+    /// 推荐里的专辑是资料库专辑的曲库版本，这些歌多与资料库歌曲共用 ISRC（与真实情况一样，由调用方排除）。
+    func songs(in item: RecommendedItem, limit: Int) async throws -> [TrackItem] {
+        let ids: [String]?
+        switch item {
+        case .album(let album): ids = data.albumTrackIDs[album.id]
+        case .playlist(let playlist): ids = data.playlistTrackIDs[playlist.id]
+        case .station: return []
+        }
+        guard try await beginCatalogRequest() else { return [] }
+        guard let ids else { throw MusicDataError.notFound }
+        return Array(ids.compactMap(data.song(id:)).uniquedByID().prefix(CatalogSongFetch.clampedLimit(limit)))
+    }
+
+    /// 曲库取歌的请求：照常计数、延迟、一次性错误注入，再按 `catalogMode` 抛错。返回 false 表示应返回空结果（`.empty`）。
+    private func beginCatalogRequest() async throws -> Bool {
+        try await beginRequest()
+        switch catalogMode {
+        case .normal: return true
+        case .empty: return false
+        case .failing(let error): throw error
+        }
+    }
+
     // MARK: 内部
 
     /// 推荐与电台的请求：照常计数、延迟、一次性错误注入，再按 `recommendationsMode` 抛错。
@@ -894,5 +967,75 @@ nonisolated extension MockMusicData {
     static func station(id: String, name: String, isLive: Bool = false) -> StationItem {
         StationItem(id: id, name: name, artwork: .placeholder(seed: id), isLive: isLive)
     }
+}
+
+// MARK: - 曲库取歌假数据（每日推荐用）
+
+nonisolated extension MockMusicData {
+    /// `discoverySongs` 里每位艺人的歌曲数。
+    static let discoverySongsPerArtist = 3
+    /// 排行榜歌曲数。
+    static let chartSongCount = 30
+
+    /// 排行榜（确定）：先排每位艺人的第 1 首、再第 2 首……取前 30 首，资料库艺人与曲库新艺人交错。
+    var chartSongs: [TrackItem] {
+        let perArtist = Self.discoverySongsPerArtist
+        let order = (0 ..< perArtist).flatMap { stride(from: $0, to: discoverySongs.count, by: perArtist) }
+        return order.prefix(Self.chartSongCount).map { discoverySongs[$0] }
+    }
+
+    /// 曲库里不在资料库的歌（共 60 首，按艺人排列）。确定生成、不用随机数，不影响其余数据：
+    /// 资料库第 1、3、…、19 位艺人（10 位）各 3 首新歌，加 10 位资料库里没有的曲库艺人（`MockNames.catalogArtists` 前 10 位，
+    /// 相似艺人能推荐到他们）各 3 首。标题取自单独的词表（词头与资料库歌曲不同，不会重名），ISRC 前缀 CNMMD（不与资料库共用），
+    /// 曲库 ID 从 1700002001 起；每位艺人一张新专辑，流派为艺人的流派 + "音乐"；没有播放次数、加入 / 播放日期。
+    static func makeDiscoverySongs(libraryArtists: [ArtistItem], catalogArtists: [ArtistItem]) -> [TrackItem] {
+        let familiar = stride(from: 0, to: min(20, libraryArtists.count), by: 2).map { libraryArtists[$0] }
+        let libraryNames = Set(libraryArtists.map(\.name))
+        let newcomerNames = Set(MockNames.catalogArtists.prefix(10))
+        let newcomers = catalogArtists.filter { newcomerNames.contains($0.name) && !libraryNames.contains($0.name) }
+        var songs: [TrackItem] = []
+        for (artistIndex, artist) in (familiar + newcomers).enumerated() {
+            let albumTitle = discoveryAlbumTitles[artistIndex % discoveryAlbumTitles.count]
+            let artwork = ArtworkSource.placeholder(seed: "mock-discovery-album-\(artistIndex + 1)")
+            let genre = artist.genreNames.first ?? MockNames.genres[0]
+            for _ in 0 ..< discoverySongsPerArtist {
+                let index = songs.count
+                let id = String(1_700_002_001 + index)
+                guard let ref = TrackRef(catalogId: id, isrc: "CNMMD\(20 + index % 7)\(pad(index + 1, 5))") else { continue }
+                songs.append(TrackItem(
+                    id: id,
+                    ref: ref,
+                    title: discoveryTitle(index),
+                    artistName: artist.name,
+                    albumTitle: albumTitle,
+                    duration: TimeInterval(150 + index * 37 % 180),
+                    artwork: artwork,
+                    genreNames: [genre, MockNames.allMusicGenre],
+                    releaseDate: referenceDate - 86_400 * Double(7 + index * 11),
+                    source: .catalog
+                ))
+            }
+        }
+        return songs
+    }
+
+    /// 第 `index` 首的标题：偶数用中文、奇数用英文，各 30 个互不相同。
+    private static func discoveryTitle(_ index: Int) -> String {
+        let number = index / 2
+        let head = number % 10
+        let tail = (number + number / 10) % 10
+        return index.isMultiple(of: 2)
+            ? discoveryZhHeads[head] + discoveryZhTails[tail]
+            : discoveryEnHeads[head] + " " + discoveryEnTails[tail]
+    }
+
+    private static let discoveryZhHeads = ["晨光", "潮汐", "萤火", "雪国", "长街", "归途", "花火", "极光", "林荫", "雨季"]
+    private static let discoveryZhTails = ["序章", "来电", "航线", "长信", "微光", "旋律", "晚风", "边境", "归来", "手记"]
+    private static let discoveryEnHeads = ["Ivory", "Hollow", "Scarlet", "Gentle", "Restless", "Marble", "Copper", "Lucid", "Woven", "Hidden"]
+    private static let discoveryEnTails = ["Parade", "Motel", "Orbit", "Season", "Mirror", "Ritual", "Meadow", "Voyage", "Postcard", "Compass"]
+    private static let discoveryAlbumTitles = [
+        "新的一页", "Open Water", "远行记", "Night Market", "潮间带", "Paper Moons", "夜行动物", "Slow Burn", "第二季", "Undertow",
+        "小城故事集", "Bright Side", "风向", "Far Shore", "无声处", "Late Bloom", "光与影", "Soft Focus", "回声谷", "Long Way Round",
+    ]
 }
 #endif

@@ -1,13 +1,14 @@
 import MusicMateCore
 import SwiftUI
 
-/// “首页”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）：继续播放、最近播放、为你推荐（1.2）。
-/// （原“今日主题推荐”区块按真机反馈 UI5 删除。）
+/// “首页”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）：继续播放、猜你喜欢、最近播放、为你推荐（1.2）。
+/// （原“今日主题推荐”区块按真机反馈 UI5 删除；原“为你推荐”下方的本地推荐入口行被“猜你喜欢”取代。）
 /// - 进入首页、下拉刷新只读数据，不发任何播放命令；只有用户点“继续播放”、某首歌或电台卡片才开播（冷启动恢复的队列保持暂停）。
-/// - “最近播放”与“为你推荐”需要音乐权限，各自单独包一个 `MusicAccessGate`（嵌入样式：没有权限时只在该区块显示一张紧凑的说明卡片）；
+/// - “猜你喜欢”“最近播放”与“为你推荐”需要音乐权限，各自单独包一个 `MusicAccessGate`（嵌入样式：没有权限时只在该区块显示一张紧凑的说明卡片）；
 ///   继续播放卡片没有权限也显示；右侧有常驻“正在播放”栏（宽布局）时不显示。
+/// - “猜你喜欢”区块（`HomeGuessYouLikeSection`）显示前 8 首，“查看全部”推入详情页 `GuessYouLikeView`；状态用首页持有的 `GuessYouLikeModel`。
 /// - “为你推荐”区块（`HomeRecommendationsSection`）只显示 Apple Music 推荐第一个货架的前几项，“查看全部”推入整页 `RecommendationsView`；
-///   状态用 `RecommendationsModel`（只加载 Apple 那一块），下拉刷新与最近播放一起刷新。
+///   状态用 `RecommendationsModel`（只加载 Apple 那一块），下拉刷新与最近播放、猜你喜欢一起刷新。
 struct HomeView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(PlayerCoordinator.self) private var player
@@ -15,12 +16,16 @@ struct HomeView: View {
     /// 右侧是否显示着常驻“正在播放”栏（宽布局）。
     @Environment(\.isDockedPlayerShown) private var isDockedPlayerShown
     @State private var model = HomeModel()
+    /// “猜你喜欢”区块（需要 AppEnvironment 的服务，区块第一次加载时创建）。
+    @State private var guessYouLike: GuessYouLikeModel?
     /// “为你推荐”区块：只用到 Apple Music 推荐（`loadAppleIfNeeded()` / `refreshApple()`）。
     @State private var recommendations = RecommendationsModel()
     #if DEBUG_PANEL
-    /// `-MMDemoScreen recommendations[:empty|failed|local]`：首页第一次出现时推入“为你推荐”整页（`local` 先写入示例收听日志）。
-    /// 正式入口“查看全部”是 `NavigationLink { RecommendationsView() }`，不能由代码触发，所以截图钩子仍用这一处。
-    @State private var isShowingDemoRecommendations = false
+    /// `-MMDemoScreen recommendations[:empty|failed]` / `recommendations:local` / `guessYouLike` / `dailyRecommendations[:…]`：
+    /// 首页第一次出现时推入“为你推荐”整页、“猜你喜欢”页或“每日推荐”页（`local` 先写入示例收听日志，`guessYouLike` 先写入各种示例信号，
+    /// `dailyRecommendations` 再设好曲库 / 订阅的模拟并删掉每日推荐缓存）。
+    /// 正式入口“查看全部”是 `NavigationLink`，不能由代码触发，所以截图钩子仍用这一处。
+    @State private var demoDestination: HomeDemoDestination?
     @State private var didApplyDemoScreen = false
     #endif
 
@@ -34,6 +39,7 @@ struct HomeView: View {
                     }
                     .padding(.horizontal)
                 }
+                HomeGuessYouLikeSection(model: $guessYouLike)
                 recentlyPlayed
                 HomeRecommendationsSection(model: recommendations)
             }
@@ -48,29 +54,49 @@ struct HomeView: View {
         // 本标签 NavigationStack 的根：首页“为你推荐”区块与整页里的专辑 / 歌单 / 艺人链接都用这一处注册。
         .musicDetailDestinations()
         #if DEBUG_PANEL
-        .navigationDestination(isPresented: $isShowingDemoRecommendations) {
-            RecommendationsView()
+        .navigationDestination(item: $demoDestination) { destination in
+            switch destination {
+            case .recommendations: RecommendationsView()
+            case .guessYouLike: GuessYouLikeView()
+            case .dailyRecommendations: DailyRecommendationsView()
+            }
         }
         .onAppear { applyDemoScreen() }
         #endif
     }
 
     #if DEBUG_PANEL
-    /// 先按启动参数设好假数据的推荐模拟结果，再推入整页，保证整页第一次加载就用上它。
+    /// 先按启动参数设好假数据的模拟结果与示例信号，再推入页面，保证页面第一次加载就用上它们。
     private func applyDemoScreen() {
         guard !didApplyDemoScreen else { return }
         didApplyDemoScreen = true
-        guard case let .recommendations(mode)? = AppDemoScreen.fromLaunchArguments() else { return }
-        environment.prepareRecommendationsDemo(mode)
-        guard mode.writesSampleListeningLog else {
-            isShowingDemoRecommendations = true
-            return
-        }
-        // 本地推荐：示例收听日志写完再推入，整页读到的就是示例记录。
         let environment = environment
-        Task {
-            await environment.prepareLocalRecommendationsDemo()
-            isShowingDemoRecommendations = true
+        switch AppDemoScreen.fromLaunchArguments() {
+        case let .recommendations(mode)?:
+            environment.prepareRecommendationsDemo(mode)
+            guard mode.opensGuessYouLike else {
+                demoDestination = .recommendations
+                return
+            }
+            // local：原“根据本地规则”卡片已移到“猜你喜欢”页底部的“按主题”；示例收听日志写完再推入，页面读到的就是示例记录。
+            Task {
+                await environment.prepareLocalRecommendationsDemo()
+                demoDestination = .guessYouLike
+            }
+        case .guessYouLike?:
+            // 两个开关、示例收听日志 / 搜索 / 识曲 / 收藏写完再推入。
+            Task {
+                await environment.prepareGuessYouLikeDemo()
+                demoDestination = .guessYouLike
+            }
+        case let .dailyRecommendations(mode)?:
+            // 示例信号、曲库 / 订阅的模拟设好、旧缓存删掉后再推入，页面第一次 `load()` 就当场生成。
+            Task {
+                await environment.prepareDailyRecommendationsDemo(mode)
+                demoDestination = .dailyRecommendations
+            }
+        default:
+            break
         }
     }
     #endif
@@ -89,7 +115,7 @@ struct HomeView: View {
         }
     }
 
-    /// 下拉刷新：继续播放卡片直接读播放器，随时是新的；最近播放与“为你推荐”同时重新读取（各自保留旧内容到新结果回来）。
+    /// 下拉刷新：继续播放卡片直接读播放器，随时是新的；猜你喜欢、最近播放与“为你推荐”同时重新读取（各自保留旧内容到新结果回来）。
     /// 没有音乐权限时都不请求。
     private func refresh() async {
         let access = MusicAccessStatus.resolve(
@@ -98,14 +124,30 @@ struct HomeView: View {
             requirement: .catalog
         )
         guard !access.blocksContent else { return }
-        let home = model, recommendations = recommendations
+        let home = model, recommendations = recommendations, guessYouLike = guessYouLike
+        let repository = ObjectIdentifier(environment.repository)
         home.setRepository(environment.repository)
         recommendations.setRepository(environment.repository)
         async let recent: Void = home.refresh()
         async let picks: Void = recommendations.refreshApple()
-        _ = await (recent, picks)
+        async let guessed: Void = Self.refresh(guessYouLike, repository: repository)
+        _ = await (recent, picks, guessed)
+    }
+
+    /// 猜你喜欢的模型在区块第一次加载时才创建；还没有就不用刷新（区块出现时会自己加载）。
+    private static func refresh(_ model: GuessYouLikeModel?, repository: ObjectIdentifier) async {
+        await model?.refresh(repository: repository)
     }
 }
+
+#if DEBUG_PANEL
+/// 截图钩子推入的页面（`HomeView.applyDemoScreen()`）。
+enum HomeDemoDestination: Hashable {
+    case recommendations
+    case guessYouLike
+    case dailyRecommendations
+}
+#endif
 
 // MARK: - 继续播放
 
@@ -172,9 +214,6 @@ private struct ContinuePlayingCard: View {
 /// 最近播放：横向翻看的歌曲列（每列 4 首，点按播放整个列表）；加载中、空、失败（重试）。
 private struct HomeRecentlyPlayedSection: View {
     let model: HomeModel
-    @Environment(\.theme) private var theme
-
-    private static let rowsPerColumn = 4
 
     var body: some View {
         switch model.recentPhase {
@@ -195,20 +234,34 @@ private struct HomeRecentlyPlayedSection: View {
             }
             .padding(.horizontal)
         case let .loaded(tracks):
-            carousel(tracks)
+            HomeTrackCarousel(tracks: tracks)
         }
     }
+}
 
-    private func carousel(_ tracks: [TrackItem]) -> some View {
-        let columns = stride(from: 0, to: tracks.count, by: Self.rowsPerColumn).map { start in
-            Array(start ..< min(start + Self.rowsPerColumn, tracks.count))
+/// 首页横向翻看的歌曲列（每列 `rowsPerColumn` 首；`TrackRow`：点按从这首开始播放整个列表，长按 / 滑动加入队列），
+/// 已套 `VerticalToolbarShelfClip`。“最近播放”（每列 4 首，第二行艺人）与“猜你喜欢”（每列 2 首，第二行“艺人 · 理由”）共用。
+struct HomeTrackCarousel: View {
+    let tracks: [TrackItem]
+    var rowsPerColumn = 4
+    /// 第 i 首的第二行；默认艺人名。
+    var detail: (Int) -> TrackRowDetail = { _ in .artist }
+    /// 第 i 首补充给 VoiceOver 的说明（如推荐理由）；nil 不加。
+    var accessibilityValue: (Int) -> String? = { _ in nil }
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let perColumn = max(1, rowsPerColumn)
+        let columns = stride(from: 0, to: tracks.count, by: perColumn).map { start in
+            Array(start ..< min(start + perColumn, tracks.count))
         }
         return ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 16) {
                 ForEach(columns, id: \.self) { indices in
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(indices, id: \.self) { index in
-                            TrackRow(tracks: tracks, index: index, leading: .artwork, detail: .artist, showsQueueActions: true)
+                            TrackRow(tracks: tracks, index: index, leading: .artwork, detail: detail(index), showsQueueActions: true)
+                                .accessibilityValue(ifPresent: accessibilityValue(index))
                                 .padding(.vertical, 6)
                             if index != indices.last {
                                 Divider().overlay(theme.colors.separator)
@@ -224,5 +277,17 @@ private struct HomeRecentlyPlayedSection: View {
         .scrollIndicators(.hidden)
         .contentMargins(.horizontal, 16, for: .scrollContent)
         .modifier(VerticalToolbarShelfClip())
+    }
+}
+
+private extension View {
+    /// 有说明时补到 VoiceOver 的值里。
+    @ViewBuilder
+    func accessibilityValue(ifPresent value: String?) -> some View {
+        if let value {
+            accessibilityValue(Text(verbatim: value))
+        } else {
+            self
+        }
     }
 }

@@ -15,6 +15,8 @@ enum TrackRowDetail: Hashable {
     case artistAndAlbum
     case artist
     case album
+    /// 指定的文字（例如首页“猜你喜欢”的“艺人 · 推荐理由”）。
+    case text(String)
     case none
 }
 
@@ -33,6 +35,8 @@ struct TrackRow<Trailing: View>: View {
     var detail: TrackRowDetail
     var showsQueueActions: Bool
     let trailing: Trailing
+    /// 点按开始播放时调用（交给播放器之前；需订阅、不可播时不调用）。搜索页用它记“从搜索结果播放”。
+    var onPlay: (() -> Void)?
 
     @Environment(PlayerCoordinator.self) private var player
     @Environment(AppRouter.self) private var router
@@ -47,6 +51,7 @@ struct TrackRow<Trailing: View>: View {
         leading: TrackRowLeading = .artwork,
         detail: TrackRowDetail = .artistAndAlbum,
         showsQueueActions: Bool = true,
+        onPlay: (() -> Void)? = nil,
         @ViewBuilder trailing: () -> Trailing
     ) {
         self.tracks = tracks
@@ -54,6 +59,7 @@ struct TrackRow<Trailing: View>: View {
         self.leading = leading
         self.detail = detail
         self.showsQueueActions = showsQueueActions
+        self.onPlay = onPlay
         self.trailing = trailing()
     }
 
@@ -114,6 +120,7 @@ struct TrackRow<Trailing: View>: View {
     private func activate(_ playability: Playability) {
         switch playability {
         case .playable:
+            onPlay?()
             let player = player, tracks = tracks, index = index
             Task { await player.play(tracks, startAt: index) }
         case .requiresSubscription:
@@ -158,9 +165,10 @@ extension TrackRow where Trailing == EmptyView {
         index: Int,
         leading: TrackRowLeading = .artwork,
         detail: TrackRowDetail = .artistAndAlbum,
-        showsQueueActions: Bool = true
+        showsQueueActions: Bool = true,
+        onPlay: (() -> Void)? = nil
     ) {
-        self.init(tracks: tracks, index: index, leading: leading, detail: detail, showsQueueActions: showsQueueActions) {
+        self.init(tracks: tracks, index: index, leading: leading, detail: detail, showsQueueActions: showsQueueActions, onPlay: onPlay) {
             EmptyView()
         }
     }
@@ -270,6 +278,8 @@ extension TrackItem {
             return artistName
         case .album:
             return albumTitle ?? artistName
+        case let .text(text):
+            return text
         case .none:
             return nil
         }

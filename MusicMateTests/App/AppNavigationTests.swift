@@ -281,5 +281,26 @@ struct AppDemoScreenTests {
         #expect(AppDemoScreen.fromLaunchArguments(["MusicMate", "-MMDemoScreen", "main"]) == .main)
         #expect(AppDemoScreen.fromLaunchArguments(["MusicMate"]) == nil)
     }
+
+    @Test func parsesDailyRecommendationsValues() {
+        #expect(AppDemoScreen.parse("dailyRecommendations") == .dailyRecommendations(.normal))
+        #expect(AppDemoScreen.parse("dailyRecommendations:offline") == .dailyRecommendations(.offline))
+        #expect(AppDemoScreen.parse("dailyRecommendations:notSubscribed") == .dailyRecommendations(.notSubscribed))
+        #expect(
+            AppDemoScreen.fromLaunchArguments(["MusicMate", "-MMDemoScreen", "dailyRecommendations:offline"])
+                == .dailyRecommendations(.offline)
+        )
+        #expect(AppDemoScreen.parse("dailyRecommendations:failed") == nil)
+        #expect(AppDemoScreen.parse("dailyRecommendations:") == nil)
+        #expect(AppDemoScreen.parse("dailyRecommendationsX") == nil)
+    }
+
+    @Test func dailyRecommendationsModesSetCatalogAndSubscriptionSimulation() {
+        #expect(DailyRecommendationsDemoMode.normal.catalogMode == .normal)
+        #expect(DailyRecommendationsDemoMode.offline.catalogMode == .failing(.network))
+        #expect(DailyRecommendationsDemoMode.notSubscribed.catalogMode == .normal)
+        #expect(DailyRecommendationsDemoMode.notSubscribed.simulatesNotSubscribed)
+        #expect(!DailyRecommendationsDemoMode.offline.simulatesNotSubscribed)
+    }
 }
 #endif

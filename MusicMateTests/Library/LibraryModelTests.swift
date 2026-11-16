@@ -88,6 +88,10 @@ private final class FakeLibraryRepository: MusicRepository {
     func similarArtists(_ artist: ArtistItem) async throws -> [ArtistItem] { [] }
     func artistStation(_ artist: ArtistItem) async throws -> StationItem? { nil }
     func trackStation(_ track: TrackItem) async throws -> StationItem? { nil }
+    func catalogTopSongs(forArtistNamed name: String, limit: Int) async throws -> [TrackItem] { [] }
+    func catalogChartSongs(limit: Int) async throws -> [TrackItem] { [] }
+    func catalogSongs(matching term: String, limit: Int) async throws -> [TrackItem] { [] }
+    func songs(in item: RecommendedItem, limit: Int) async throws -> [TrackItem] { [] }
 }
 
 private func makeSong(_ index: Int, genres: [String] = [], playCount: Int? = nil) -> TrackItem {

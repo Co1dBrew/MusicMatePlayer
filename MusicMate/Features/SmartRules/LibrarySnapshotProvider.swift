@@ -54,20 +54,10 @@ nonisolated struct LibrarySnapshot: Sendable {
         itemsByRef[ref]
     }
 
-    /// TrackItem → RuleTrack：可空字段（播放次数、上次播放、加入时间）保持 nil，即"未知"，不填 0。
+    /// TrackItem → RuleTrack（同 `TrackItem.ruleTrack`）：可空字段（播放次数、上次播放、加入时间）保持 nil，即"未知"，不填 0。
     /// 资料库歌曲的 ref 带 libraryId；没有 libraryId 的条目由 `RuleEvaluator` 跳过。
     static func ruleTrack(from item: TrackItem) -> RuleTrack {
-        RuleTrack(
-            ref: item.ref,
-            title: item.title,
-            artistName: item.artistName,
-            albumTitle: item.albumTitle,
-            genreNames: item.genreNames,
-            libraryAddedDate: item.libraryAddedDate,
-            lastPlayedDate: item.lastPlayedDate,
-            playCount: item.playCount,
-            duration: item.duration
-        )
+        item.ruleTrack
     }
 }
 

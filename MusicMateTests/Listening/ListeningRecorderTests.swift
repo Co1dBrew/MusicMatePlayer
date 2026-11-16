@@ -251,9 +251,12 @@ struct ListeningRecorderTests {
         harness.recorder.handle(.advanced(to: song(2), duration: 300))
         harness.clock.advance(50)
         #expect(await harness.recorder.eventCount() == 1)
+        try harness.store.save(DailyRecommendationsCache(), forKey: .dailyRecommendations)
 
         try await harness.recorder.clearAll()
         #expect(await harness.recorder.eventCount() == 0)
+        // 由收听日志算出的每日推荐缓存一并删除。
+        #expect(!harness.store.exists(forKey: .dailyRecommendations))
         harness.recorder.handle(.stopped) // 清除前开始的会话已丢弃
         #expect(await harness.recorder.eventCount() == 0)
 

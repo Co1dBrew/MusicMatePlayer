@@ -45,22 +45,10 @@ nonisolated enum HomeRecommendationsContent: Equatable {
     }
 }
 
-/// 首页“为你推荐”区块下方的本地推荐入口行（纯数据，可单测）：只在收听日志已开启且可用时显示。
-/// 首页不催促开启（邀请只在整页出现），也不为它读取资料库快照——是否有卡片由整页计算。
-nonisolated enum HomeLocalRecommendationsEntry {
-    static func isVisible(isListeningLogEnabled: Bool, isListeningLogAvailable: Bool) -> Bool {
-        isListeningLogEnabled && isListeningLogAvailable
-    }
-
-    static var title: String {
-        String(localized: "根据你在本 App 的收听生成的推荐")
-    }
-}
-
 /// 首页“为你推荐”区块：标题 +“查看全部”（推入整页，始终可用，没有权限时由整页自己说明），
 /// 内容单独包 `MusicAccessGate(.catalog, .embedded)`。状态用 `RecommendationsModel`，只加载 Apple Music 推荐
 /// （`loadAppleIfNeeded()` / 首页下拉刷新 `refreshApple()` / 失败重试 `retryApple()`），取第一个有条目的货架横向展示。
-/// 收听日志已开启时，下方再加一行本地推荐入口（`HomeLocalRecommendationsEntry`，推入同一个整页）。
+/// （原货架下方的本地推荐入口行已删除：本机偏好的推荐由首页“猜你喜欢”区块承担，本地规则卡片移到猜你喜欢页底部。）
 /// 进入首页不发播放命令；只有点电台卡片才开播（`StationCard`，错误由 AppFeedbackHost 弹出）。
 struct HomeRecommendationsSection: View {
     let model: RecommendationsModel
@@ -78,40 +66,7 @@ struct HomeRecommendationsSection: View {
                         await model.loadAppleIfNeeded()
                     }
             }
-            if HomeLocalRecommendationsEntry.isVisible(
-                isListeningLogEnabled: environment.listening.isEnabled,
-                isListeningLogAvailable: environment.listening.isAvailable
-            ) {
-                localEntry
-                    .padding(.horizontal)
-            }
         }
-    }
-
-    /// 本地推荐入口：来源标签“根据本地规则”+ 一句说明，推入“为你推荐”整页（本地部分在 Apple Music 推荐之后）。
-    private var localEntry: some View {
-        NavigationLink {
-            RecommendationsView()
-        } label: {
-            HStack(spacing: 8) {
-                RecommendationSourceBadge(source: .localRules)
-                Text(verbatim: HomeLocalRecommendationsEntry.title)
-                    .themedFont(.footnote)
-                    .foregroundStyle(theme.colors.textSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .themedFont(.footnote, weight: .semibold)
-                    .foregroundStyle(theme.colors.textSecondary)
-                    .accessibilityHidden(true)
-            }
-            .frame(minHeight: ThemeMetrics.minimumHitSize)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("\(RecommendationSource.localRules.label)：\(HomeLocalRecommendationsEntry.title)"))
-        .accessibilityHint(Text("打开“为你推荐”页"))
     }
 
     private var header: some View {

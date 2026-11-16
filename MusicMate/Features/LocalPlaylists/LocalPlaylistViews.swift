@@ -30,7 +30,7 @@ struct LocalPlaylistEditing {
 }
 
 /// 资料库“歌单”列表里的本机歌单行：和 Apple Music 资料库的歌单排在同一个列表里（在最前面，最近创建的在前），
-/// 名称后带“仅 MusicMate”角标。左滑或长按：重命名、删除、设为快速收藏歌单。
+/// 名称后带“仅 MusicMate”角标。左滑：删除、重命名；长按：设为快速收藏歌单、重命名、删除。
 struct LocalPlaylistLibraryRows: View {
     /// 资料库的筛选词（按名称筛选）。
     let filterText: String

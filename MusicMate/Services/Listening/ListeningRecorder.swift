@@ -140,6 +140,8 @@ final class ListeningRecorder {
         await waitForPendingWrites()
         do {
             try await logStore.clearAll()
+            // 每日推荐由收听日志等记录算出，一并删除（下次进入每日推荐重新生成）。
+            DailyRecommendationsCache.discard(in: store, log: log)
             if lastErrorCode != nil { lastErrorCode = nil }
             changeToken &+= 1
             log.info(.listening, "cleared")

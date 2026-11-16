@@ -46,13 +46,25 @@ struct AppPreferencesTests {
         let preferences = AppPreferences(
             hasCompletedOnboarding: true,
             listeningLogEnabled: true,
-            showsListeningLogInvite: false
+            showsListeningLogInvite: false,
+            recommendationSignalsEnabled: true,
+            hasShownPersonalizationInvite: true
         )
         let data = try JSONFileStore.makeEncoder().encode(preferences)
         #expect(
             String(decoding: data, as: UTF8.self)
-                == #"{"hasCompletedOnboarding":true,"listeningLogEnabled":true,"showsListeningLogInvite":false}"#
+                == #"{"hasCompletedOnboarding":true,"hasShownPersonalizationInvite":true,"listeningLogEnabled":true,"#
+                + #""recommendationSignalsEnabled":true,"showsListeningLogInvite":false}"#
         )
         #expect(try JSONFileStore.makeDecoder().decode(AppPreferences.self, from: data) == preferences)
+    }
+
+    /// 旧版本存的 JSON 没有"猜你喜欢"的两个键：照常解码，两项取默认值（关闭 / 未弹过）。
+    @Test func decodesLegacyJSONWithoutPersonalizationKeys() throws {
+        let legacy = #"{"hasCompletedOnboarding":true,"listeningLogEnabled":true,"showsListeningLogInvite":false}"#
+        let decoded = try JSONFileStore.makeDecoder().decode(AppPreferences.self, from: Data(legacy.utf8))
+        #expect(decoded == AppPreferences(hasCompletedOnboarding: true, listeningLogEnabled: true, showsListeningLogInvite: false))
+        #expect(!decoded.recommendationSignalsEnabled)
+        #expect(!decoded.hasShownPersonalizationInvite)
     }
 }

@@ -95,6 +95,24 @@ struct JSONFileStoreTests {
         #expect(text == #"{"isPro":true,"lastVerifiedAt":"2027-01-15T08:00:00Z"}"#)
     }
 
+    @Test func saveCanExcludeOnlyThatFileFromBackup() throws {
+        func isExcludedFromBackup(_ url: URL) throws -> Bool {
+            try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true
+        }
+        let store = JSONFileStore(directory: makeTemporaryDirectory())
+        let excluded = StoreKey(rawValue: "history")
+        let regular = StoreKey(rawValue: "settings")
+        try store.save(["a"], forKey: excluded, excludedFromBackup: true)
+        try store.save(["a"], forKey: regular)
+        #expect(try isExcludedFromBackup(store.fileURL(forKey: excluded)))
+        #expect(try !isExcludedFromBackup(store.fileURL(forKey: regular)))
+        #expect(try !isExcludedFromBackup(store.directory))
+        // 原子写入换掉了文件：再次写入后依然排除，内容是新的。
+        try store.save(["b"], forKey: excluded, excludedFromBackup: true)
+        #expect(try isExcludedFromBackup(store.fileURL(forKey: excluded)))
+        #expect(store.load([String].self, forKey: excluded) == ["b"])
+    }
+
     @Test func saveCreatesMissingDirectories() throws {
         let root = makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

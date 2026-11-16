@@ -211,6 +211,67 @@ final class MusicKitRepository: MusicRepository, MusicKitItemResolving {
         return station.map(remember)
     }
 
+    // MARK: 曲库取歌（每日推荐用）
+
+    func catalogTopSongs(forArtistNamed name: String, limit: Int) async throws -> [TrackItem] {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return [] }
+        try precheck("catalogTopSongs")
+        let limit = CatalogSongFetch.clampedLimit(limit)
+        let fetched = try await perform("catalogTopSongs") {
+            try await MusicKitFetch.catalogTopSongs(artistNamed: name, limit: limit)
+        }
+        cache(fetched.entries)
+        return fetched.value
+    }
+
+    func catalogChartSongs(limit: Int) async throws -> [TrackItem] {
+        try precheck("catalogChartSongs")
+        let limit = CatalogSongFetch.clampedLimit(limit)
+        let fetched = try await perform("catalogChartSongs") {
+            try await MusicKitFetch.catalogChartSongs(limit: limit)
+        }
+        cache(fetched.entries)
+        return fetched.value
+    }
+
+    func catalogSongs(matching term: String, limit: Int) async throws -> [TrackItem] {
+        let term = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return [] }
+        try precheck("catalogSongs")
+        let limit = CatalogSongFetch.clampedLimit(limit)
+        let fetched = try await perform("catalogSongs") {
+            try await MusicKitFetch.catalogSongs(matching: term, limit: limit)
+        }
+        cache(fetched.entries)
+        return fetched.value
+    }
+
+    func songs(in item: RecommendedItem, limit: Int) async throws -> [TrackItem] {
+        let limit = CatalogSongFetch.clampedLimit(limit)
+        let fetched: Fetched<[TrackItem]>
+        switch item {
+        case .album(let album):
+            let id = album.id
+            let source = album.source
+            try precheck("songsInRecommendation")
+            fetched = try await perform("songsInRecommendation") {
+                try await MusicKitFetch.albumTracks(id: id, source: source, limit: limit)
+            }
+        case .playlist(let playlist):
+            let id = playlist.id
+            let source = playlist.source
+            try precheck("songsInRecommendation")
+            fetched = try await perform("songsInRecommendation") {
+                try await MusicKitFetch.playlistTracks(id: id, source: source, limit: limit)
+            }
+        case .station:
+            return []
+        }
+        cache(fetched.entries)
+        return fetched.value.uniquedByID()
+    }
+
     // MARK: - MusicKitItemResolving
 
     func station(for item: StationItem) async throws -> Station {
@@ -553,8 +614,8 @@ private nonisolated enum MusicKitFetch {
     // MARK: 搜索
 
     @concurrent
-    static func catalogSearch(term: String, offset: Int, limit: Int) async throws -> Fetched<SearchResults> {
-        let types: [any MusicCatalogSearchable.Type] = offset > 0
+    static func catalogSearch(term: String, offset: Int, limit: Int, songsOnly: Bool = false) async throws -> Fetched<SearchResults> {
+        let types: [any MusicCatalogSearchable.Type] = offset > 0 || songsOnly
             ? [Song.self]
             : [Song.self, Album.self, Artist.self, Playlist.self]
         var request = MusicCatalogSearchRequest(term: term, types: types)
@@ -686,7 +747,7 @@ private nonisolated enum MusicKitFetch {
     // MARK: 详情
 
     @concurrent
-    static func albumTracks(id: String, source: ItemSource) async throws -> Fetched<[TrackItem]> {
+    static func albumTracks(id: String, source: ItemSource, limit: Int = MusicKitFetch.maxCollectionItems) async throws -> Fetched<[TrackItem]> {
         let itemID = MusicItemID(id)
         let album: Album?
         switch source {
@@ -701,13 +762,13 @@ private nonisolated enum MusicKitFetch {
         }
         guard let album else { throw MusicDataError.notFound }
         let detailed = try await album.with([.tracks], preferredSource: propertySource(for: source))
-        let tracks = try await collect(detailed.tracks, limit: maxCollectionItems)
+        let tracks = try await collect(detailed.tracks, limit: limit)
         let songs = entries(from: tracks.compactMap(song(of:)), source: source)
         return Fetched(value: songs.map(\.item), entries: songs)
     }
 
     @concurrent
-    static func playlistTracks(id: String, source: ItemSource) async throws -> Fetched<[TrackItem]> {
+    static func playlistTracks(id: String, source: ItemSource, limit: Int = MusicKitFetch.maxCollectionItems) async throws -> Fetched<[TrackItem]> {
         let itemID = MusicItemID(id)
         let playlist: Playlist?
         switch source {
@@ -722,7 +783,7 @@ private nonisolated enum MusicKitFetch {
         }
         guard let playlist else { throw MusicDataError.notFound }
         let detailed = try await playlist.with([.tracks], preferredSource: propertySource(for: source))
-        let tracks = try await collect(detailed.tracks, limit: maxCollectionItems)
+        let tracks = try await collect(detailed.tracks, limit: limit)
         let songs = entries(from: tracks.compactMap(song(of:)), source: source)
         return Fetched(value: songs.map(\.item), entries: songs)
     }
@@ -823,6 +884,61 @@ private nonisolated enum MusicKitFetch {
         let request = MusicCatalogResourceRequest<Station>(matching: \.id, equalTo: MusicItemID(id))
         guard let station = try await request.response().items.first else { throw MusicDataError.notFound }
         return station
+    }
+
+    // MARK: 曲库取歌（每日推荐用）
+
+    /// 按名字搜艺人时取的候选数。
+    static let artistSearchCandidateLimit = 10
+    /// 曲库取歌每页条数（曲库搜索上限 25；排行榜也按 25 一页，跟随 nextBatch 取到 limit）。
+    static let catalogPageSize = 25
+
+    /// 曲库搜索艺人（MusicKit 没有按名字取艺人的请求），按 `CatalogSongFetch.bestArtist` 挑一个，再取 topSongs。
+    @concurrent
+    static func catalogTopSongs(artistNamed name: String, limit: Int) async throws -> Fetched<[TrackItem]> {
+        var request = MusicCatalogSearchRequest(term: name, types: [Artist.self])
+        request.limit = artistSearchCandidateLimit
+        let candidates = Array(try await request.response().artists)
+        guard let artist = CatalogSongFetch.bestArtist(in: candidates, named: name, nameOf: { $0.name }) else {
+            return Fetched(value: [])
+        }
+        let detailed = try await artist.with([.topSongs])
+        let songs = uniquedEntries(entries(from: try await collect(detailed.topSongs, limit: limit), source: .catalog))
+        return Fetched(value: songs.map(\.item), entries: songs)
+    }
+
+    /// 最常播放的歌曲排行榜（所在地区）；响应里有多个歌曲榜时取 `.mostPlayed` 的那个。
+    @concurrent
+    static func catalogChartSongs(limit: Int) async throws -> Fetched<[TrackItem]> {
+        var request = MusicCatalogChartsRequest(kinds: [.mostPlayed], types: [Song.self])
+        request.limit = min(limit, catalogPageSize)
+        let charts = try await request.response().songCharts
+        let chart = charts.first { $0.kind == .mostPlayed } ?? charts.first
+        let songs = uniquedEntries(entries(from: try await collect(chart?.items, limit: limit), source: .catalog))
+        return Fetched(value: songs.map(\.item), entries: songs)
+    }
+
+    /// 只搜歌曲（复用 `catalogSearch`），按 25 首一页往后翻，直到够 `limit` 或没有下一页。
+    @concurrent
+    static func catalogSongs(matching term: String, limit: Int) async throws -> Fetched<[TrackItem]> {
+        var collected: [SongEntry] = []
+        var offset: Int? = 0
+        while let current = offset, collected.count < limit {
+            try Task.checkCancellation()
+            let page = try await catalogSearch(
+                term: term, offset: current, limit: min(catalogPageSize, limit - collected.count), songsOnly: true
+            )
+            collected += page.entries
+            offset = page.value.songsNextOffset
+        }
+        let songs = Array(uniquedEntries(collected).prefix(limit))
+        return Fetched(value: songs.map(\.item), entries: songs)
+    }
+
+    /// 按 `TrackItem.id` 去重，保留先出现的。
+    static func uniquedEntries(_ entries: [SongEntry]) -> [SongEntry] {
+        var seen = Set<String>()
+        return entries.filter { seen.insert($0.item.id).inserted }
     }
 
     /// 取艺人并加载一项曲库关系（相似艺人、电台）。曲库艺人按 ID 取，不存在抛 `.notFound`。

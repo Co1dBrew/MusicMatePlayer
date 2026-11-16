@@ -9,6 +9,8 @@ import SwiftUI
 /// - 有卡片：每张卡 = 来源标签“根据本地规则”+ 标题 + 推荐原因 + 一行统计 + 前几首预览 + 播放 / 随机播放，点标题区进详情。
 struct LocalRecommendationsSection: View {
     let model: LocalRecommendationsModel
+    /// 分区标题（“猜你喜欢”页底部用“按主题”）。
+    var title: LocalizedStringKey = "根据你的收听"
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.theme) private var theme
 
@@ -17,7 +19,7 @@ struct LocalRecommendationsSection: View {
         if status != .waiting {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    ShelfSectionHeader(title: "根据你的收听")
+                    ShelfSectionHeader(title: title)
                     Text("只用这台设备上的收听日志和资料库数据计算，不会上传。")
                         .themedFont(.footnote)
                         .foregroundStyle(theme.colors.textSecondary)
