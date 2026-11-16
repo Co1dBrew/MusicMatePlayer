@@ -29,6 +29,7 @@ struct MainTabView: View {
             tabs(
                 showsRecognitionTab: MusicRecognitionEntryPolicy.showsRecognitionTab(
                     iOS27Available: Self.supportsProminentTab,
+                    isPhoneIdiom: Self.isPhoneIdiom,
                     horizontalSizeClass: horizontalSizeClass,
                     hasVerticalTabBar: hasVerticalTabBar
                 )
@@ -57,6 +58,8 @@ struct MainTabView: View {
     /// （`AppRouter.openDetail(_:)`）时在当前标签推入详情页；设置不推音乐详情，`openDetail` 改去资料库。
     /// 设置的根视图挂 `.pendingSettingsRoute()`：主题中心（及预览、App 图标页）经 `AppRouter.openSettings(_:)` 在设置栈里推入。
     /// `showsRecognitionTab`：标签栏右侧显示识曲圆钮（只在 iOS 27+ 加这个标签，其余时候 `.hidden`），同时不显示侧边气泡。
+    /// iPhone 类设备没有竖向栏时都显示（Duo 内屏竖持、大屏 iPhone 横持虽是 regular，也是底部浮动标签栏），
+    /// iPad 只在横向 compact 时显示（`MusicRecognitionEntryPolicy`）。
     private func tabs(showsRecognitionTab: Bool) -> some View {
         TabView(selection: tabSelection) {
             Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: AppTab.home) {
@@ -114,6 +117,10 @@ struct MainTabView: View {
         if #available(iOS 27.0, *) { return true }
         return false
     }
+
+    /// 是不是 iPhone 类设备（含 iPhone Duo）：识曲圆钮的规则对 iPhone 不看尺寸类别（见 `MusicRecognitionEntryPolicy`）。
+    /// 设备类型运行中不会变，只算一次（`UIDevice` 只能在主线程用，这里随 View 隔离在 MainActor）。
+    private static let isPhoneIdiom = UIDevice.current.userInterfaceIdiom == .phone
 
     private func tabContent(
         _ tab: AppTab, showsRecognitionTab: Bool, @ViewBuilder content: () -> some View

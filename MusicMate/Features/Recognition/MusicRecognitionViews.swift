@@ -11,17 +11,20 @@ nonisolated enum MusicRecognitionButtonScope: Sendable {
 }
 
 /// 听歌识曲入口放在哪：iOS 27+ 的 iPhone 式底部标签栏里是标签栏右侧单独的圆钮（`AppTab.recognize`，
-/// `Tab(role: .prominent)`），此时不显示侧边气泡；其余情况（iOS 26、iPad 宽度、侧边栏、竖向栏）照旧——
+/// `Tab(role: .prominent)`），此时不显示侧边气泡；其余情况（iOS 26、iPad 宽布局的顶部标签栏 / 侧边栏、竖向栏）照旧——
 /// 有竖向栏时是竖条里的圆按钮，没有时是内容区边缘的侧边气泡。
 nonisolated enum MusicRecognitionEntryPolicy {
-    /// 是否显示标签栏里的识曲圆钮：iOS 27+（`TabRole.prominent`）、横向 compact（iPhone 式底部标签栏）、
-    /// 没有竖向标签栏（iOS 27.1+ `toolbarVerticalEdge == nil`；更早的系统没有竖向栏，传 false）。
+    /// 是否显示标签栏里的识曲圆钮：iOS 27+（`TabRole.prominent`）、没有竖向标签栏（iOS 27.1+ `toolbarVerticalEdge == nil`；
+    /// 更早的系统没有竖向栏，传 false），并且是 iPhone 式底部标签栏：iPhone 类设备（`isPhoneIdiom`，含 Duo 内外屏）不看尺寸类别——
+    /// Duo 内屏竖持（约 669 pt）、大屏 iPhone 横持虽是 regular，没有竖向栏时系统也用底部浮动标签栏；
+    /// 其他设备只在横向 compact 时（iPad 窄布局）显示，iPad 宽布局（顶部标签栏 / 侧边栏）与尺寸类别未知时用侧边气泡。
     static func showsRecognitionTab(
         iOS27Available: Bool,
+        isPhoneIdiom: Bool,
         horizontalSizeClass: UserInterfaceSizeClass?,
         hasVerticalTabBar: Bool
     ) -> Bool {
-        iOS27Available && horizontalSizeClass == .compact && !hasVerticalTabBar
+        iOS27Available && !hasVerticalTabBar && (isPhoneIdiom || horizontalSizeClass == .compact)
     }
 }
 

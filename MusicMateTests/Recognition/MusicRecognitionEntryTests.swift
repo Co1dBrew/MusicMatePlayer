@@ -104,19 +104,45 @@ struct MusicRecognitionEntryTests {
     }
 }
 
-/// 识曲入口放在哪（纯函数）：只有 iOS 27+、横向 compact、没有竖向标签栏时是标签栏右侧的圆钮。
+/// 识曲入口放在哪（纯函数）：iOS 27+、没有竖向标签栏，并且是 iPhone 类设备（不看尺寸类别）或横向 compact 时，
+/// 是标签栏右侧的圆钮；否则是竖条里的按钮或侧边气泡。
 struct MusicRecognitionEntryPolicyTests {
-    @Test func showsRecognitionTabOnlyForIPhoneStyleTabBarOnIOS27() {
-        // iOS 27+ 的 iPhone（竖持 / 一般横持）：标签栏圆钮。
-        #expect(MusicRecognitionEntryPolicy.showsRecognitionTab(iOS27Available: true, horizontalSizeClass: .compact, hasVerticalTabBar: false))
-        // iOS 26：没有 `.prominent`，用侧边气泡。
-        #expect(!MusicRecognitionEntryPolicy.showsRecognitionTab(iOS27Available: false, horizontalSizeClass: .compact, hasVerticalTabBar: false))
-        // iPad 宽度 / 侧边栏 / 大屏 iPhone 横持（regular）：侧边气泡。
-        #expect(!MusicRecognitionEntryPolicy.showsRecognitionTab(iOS27Available: true, horizontalSizeClass: .regular, hasVerticalTabBar: false))
-        // Duo 竖向栏：竖条里的圆按钮。
-        #expect(!MusicRecognitionEntryPolicy.showsRecognitionTab(iOS27Available: true, horizontalSizeClass: .compact, hasVerticalTabBar: true))
-        #expect(!MusicRecognitionEntryPolicy.showsRecognitionTab(iOS27Available: true, horizontalSizeClass: .regular, hasVerticalTabBar: true))
-        // 尺寸类别未知时不显示。
-        #expect(!MusicRecognitionEntryPolicy.showsRecognitionTab(iOS27Available: true, horizontalSizeClass: nil, hasVerticalTabBar: false))
+    private func showsTab(
+        iOS27: Bool = true, phone: Bool, sizeClass: UserInterfaceSizeClass?, verticalTabBar: Bool = false
+    ) -> Bool {
+        MusicRecognitionEntryPolicy.showsRecognitionTab(
+            iOS27Available: iOS27, isPhoneIdiom: phone, horizontalSizeClass: sizeClass, hasVerticalTabBar: verticalTabBar
+        )
+    }
+
+    @Test func iPhoneWithoutVerticalTabBarShowsTabInAnySizeClass() {
+        // Duo 内屏竖持（约 669 pt）、大屏 iPhone 横持：regular，但系统仍用底部浮动标签栏。
+        #expect(showsTab(phone: true, sizeClass: .regular))
+        // 普通 iPhone 竖持 / 一般横持、Duo 外屏：compact。
+        #expect(showsTab(phone: true, sizeClass: .compact))
+        // 尺寸类别还没传下来时也按 iPhone 式标签栏。
+        #expect(showsTab(phone: true, sizeClass: nil))
+    }
+
+    @Test func iPhoneWithVerticalTabBarUsesStripButton() {
+        // Duo 内屏横持：竖向栏，识曲在竖条里，标签栏里没有圆钮。
+        #expect(!showsTab(phone: true, sizeClass: .regular, verticalTabBar: true))
+        #expect(!showsTab(phone: true, sizeClass: .compact, verticalTabBar: true))
+    }
+
+    @Test func iPadShowsTabOnlyInCompactWidth() {
+        // iPad 宽布局（顶部标签栏 / 侧边栏）：侧边气泡。
+        #expect(!showsTab(phone: false, sizeClass: .regular))
+        // iPad 窄布局（横向 compact）：iPhone 式底部标签栏，圆钮。
+        #expect(showsTab(phone: false, sizeClass: .compact))
+        // 尺寸类别未知：不显示。
+        #expect(!showsTab(phone: false, sizeClass: nil))
+    }
+
+    @Test func belowIOS27NeverShowsTab() {
+        // iOS 26：没有 `.prominent`，用侧边气泡（或竖条按钮）。
+        #expect(!showsTab(iOS27: false, phone: true, sizeClass: .compact))
+        #expect(!showsTab(iOS27: false, phone: true, sizeClass: .regular))
+        #expect(!showsTab(iOS27: false, phone: false, sizeClass: .compact))
     }
 }

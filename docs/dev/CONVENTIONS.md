@@ -38,7 +38,7 @@ MusicMate/                  App target
     Recommendations/        “为你推荐”整页、“猜你喜欢 / 每日推荐”两张卡片（页顶与首页共用）、本地规则卡片（整页最下方）
     NaturalSelection/       自然语言选曲：搜索页入口、输入、生成、审核
     LocalPlaylists/         MusicMate 歌单（只存本机）：资料库里的行、详情、“添加到…”、收藏组合
-    Recognition/            听歌识曲按钮（iOS 27 iPhone 竖屏是标签栏右端的圆钮；竖条内按钮 / 侧边气泡）、入口位置规则与全局唯一的识别面板
+    Recognition/            听歌识曲按钮（iOS 27 的 iPhone 是标签栏右端的圆钮；竖条内按钮 / 侧边气泡）、入口位置规则与全局唯一的识别面板
     GuessYouLike/           猜你喜欢无限流提供者
     DailyMix/               每日推荐：按天缓存、曲库查询、状态与页面（含添加到歌单、多选）
     Personalization/        首次启动的“开启个性化推荐”邀请
