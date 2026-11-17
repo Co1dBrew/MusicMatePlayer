@@ -74,7 +74,10 @@ private final class StreamFixture {
         gate = nil
     }
 
-    func makeProvider(seed: UInt64 = 7, config: PersonalStreamConfig = PersonalStreamConfig()) -> GuessYouLikeStreamProvider {
+    /// `memory` 为 nil 时不读写跨会话记忆（同一种子下每次会话相同）。
+    func makeProvider(
+        seed: UInt64 = 7, config: PersonalStreamConfig = PersonalStreamConfig(), memory: GuessYouLikeMemoryStore? = nil
+    ) -> GuessYouLikeStreamProvider {
         let byKey = Dictionary(library.map { ($0.ref.preferredKey, $0) }, uniquingKeysWith: { first, _ in first })
         return GuessYouLikeStreamProvider(
             sources: GuessYouLikeStreamProvider.Sources(
@@ -85,6 +88,7 @@ private final class StreamFixture {
                 runQueries: { await self.fetch($0) }
             ),
             config: config,
+            memory: memory,
             seed: seed,
             now: { StreamF.now }
         )
@@ -123,6 +127,25 @@ private func drawAll(_ provider: GuessYouLikeStreamProvider, limit: Int = 200) a
     return ids
 }
 
+/// 临时目录：`Store/`（`JSONFileStore`，记忆存在这里）与同级的 `ListeningLog/`（清除收听日志会删掉整个日志目录）。
+@MainActor
+private struct MemoryHarness {
+    let memory: GuessYouLikeMemoryStore
+    let logDirectory: URL
+
+    init() {
+        let root = URL.temporaryDirectory
+            .appending(path: "GuessYouLikeMemoryTests/\(UUID().uuidString)", directoryHint: .isDirectory)
+        memory = GuessYouLikeMemoryStore(
+            store: JSONFileStore(directory: root.appending(path: "Store", directoryHint: .isDirectory)), log: AppLog()
+        )
+        logDirectory = root.appending(path: "ListeningLog", directoryHint: .isDirectory)
+    }
+}
+
+/// 6 位艺人共 18 首：可推荐的候选不少于 `varietyMinimumCandidates`（10）首。
+private let sixArtists = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"]
+
 // MARK: - 测试
 
 @MainActor
@@ -131,12 +154,17 @@ struct GuessYouLikeStreamProviderTests {
         let fixture = StreamFixture()
         fixture.holdsFetch = true
         fixture.batches = [[catSong(1)]]
-        let provider = fixture.makeProvider()
+        // 前段取小一点检查才有意义：第一首在偏好前段 max(topK, ⌈topFraction × 首数⌉) 名里（默认 30 首或 20%）。
+        var config = PersonalStreamConfig()
+        config.topK = 3
+        let provider = fixture.makeProvider(config: config)
 
         let first = try #require(await provider.nextTrack())
         let ranked = await fixture.rankedLibraryKeys()
+        let segment = max(config.topK, Int((config.topFraction * Double(ranked.count)).rounded(.up)))
+        #expect(segment < ranked.count)
         #expect(first.source == .library)
-        #expect(ranked.prefix(PersonalStreamConfig().topK).contains(first.ref.preferredKey))
+        #expect(ranked.prefix(segment).contains(first.ref.preferredKey))
 
         // 第 0 轮曲库请求还挂着：第一首没有等它。
         while fixture.gate == nil { await Task.yield() }
@@ -342,6 +370,116 @@ struct GuessYouLikeStreamProviderTests {
 
         let all = round0 + round1 + round2
         #expect(Set(all.map(GuessYouLikeStreamPlanner.key(for:))).count == all.count)
+    }
+
+    // MARK: 跨会话记忆与第 0 轮曲库（PRD FR-REC-05）
+
+    @Test func eachSessionStartsWithADifferentFirstTrack() async throws {
+        let fixture = StreamFixture(library: sampleLibrary(sixArtists))
+        fixture.notSubscribed = true
+        let ranked = await fixture.rankedLibraryKeys()
+        try #require(ranked.count >= PersonalStreamConfig().varietyMinimumCandidates)
+        let memory = MemoryHarness().memory
+
+        // 对照：没有记忆时同一种子每次第一首都一样。
+        let control = try #require(await fixture.makeProvider().nextTrack())
+        #expect(try #require(await fixture.makeProvider().nextTrack()).id == control.id)
+
+        // 有记忆、同一种子：连续 5 次会话的第一首各不相同（避开最近 5 次的第一首），记忆里最近的在前。
+        var firsts: [TrackItem] = []
+        for _ in 0 ..< 5 {
+            let provider = fixture.makeProvider(memory: memory)
+            firsts.append(try #require(await provider.nextTrack()))
+            _ = await provider.nextTrack()
+        }
+        #expect(Set(firsts.map(\.id)).count == firsts.count)
+        #expect(firsts.first?.id == control.id)
+        #expect(memory.load().recentFirstTracks == firsts.reversed().map(\.ref))
+        #expect(memory.load().recentSessions.count == PersonalStreamConfig().rememberedSessions)
+    }
+
+    @Test func memoryKeepsOnlyTracksActuallyDelivered() async throws {
+        let fixture = StreamFixture()
+        fixture.notSubscribed = true
+        let memory = MemoryHarness().memory
+        let provider = fixture.makeProvider(memory: memory)
+        let ranked = await fixture.rankedLibraryKeys()
+        try #require(ranked.count > 4)
+
+        // 交出第一首就已保存（排除备份）。
+        let first = try #require(await provider.nextTrack())
+        #expect(memory.load().recentFirstTracks == [first.ref])
+        #expect(memory.load().recentSessions == [[first.ref]])
+        let file = memory.store.directory
+            .appending(path: StoreKey.guessYouLikeMemory.rawValue + ".json", directoryHint: .notDirectory)
+        #expect(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+
+        // 进了候选池之后只剩 3 首可播放：其余的抽到后丢掉，不算交出，不进记忆。
+        let keep = Set(
+            fixture.library.filter { $0.id != first.id && ranked.contains($0.ref.preferredKey) }.prefix(3).map(\.id)
+        )
+        fixture.unplayable = Set(fixture.library.map(\.id)).subtracting(keep).subtracting([first.id])
+        let rest = await drawAll(provider)
+        #expect(Set(rest) == keep)
+        #expect(provider.remainingCount == 0)
+
+        let refs = Dictionary(uniqueKeysWithValues: fixture.library.map { ($0.id, $0.ref) })
+        #expect(memory.load().recentSessions == [([first.id] + rest).compactMap { refs[$0] }])
+        #expect(memory.load().recentFirstTracks == [first.ref])
+    }
+
+    @Test func clearingListeningLogDiscardsMemoryEvenDuringASession() async throws {
+        let fixture = StreamFixture()
+        fixture.notSubscribed = true
+        let harness = MemoryHarness()
+        let memory = harness.memory
+        let recorder = ListeningRecorder(
+            logStore: ListeningLogStore(directory: harness.logDirectory), store: memory.store, log: AppLog()
+        )
+        let earlier = fixture.makeProvider(memory: memory)
+        _ = try #require(await earlier.nextTrack())
+        let provider = fixture.makeProvider(seed: 8, memory: memory)
+        _ = try #require(await provider.nextTrack())
+        #expect(memory.load().recentSessions.count == 2)
+
+        // 记忆不看收听日志开关（这里没开），清除收听日志时一起清除。
+        #expect(!recorder.isEnabled)
+        try await recorder.clearAll()
+        #expect(!memory.isStored)
+        #expect(memory.load().isEmpty)
+
+        // 清除时正在进行的会话：下一首不把清除前的记忆与本次之前交出的写回去，从这一首重新记。
+        let next = try #require(await provider.nextTrack())
+        #expect(memory.load().recentFirstTracks == [next.ref])
+        #expect(memory.load().recentSessions == [[next.ref]])
+    }
+
+    @Test func catalogRoundZeroStartsWithTheSessionAndJoinsFromThirdPick() async throws {
+        let threshold = PersonalStreamConfig().refillThreshold
+        let catalogStart = PersonalStreamConfig().catalogStartPick
+        var firstCatalogPicks: [Int] = []
+        for seed in UInt64(1) ... 10 {
+            let fixture = StreamFixture(library: sampleLibrary(sixArtists))
+            fixture.holdsFetch = true
+            fixture.batches = [(1 ... 20).map { catSong($0, artist: "Catalog \($0)") }, []]
+            let provider = fixture.makeProvider(seed: seed)
+
+            // 会话一开始就发第 0 轮：资料库候选还很多（不是因为不够才补），第一首也没有等它。
+            let first = try #require(await provider.nextTrack())
+            while fixture.gate == nil { await Task.yield() }
+            #expect(fixture.fetches.count == 1)
+            #expect(provider.remainingCount >= threshold)
+            #expect(first.source == .library)
+            fixture.holdsFetch = false
+            fixture.releaseFetch()
+            await provider.waitForRefill()
+
+            // 第 0 轮回来后曲库候选进入会话，从第 3 首起参与抽样。
+            let ids = [first.id] + (await drawAll(provider, limit: 9))
+            if let index = ids.firstIndex(where: { $0.hasPrefix("c") }) { firstCatalogPicks.append(index + 1) }
+        }
+        #expect(firstCatalogPicks.allSatisfy { $0 >= catalogStart })
+        #expect(firstCatalogPicks.contains(catalogStart))
     }
 
     #if DEBUG_PANEL

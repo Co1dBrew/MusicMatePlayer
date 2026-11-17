@@ -12,6 +12,9 @@ import MusicMateCore
 ///   （`needsMoreCandidates`）再补一轮，查询逐轮扩大（`GuessYouLikeStreamPlanner`）；同一时间只跑一轮；连续两轮一首也没补到
 ///   就不再补，候选用完后返回 nil（播放器提示没有更多）。只加入能直接播放的歌，曲库条目用查询时取到的 `TrackItem`。
 /// - 交出前再按当时的可播性检查一次（例如中途确认未订阅后，池里的曲库歌曲不再交出）。
+/// - 跨会话记忆（PRD FR-REC-05，`GuessYouLikeMemoryStore`）：建会话时读一次传给 `PersonalStreamSession`（第一首避开最近 5 次的
+///   第一首，前 10 首避开最近交出过的歌）；每交出一首（`nextTrack()` 返回的，不含抽到却因不可播放丢掉的）就把本次已交出的歌
+///   并入建会话时的记忆存回本机。本次保存过、文件却不见了（中途清除了收听日志），之前的记忆与本次已交出的都不再记。
 /// - 反馈：一首结束时 `recordEnd`，只有 `.skipped` 算跳过；`.stopped`（按“上一首”离开、改播别的）不记录，免得被当成播完给该艺人升权；
 ///   快速跳过让该艺人 / 流派降权，播完小幅升权，只影响本次会话。
 /// - 日志只记事件与数量，不记歌名。
@@ -56,16 +59,26 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
     private var catalogStopped = false
     /// 本会话里播完或听了 quickSkipSeconds 秒以上的艺人，最近的在前（扩大查询的种子）。
     private var sessionArtists: [String] = []
+    /// 跨会话记忆的存取；nil 时不读不写（单测默认）。
+    private let memoryStore: GuessYouLikeMemoryStore?
+    /// 记忆的底：建会话时读到的记忆；会话中途记忆被清除后为空记忆。
+    private var memoryBase = PersonalStreamMemory()
+    /// 本次实际交出的歌（`nextTrack()` 返回的），按交出顺序；记忆被清除后从下一首重新记。
+    private var delivered: [TrackRef] = []
+    /// 本次会话已成功保存过记忆（之后文件不见了说明中途被清除）。
+    private var hasSavedMemory = false
 
     init(
         sources: Sources,
         config: PersonalStreamConfig = PersonalStreamConfig(),
+        memory: GuessYouLikeMemoryStore? = nil,
         seed: UInt64? = nil,
         log: AppLog? = nil,
         now: @escaping @MainActor () -> Date = { .now }
     ) {
         self.sources = sources
         self.config = config
+        memoryStore = memory
         generator = seed.map(SeededRandomNumberGenerator.init(seed:))
         self.log = log
         self.now = now
@@ -86,6 +99,7 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
                 playability: { player.playability(of: $0) },
                 runQueries: { await DailyMixQueryRunner(repository: environment.repository).run($0) }
             ),
+            memory: GuessYouLikeMemoryStore(store: environment.store, log: environment.log),
             log: environment.log
         )
     }
@@ -156,7 +170,9 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
         let prepared = await DailyMixPreparation.prepare(
             signals: signals, candidates: playable, now: now(), libraryLimit: Self.libraryCandidateLimit
         )
-        var session = PersonalStreamSession(profile: prepared.profile, config: config)
+        // 记忆在建会话前一刻读（期间上一次会话可能刚存过）。
+        memoryBase = memoryStore?.load() ?? PersonalStreamMemory()
+        var session = PersonalStreamSession(profile: prepared.profile, config: config, memory: memoryBase)
         var candidates: [PersonalStreamCandidate] = []
         for item in prepared.local.items {
             guard let track = sources.libraryItem(item.track.ref), isPlayable(track) else { continue }
@@ -167,19 +183,38 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
         self.session = session
         log?.info(
             .music,
-            "guessStream prepared library=\(signals.library.count) playable=\(playable.count) candidates=\(added)"
+            "guessStream prepared library=\(signals.library.count) playable=\(playable.count) candidates=\(added) "
+                + "memoryFirsts=\(memoryBase.recentFirstTracks.count) memorySessions=\(memoryBase.recentSessions.count)"
         )
-        // 第 0 轮不等：资料库有候选时直接交出第一首，没有时 nextTrack 会等这一轮。
+        // 第 0 轮在会话一开始就发、不等：资料库有候选时直接交出第一首，没有时 nextTrack 会等这一轮；
+        // 回来后曲库候选进入会话，由 Core 保证从第 catalogStartPick（3）首起才参与抽样。
         startRefill()
     }
 
+    /// 抽到能播放的就交出（`nextTrack()` 随即返回它），并记入跨会话记忆；不可播放的丢掉，不记。
     private func pickPlayable() -> TrackItem? {
         while let candidate = drawCandidate() {
             let key = candidate.track.ref.preferredKey
-            if let track = libraryTracks[key] ?? catalogTracks[key], isPlayable(track) { return track }
+            if let track = libraryTracks[key] ?? catalogTracks[key], isPlayable(track) {
+                remember(candidate.track.ref)
+                return track
+            }
             log?.info(.music, "guessStream dropped unplayable remaining=\(remainingCount)")
         }
         return nil
+    }
+
+    /// 把本次实际交出的歌并入建会话时的记忆存回本机（总以那份记忆为底，每次只覆盖本次会话那一组）。
+    /// 本次保存过、文件却不见了：期间清除了收听日志（记忆随之删除），之前的记忆与本次已交出的都不再记，从这一首重新记。
+    private func remember(_ ref: TrackRef) {
+        guard let memoryStore else { return }
+        if hasSavedMemory, !memoryStore.isStored {
+            memoryBase = PersonalStreamMemory()
+            delivered = []
+            log?.info(.music, "guessStream memory cleared during session")
+        }
+        delivered.append(ref)
+        if memoryStore.save(memoryBase.recording(delivered, config: config)) { hasSavedMemory = true }
     }
 
     private func drawCandidate() -> PersonalStreamCandidate? {

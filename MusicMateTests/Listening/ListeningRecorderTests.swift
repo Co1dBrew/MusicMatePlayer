@@ -252,11 +252,13 @@ struct ListeningRecorderTests {
         harness.clock.advance(50)
         #expect(await harness.recorder.eventCount() == 1)
         try harness.store.save(DailyRecommendationsCache(), forKey: .dailyRecommendations)
+        try harness.store.save(PersonalStreamMemory().recording([song(1).ref]), forKey: .guessYouLikeMemory)
 
         try await harness.recorder.clearAll()
         #expect(await harness.recorder.eventCount() == 0)
-        // 由收听日志算出的每日推荐缓存一并删除。
+        // 由收听日志算出的每日推荐缓存、“猜你喜欢”的跨会话记忆一并删除。
         #expect(!harness.store.exists(forKey: .dailyRecommendations))
+        #expect(!harness.store.exists(forKey: .guessYouLikeMemory))
         harness.recorder.handle(.stopped) // 清除前开始的会话已丢弃
         #expect(await harness.recorder.eventCount() == 0)
 

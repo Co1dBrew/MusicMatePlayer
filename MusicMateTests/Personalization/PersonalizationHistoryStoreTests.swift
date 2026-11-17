@@ -31,14 +31,18 @@ private func isExcludedFromBackup(_ key: StoreKey, in fileStore: JSONFileStore) 
     return try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true
 }
 
-/// 先写入每日推荐缓存与一个无关的键，执行 `clear` 后检查：缓存被删除，无关的键还在。
+/// 先写入每日推荐缓存、“猜你喜欢”记忆与一个无关的键，执行 `clear` 后检查：缓存被删除，
+/// 记忆（只随收听日志清除）与无关的键还在。
 @MainActor
 private func expectClearDiscardsDailyMix(in fileStore: JSONFileStore, _ clear: () throws -> Void) throws {
     let unrelated = StoreKey(rawValue: "unrelatedTestKey")
+    let memory = PersonalStreamMemory().recording([try #require(TrackRef(libraryId: "i.memory"))])
     try fileStore.save(DailyRecommendationsCache(), forKey: .dailyRecommendations, excludedFromBackup: true)
+    try fileStore.save(memory, forKey: .guessYouLikeMemory, excludedFromBackup: true)
     try fileStore.save(["keep"], forKey: unrelated)
     try clear()
     #expect(!fileStore.exists(forKey: .dailyRecommendations))
+    #expect(fileStore.load(PersonalStreamMemory.self, forKey: .guessYouLikeMemory) == memory)
     #expect(fileStore.load([String].self, forKey: unrelated) == ["keep"])
 }
 

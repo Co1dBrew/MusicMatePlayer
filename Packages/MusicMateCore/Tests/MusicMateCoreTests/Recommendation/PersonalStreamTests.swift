@@ -125,6 +125,7 @@ struct PersonalStreamTests {
 
     @Test func artistCooldownKeepsLastThreeArtistsApart() {
         // A 的分数远高于其他人，但最近 3 首出现过的艺人不能再选：只要还有别的艺人，任意相邻 4 首艺人互不相同。
+        // （1.4 起第一首在偏好前段里随机抽，不再总是最高分的 A。）
         var candidates = (1...4).map { StreamFixture.candidate($0, artist: "A", score: 10) }
         for (offset, artist) in ["B", "C", "D"].enumerated() {
             candidates += (1...4).map { StreamFixture.candidate(10 * (offset + 1) + $0, artist: artist) }
@@ -133,7 +134,6 @@ struct PersonalStreamTests {
             var session = StreamFixture.session(candidates)
             let artists = StreamFixture.drain(&session, seed: seed).map(\.track.artistName)
             #expect(artists.count == 16)
-            #expect(artists.first == "A")
             for index in artists.indices {
                 #expect(!artists[max(0, index - 3)..<index].contains(artists[index]))
             }
@@ -175,7 +175,8 @@ struct PersonalStreamTests {
         }
         let baseline = picksOfA(quickSkipFirst: false)
         let afterSkip = picksOfA(quickSkipFirst: true)
-        // 理论值：不跳过 50%（约 200 次）；跳过后 A 的分 1 × 0.5 × 0.8 = 0.4，softmax(T = 0.3) 约 12%（约 48 次）。
+        // 理论值：不跳过时同分、权重相同，50%（约 200 次）；跳过后 A 的分 1 × 0.5 × 0.8 = 0.4，归一后 A 为 0、B 为 1，
+        // 权重比 e^(−1/0.5) ≈ 0.135，约 12%（约 48 次）。
         #expect(baseline > 150)
         #expect(afterSkip < 100)
         #expect(afterSkip * 2 < baseline)
@@ -236,7 +237,7 @@ struct PersonalStreamTests {
 
     @Test func topKBoundsChoicesAndZeroTemperatureIsGreedy() {
         let candidates = (1...10).map { StreamFixture.candidate($0, score: Double($0)) }
-        // 温度很高（接近均匀）时也只在调整后分数最高的 3 首里抽。
+        // 温度很高（接近均匀）时也只在偏好前段里抽：前段 = max(topK = 3, ⌈20% × 10⌉ = 2) = 调整后分数最高的 3 首。
         var firstPicks: Set<TrackRef> = []
         for seed: UInt64 in 0..<200 {
             var session = StreamFixture.session(candidates) {
@@ -285,6 +286,7 @@ struct PersonalStreamTests {
         #expect(abs(streamed[0].baseScore - 1.44) < 1e-9)
         #expect(streamed.map(\.baseScore) == catalog.map { DailyMixComposer.catalogScore($0, profile: profile) })
         #expect(streamed.map(\.reason) == catalog.map(\.source.message))
+        #expect(streamed.allSatisfy { $0.source == .catalog })
 
         // 只用曲库、不打散的每日推荐，顺序正是按这个分数降序（分数互不相同）。
         var config = DailyMixComposerConfig()
@@ -307,5 +309,6 @@ struct PersonalStreamTests {
         #expect(fromItem.track == item.track)
         #expect(fromItem.baseScore == 0.73)
         #expect(fromItem.reason == item.reason.message)
+        #expect(fromItem.source == .library)
     }
 }

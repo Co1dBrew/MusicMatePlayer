@@ -133,7 +133,8 @@ final class ListeningRecorder {
         return await logStore.count
     }
 
-    /// 删除全部收听日志，并丢弃进行中的会话（清除后不会再写入它）。失败时记错误码并抛出。
+    /// 删除全部收听日志，并丢弃进行中的会话（清除后不会再写入它）；成功后一并删除每日推荐缓存与“猜你喜欢”的跨会话记忆。
+    /// 失败时记错误码并抛出。
     func clearAll() async throws {
         tracker = ListeningSessionTracker()
         guard let logStore else { return }
@@ -142,6 +143,8 @@ final class ListeningRecorder {
             try await logStore.clearAll()
             // 每日推荐由收听日志等记录算出，一并删除（下次进入每日推荐重新生成）。
             DailyRecommendationsCache.discard(in: store, log: log)
+            // “猜你喜欢”记下的最近几次会话也是收听记录，清除收听日志时一起清除（PRD FR-REC-05 第 4 条）；清除搜索 / 识曲记录不清它。
+            GuessYouLikeMemoryStore.discard(in: store, log: log)
             if lastErrorCode != nil { lastErrorCode = nil }
             changeToken &+= 1
             log.info(.listening, "cleared")
