@@ -5,9 +5,13 @@ import SwiftUI
 /// 有天气 → ``WeatherBanner``（点空白处推入“天气与音乐”页）；没有位置 → 邀请选择城市 / 使用当前位置；
 /// 请求失败 / 离线 → 整块不显示（不占位）；第一次取天气 → 同尺寸的低调占位。
 /// 插图是静态图；开启“减弱动态效果”时卡片不做任何动画（出现 / 切换都去掉动画，含上层传下来的）。
+/// 有天气时卡片正下方可能出现一次“下雨前提醒我？”邀请（`WeatherReminderInviteRow`，只问一次，规则见 `WeatherReminderConsentModel`）。
 struct HomeWeatherCard: View {
     @Environment(WeatherStore.self) private var weather
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppEnvironment.self) private var environment
+
+    private var consent: WeatherReminderConsentModel { environment.weatherReminderConsent }
 
     var body: some View {
         let disablesAnimations = reduceMotion
@@ -27,8 +31,15 @@ struct HomeWeatherCard: View {
                 HomeWeatherNoLocationCard()
                     .padding(.horizontal)
             case let .weather(summary):
-                WeatherBanner(summary: summary, opensWeatherMusic: true)
-                    .padding(.horizontal)
+                VStack(spacing: 10) {
+                    WeatherBanner(summary: summary, opensWeatherMusic: true)
+                    // 天气提醒邀请（只问一次，见 `WeatherReminderConsentModel`）：紧贴卡片下方，不压卡片上的播放按钮与标识。
+                    if consent.showsHomeInvite {
+                        WeatherReminderInviteRow(consent: consent)
+                    }
+                }
+                .padding(.horizontal)
+                .onAppear { consent.showHomeInviteIfEligible() }
             }
         }
         .transaction { transaction in
@@ -126,8 +137,9 @@ private struct HomeWeatherNoLocationCard: View {
     }
 }
 
-/// 次要按钮（“使用当前位置”）：surfaceSecondary 底、accent 字，字体、圆角与高度同主按钮（≥ 44）；禁用时字改 textSecondary。
-private struct WeatherSecondaryButtonStyle: ButtonStyle {
+/// 次要按钮（“使用当前位置”，天气提醒邀请的“不用了”、说明里的“暂不开启”）：surfaceSecondary 底、accent 字，字体、圆角与高度
+/// 同主按钮（≥ 44）；禁用时字改 textSecondary。
+struct WeatherSecondaryButtonStyle: ButtonStyle {
     @Environment(\.theme) private var theme
     @Environment(\.isEnabled) private var isEnabled
 

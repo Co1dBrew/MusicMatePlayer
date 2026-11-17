@@ -7,7 +7,7 @@
 ```
 MusicMate.xcodeproj/        手写工程（objectVersion 77，文件夹同步：往下面两个目录放文件即自动编入，不要改 pbxproj）
 MusicMate/                  App target
-  App/                      @main、AppEnvironment（依赖装配）、AppRouter、RootView、MainTabView、截图钩子 AppDemoScreen（仅 DEBUG_PANEL）
+  App/                      @main、AppEnvironment（依赖装配）、AppRouter、RootView、MainTabView、App 代理与通知中心代理（MusicMateAppDelegate）、截图钩子 AppDemoScreen（仅 DEBUG_PANEL）
   Services/
     Player/                 PlayerCoordinator、PlaybackEngine 协议与实现
     Music/                  MusicRepository 协议、MusicKitRepository、MockMusicRepository、授权/订阅、推荐与电台模型、曲库取歌的共用规则（CatalogSongFetch）
@@ -19,7 +19,7 @@ MusicMate/                  App target
     NaturalLanguage/        自然语言选曲服务：输入校验、可用性、提示词、端上模型生成（含 Mock）
     Recognition/            听歌识曲 MusicRecognitionService（ShazamKit，含 Mock）
     Personalization/        搜索 / 识曲记录、“记录搜索与识曲记录”开关、偏好信号汇总 PreferenceSignalsCollector（都只存本机）
-    Weather/                天气：WeatherStore（位置设置、缓存、请求计数、当前情境）、WeatherProviding 与 WeatherKit / Mock 实现
+    Weather/                天气：WeatherStore（位置设置、缓存、请求计数、当前情境）、WeatherProviding 与 WeatherKit / Mock 实现、本地天气提醒排程 WeatherReminderScheduler（通知、后台刷新）
     Logging/                AppLog
   DesignSystem/             Token → SwiftUI 桥接、通用组件（ArtworkView、主题背景等）
   Features/                 页面，一个目录一块功能：
@@ -43,7 +43,7 @@ MusicMate/                  App target
     GuessYouLike/           猜你喜欢无限流提供者
     DailyMix/               每日推荐：按天缓存、曲库查询、状态与页面（含添加到歌单、多选）
     Personalization/        首次启动的“开启个性化推荐”邀请
-    Weather/                天气通用视图：Apple 天气标识与法律说明链接（WeatherAttributionView）
+    Weather/                天气通用视图：Apple 天气标识与法律说明链接（WeatherAttributionView）；天气提醒的同意流程与首页一次性邀请（WeatherReminderConsentModel，说明 sheet 由根视图显示）
     Debug/                  调试面板与能力矩阵探测（整目录仅 DEBUG_PANEL）
   Resources/                Assets.xcassets（内置主题图片在 Assets.xcassets/Themes/，主题本身用 Swift 定义在 Services/Theme/BuiltInThemes.swift）
 MusicMateTests/             App 单测（Swift Testing，宿主为 App）

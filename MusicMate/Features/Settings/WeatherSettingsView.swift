@@ -3,21 +3,34 @@ import SwiftUI
 
 /// 设置 > 天气与通知（1.4；`SettingsRoute.weather` 推入，推入处挂 `.extendsToDockedPlayer()`）：
 /// 位置（`WeatherLocationSection`，FR-WX-01）、推荐参考天气（FR-WX-02）、Apple 天气数据标识与法律说明。
-/// 天气提醒各项（B5b）加在“推荐”与“天气数据”两组之间，每类提醒一组。
+/// 天气提醒（FR-WX-08）：“推荐”与“天气数据”之间的 `WeatherReminderSettingsSection`；页面出现、回到前台时读一次通知权限
+/// （从系统设置回来可能变了），改位置后按新位置重排一次提醒（`env.weatherReminders.reschedule()`）。
 struct WeatherSettingsView: View {
+    @Environment(AppEnvironment.self) private var environment
     @Environment(WeatherStore.self) private var weather
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.theme) private var theme
 
     var body: some View {
         List {
             WeatherLocationSection()
             recommendationSection
-            // 天气提醒（B5b）：在这里加分组。
+            WeatherReminderSettingsSection()
             attributionSection
         }
         .scrollContentBackground(.hidden)
         .themedBackground()
         .navigationTitle(Text("天气与通知"))
+        .task { await environment.weatherReminders.refreshAuthorizationStatus() }
+        .onChange(of: scenePhase) { _, phase in
+            // 从系统设置回来时通知权限可能变了（“通知已在系统设置中关闭”一行随之出现 / 消失）。
+            guard phase == .active else { return }
+            Task { await environment.weatherReminders.refreshAuthorizationStatus() }
+        }
+        .onChange(of: weather.settings.location) {
+            // 改了位置：按新位置重排一次提醒（没开提醒时只撤掉已排的，不取天气）。
+            Task { await environment.weatherReminders.reschedule() }
+        }
     }
 
     private var recommendationSection: some View {

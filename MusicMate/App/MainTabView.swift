@@ -65,7 +65,7 @@ struct MainTabView: View {
             Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: AppTab.home) {
                 // TODO(U6): 首页内容在 Features/Home/HomeView.swift。
                 tabContent(.home, showsRecognitionTab: showsRecognitionTab) {
-                    NavigationStack { HomeView().extendsToDockedPlayer().pendingMusicDetail(for: .home) }
+                    NavigationStack { HomeView().extendsToDockedPlayer().pendingMusicDetail(for: .home) }.id(router.homeRootResetCount)
                 }
             }
             Tab(AppTab.search.title, systemImage: AppTab.search.systemImage, value: AppTab.search) {

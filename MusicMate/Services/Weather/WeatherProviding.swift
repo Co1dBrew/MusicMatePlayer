@@ -2,7 +2,7 @@ import Foundation
 import MusicMateCore
 
 /// 取天气用的坐标（度）。只在内存里传，不写日志；缓存键用 `WeatherCachePolicy.locationKey` 取整后的值。
-nonisolated struct WeatherCoordinate: Sendable, Hashable {
+nonisolated struct WeatherCoordinate: Codable, Sendable, Hashable {
     var latitude: Double
     var longitude: Double
 }

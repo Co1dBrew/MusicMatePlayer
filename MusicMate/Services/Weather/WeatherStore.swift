@@ -87,6 +87,9 @@ final class WeatherStore {
 
     /// 上次“使用当前位置”定位得到的缓存键（只在内存，换位置时清掉）：这个位置的天气还新鲜时自动刷新不再定位。
     @ObservationIgnored private var currentLocationKey: String? = nil
+    /// 最近一次“使用当前位置”在前台定位得到的坐标（`StoreKey.weatherLastLocatedCoordinate`，排除备份；换位置时清掉）：
+    /// 不定位的刷新（后台刷新天气提醒，`refresh(locating: false)`）用它，不为后台任务定位（FR-WX-08）。
+    @ObservationIgnored private var lastLocatedCoordinate: WeatherCoordinate? = nil
     @ObservationIgnored private var cachedSnapshot: WeatherSnapshot? = nil
     @ObservationIgnored private var refreshTask: Task<Void, Never>? = nil
     @ObservationIgnored private var attributionTask: Task<Void, Never>? = nil
@@ -120,6 +123,7 @@ final class WeatherStore {
         self.settings = store.load(WeatherSettings.self, forKey: .weatherSettings) ?? WeatherSettings()
         self.requestUsage = store.load(WeatherRequestUsage.self, forKey: .weatherRequestUsage) ?? WeatherRequestUsage()
         self.cachedSnapshot = store.load(WeatherSnapshot.self, forKey: .weatherSnapshot)
+        self.lastLocatedCoordinate = store.load(WeatherCoordinate.self, forKey: .weatherLastLocatedCoordinate)
         self.state = restoredState()
     }
 
@@ -149,6 +153,15 @@ final class WeatherStore {
     /// 本月（公历）的请求次数，换月后读到 0。
     var monthlyRequestCount: Int { requestUsage.requests(inMonthOf: now(), calendar: calendar) }
 
+    /// 所在地纬度（天气提醒分南北半球的雪季用）：手选城市的，或最近一次定位的；未知为 nil。不写日志。
+    var locationLatitude: Double? {
+        switch settings.location {
+        case .none: nil
+        case let .manual(location): location.latitude
+        case .currentLocation: lastLocatedCoordinate?.latitude
+        }
+    }
+
     /// `date` 时的情境：当前天气 + 包含 `date` 那天的日出日落（`WeatherSceneMatcher.primaryScene`）。
     func scene(at date: Date) -> WeatherScene? {
         guard let snapshot else { return nil }
@@ -171,6 +184,7 @@ final class WeatherStore {
         settings.location = location
         if let manual = location.manualLocation { settings.lastManualLocation = manual }
         currentLocationKey = nil
+        clearLastLocatedCoordinate()
         saveSettings()
         revision += 1
         state = restoredState()
@@ -200,23 +214,33 @@ final class WeatherStore {
         saveSettings()
     }
 
+    /// 天气提醒设置（FR-WX-08）。只写设置；重排与后台刷新由 `WeatherReminderScheduler.updateSettings(_:)` 负责（设置页调用它）。
+    func setReminderSettings(_ reminders: WeatherReminderSettings) {
+        guard reminders != settings.reminders else { return }
+        settings.reminders = reminders
+        saveSettings()
+        let enabled = WeatherReminderKind.allCases.filter { reminders.isEnabled($0) }.map(\.rawValue)
+        log.info(.weather, "reminder settings: [\(enabled.joined(separator: ","))] limit \(reminders.dailyLimit)")
+    }
+
     // MARK: 请求
 
     /// 取当前位置的天气：缓存是同一位置且新鲜（当前天气 30 分钟内）时直接用；`force` 时总是请求。
     /// 同时只有一个请求：每次调用排在前一次之后，等它结束再按新鲜度判断（一般就不用再请求了）。
     /// 强制刷新失败而缓存仍新鲜时照用缓存；否则失败进 `.unavailable`。
-    func refresh(force: Bool = false) async {
-        await enqueueRefresh(force: force, userInitiated: false)
+    /// `locating == false`（后台刷新天气提醒）时不定位：“使用当前位置”改用最近一次前台定位的坐标，没有就不取、状态不变。
+    func refresh(force: Bool = false, locating: Bool = true) async {
+        await enqueueRefresh(force: force, userInitiated: false, locating: locating)
     }
 
     /// `userInitiated`：用户点了“使用当前位置”（可以弹授权框，失败就退回手选城市）。
-    private func enqueueRefresh(force: Bool, userInitiated: Bool) async {
+    private func enqueueRefresh(force: Bool, userInitiated: Bool, locating: Bool = true) async {
         guard allowsRequests else { return }
         // 串成链而不是循环等待：等一个已结束的任务不会让出主线程，循环等会把主线程占死。
         let previous = refreshTask
         let task = Task {
             await previous?.value
-            await performRefresh(force: force, userInitiated: userInitiated)
+            await performRefresh(force: force, userInitiated: userInitiated, locating: locating)
         }
         refreshTask = task
         await task.value
@@ -225,9 +249,12 @@ final class WeatherStore {
 
     /// 逐分钟降水（降水提醒用，现取、不缓存，每次调用计一次请求）。
     /// 没有位置或该地区没有逐分钟数据时为 nil；请求失败时抛出（同时记 `lastErrorCode`）。
-    func minuteForecast() async throws(WeatherProviderError) -> [WeatherMinuteForecast]? {
+    /// `locating == false` 时不定位（同 ``refresh(force:locating:)``），天气提醒排程用。
+    func minuteForecast(locating: Bool = true) async throws(WeatherProviderError) -> [WeatherMinuteForecast]? {
         guard allowsRequests else { return nil }
-        guard case let .resolved(coordinate, _) = await resolveTarget(requestingAuthorization: false) else { return nil }
+        guard case let .resolved(coordinate, _) = await resolveTarget(requestingAuthorization: false, locating: locating) else {
+            return nil
+        }
         recordRequest()
         do {
             let minutes = try await provider.minuteForecast(for: coordinate)
@@ -281,15 +308,17 @@ final class WeatherStore {
 
     // MARK: 内部
 
-    private func performRefresh(force: Bool, userInitiated: Bool) async {
+    private func performRefresh(force: Bool, userInitiated: Bool, locating: Bool = true) async {
         let startRevision = revision
+        // 不定位（后台）且还没有前台定位过的坐标：不取、状态不变（回到前台时再定位）。
+        if !locating, settings.location == .currentLocation, lastLocatedCoordinate == nil { return }
         // 使用当前位置：上次定位取到的天气还新鲜时直接用，不再定位（真正要取天气时才定位）；用户点“使用当前位置”时总是定位。
         if !force, !userInitiated, settings.location == .currentLocation,
            let key = currentLocationKey, let cached = freshCache(for: key) {
             if state != .available(cached) { state = .available(cached) }
             return
         }
-        let resolution = await resolveTarget(requestingAuthorization: userInitiated)
+        let resolution = await resolveTarget(requestingAuthorization: userInitiated, locating: locating)
         guard revision == startRevision else { return }
         let target: (coordinate: WeatherCoordinate, key: String)
         switch resolution {
@@ -355,7 +384,8 @@ final class WeatherStore {
     }
 
     /// 当前设置对应的坐标与缓存键。`requestingAuthorization` 见 ``WeatherCoordinateSource/currentCoordinate(requestingAuthorization:)``。
-    private func resolveTarget(requestingAuthorization: Bool) async -> TargetResolution {
+    /// `locating == false` 时“使用当前位置”不定位，用最近一次前台定位的坐标（没有为 `.noLocation`）。
+    private func resolveTarget(requestingAuthorization: Bool, locating: Bool = true) async -> TargetResolution {
         let coordinate: WeatherCoordinate
         switch settings.location {
         case .none:
@@ -363,18 +393,47 @@ final class WeatherStore {
         case let .manual(location):
             coordinate = location.coordinate
         case .currentLocation:
-            guard let coordinateSource else {
-                return requestingAuthorization ? .locationFailed(.failed(code: "noSource")) : .noLocation
-            }
-            switch await coordinateSource.currentCoordinate(requestingAuthorization: requestingAuthorization) {
-            case let .located(located): coordinate = located
-            case let .failed(failure): return .locationFailed(failure)
+            if !locating {
+                guard let lastLocatedCoordinate else { return .noLocation }
+                coordinate = lastLocatedCoordinate
+            } else {
+                guard let coordinateSource else {
+                    return requestingAuthorization ? .locationFailed(.failed(code: "noSource")) : .noLocation
+                }
+                switch await coordinateSource.currentCoordinate(requestingAuthorization: requestingAuthorization) {
+                case let .located(located):
+                    coordinate = located
+                    rememberLocatedCoordinate(located)
+                case let .failed(failure):
+                    return .locationFailed(failure)
+                }
             }
         }
         guard let key = WeatherCachePolicy.locationKey(latitude: coordinate.latitude, longitude: coordinate.longitude) else {
             return settings.location == .currentLocation ? .locationFailed(.failed(code: "invalidCoordinate")) : .noLocation
         }
         return .resolved(coordinate, key)
+    }
+
+    /// 记下前台定位得到的坐标（只在“使用当前位置”时；排除备份）。
+    private func rememberLocatedCoordinate(_ coordinate: WeatherCoordinate) {
+        guard settings.location == .currentLocation, coordinate != lastLocatedCoordinate else { return }
+        lastLocatedCoordinate = coordinate
+        do {
+            try store.save(coordinate, forKey: .weatherLastLocatedCoordinate, excludedFromBackup: true)
+        } catch {
+            log.error(.weather, "located coordinate save failed: \(AppLog.code(of: error))")
+        }
+    }
+
+    private func clearLastLocatedCoordinate() {
+        lastLocatedCoordinate = nil
+        guard store.exists(forKey: .weatherLastLocatedCoordinate) else { return }
+        do {
+            try store.remove(forKey: .weatherLastLocatedCoordinate)
+        } catch {
+            log.error(.weather, "located coordinate remove failed: \(AppLog.code(of: error))")
+        }
     }
 
     private func markNoLocation() {

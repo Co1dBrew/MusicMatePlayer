@@ -47,6 +47,11 @@ final class AppEnvironment {
     /// 天气（1.4 FR-WX-01，`Services/Weather/`）：位置设置、取天气（缓存与请求计数）、当前情境、来源标识。
     /// DEBUG_PANEL 下可换模拟实现（`useMockWeather`）。整个进程只有这一个。
     let weather: WeatherStore
+    /// 本地天气提醒（1.4 FR-WX-08，`Services/Weather/WeatherReminderScheduler.swift`）：通知权限、按预报排本地通知、已发记录、
+    /// 后台刷新、通知上的“播放”。整个进程只有这一个。
+    let weatherReminders: WeatherReminderScheduler
+    /// 打开天气提醒前的同意流程与首页天气卡片的一次性邀请（`WeatherReminderConsentModel`；说明 sheet 由根视图显示）。
+    let weatherReminderConsent: WeatherReminderConsentModel
     /// 本机歌单与快速收藏（只存本机，不写入 Apple Music 资料库）。整个进程只有这一个。
     let localPlaylists: LocalPlaylistStore
     /// 听歌识曲（ShazamKit，用麦克风识别周围在放的音乐）。整个进程只有这一个。
@@ -142,12 +147,31 @@ final class AppEnvironment {
         let liveWeatherProvider = WeatherKitWeatherProvider()
         self.liveWeatherProvider = liveWeatherProvider
         // 单测宿主里不发天气请求（状态只来自本地缓存），也就不会定位或弹定位授权框（CLLocationManager 第一次定位时才创建）。
-        self.weather = WeatherStore(
+        let weather = WeatherStore(
             provider: liveWeatherProvider,
             store: store,
             log: log,
             coordinateSource: CurrentLocationCoordinateSource(client: CoreLocationClient(), log: log),
             allowsRequests: !Self.isRunningUnitTests
+        )
+        self.weather = weather
+        // 单测宿主里不碰通知中心与后台任务。
+        let weatherReminders = WeatherReminderScheduler(
+            weather: weather,
+            center: LiveWeatherNotificationCenter(),
+            backgroundRefresh: LiveWeatherBackgroundRefresh(log: log),
+            store: store,
+            log: log,
+            allowsSystemRequests: !Self.isRunningUnitTests
+        )
+        self.weatherReminders = weatherReminders
+        // 单测宿主里不显示首页邀请。
+        self.weatherReminderConsent = WeatherReminderConsentModel(
+            weather: weather,
+            scheduler: weatherReminders,
+            store: store,
+            log: log,
+            suppressesHomeInvite: Self.isRunningUnitTests
         )
         self.player = PlayerCoordinator(
             engine: Self.makePlaybackEngine(useMockData: false, resolver: liveRepository, log: log),
@@ -185,6 +209,13 @@ final class AppEnvironment {
         // 播放活动 → 收听日志（未开启时记录器直接忽略）。
         player.onPlaybackActivity = { [weak listening] activity in
             listening?.handle(activity)
+        }
+        // 天气通知：“播放” → 该情境的连续播放；点通知本身 → 首页（天气卡片）。
+        weatherReminders.onPlay = { [weak self] scene in
+            _ = self?.startWeatherSceneStream(scene)
+        }
+        weatherReminders.onOpen = { [weak router = self.router] in
+            router?.showHomeRoot()
         }
     }
 
@@ -230,8 +261,12 @@ final class AppEnvironment {
         let weather = self.weather
         async let weatherRefresh: Void = weather.refresh()
         await auth.refresh()
-        await entitlementCheck
+        // 冷启动时点了天气通知：恢复队列、读完授权之后再处理（开始情境播放 / 打开首页）。
+        AppNotificationDelegate.shared.attach(weatherReminders)
         await weatherRefresh
+        // 天气刷新后重排天气提醒（拿到新预报时撤掉不再成立的）。
+        await weatherReminders.reschedule()
+        await entitlementCheck
     }
 
     /// 回到前台时调用：同步播放器状态（期间锁屏、控制中心可能改过），重新读取授权与订阅状态（用户可能在系统设置里改了授权），
@@ -245,6 +280,13 @@ final class AppEnvironment {
         async let weatherRefresh: Void = weather.refresh()
         await auth.refresh()
         await weatherRefresh
+        await weatherReminders.reschedule()
+    }
+
+    /// 天气提醒的后台刷新任务（`MusicMateApp` 的 `.backgroundTask(.appRefresh)`）：不定位刷新天气、重排，再约下一次。
+    /// 后台启动时没有界面、不跑 `start()`，这里不依赖它；单测宿主里不做事。
+    func handleWeatherBackgroundRefresh() async {
+        await weatherReminders.handleBackgroundRefresh()
     }
 
     // MARK: 播放

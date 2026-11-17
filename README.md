@@ -198,9 +198,11 @@ xcrun simctl launch booted com.example.musicmate -MMDemoScreen nowPlaying:vinyl:
 | `weatherScene:<情境>:queue` | 同 `weatherScene:<情境>`，一打开就是“队列已打开”：没有“接下来”，只有“雨天会根据天气情境和你的喜好实时挑选下一首”等 |
 | `weatherHome:<类别>` | 跳过首启、假数据（暂停的示例队列，首页有“继续播放”卡片）+ 模拟天气，类别为 `WeatherCategory` 的 rawValue（`clear`、`partly-cloudy`、`cloudy`、`fog`、`light-rain`、`heavy-rain`、`thunderstorm`、`snow`、`sleet`、`windy`），白天；位置设为测试城市（上海，会写进本机的天气设置），停在首页看天气卡片 |
 | `weatherHome:<类别>:night` | 同 `weatherHome:<类别>`，夜间（缺少夜间插图的类别用白天版） |
+| `weatherHome:<类别>[:night]:invite` | 同 `weatherHome:<类别>[:night]`，并强制显示卡片下方的“下雨前提醒我？”邀请（不看“出现过”的记录，出现即记下）；不加 `:invite` 时按正常规则：没开任何天气提醒、从没出现过邀请时才出现一次 |
 | `weatherHome:noLocation` | 同 `weatherHome:<类别>`，但清掉天气位置：卡片显示“看看今天的天气适合听什么”与“选择城市”“使用当前位置” |
 | `weatherMusic` | 同 `weatherHome:light-rain`，再在首页推入“天气与音乐”页（未来 12 小时、全部情境、天气设置） |
-| `weatherSettings` | 模拟天气（白天小雨、上海），切到设置标签并推入“天气与通知” |
+| `weatherSettings` | 模拟天气（白天小雨、上海），切到设置标签并推入“天气与通知”（位置、推荐参考天气、天气提醒分组、天气数据标识） |
+| `weatherReminderConsent` | 同 `weatherSettings`，再弹出打开降水提醒前的说明（会发哪几类、每天最多几条、免打扰、可能不准、随时可关；“继续”申请通知权限 /“暂不开启”） |
 | `searchRecents` | 跳过首启、假数据，打开“记录搜索与识曲记录”，清空搜索记录后写入 5 个示例搜索词，停在搜索标签的空查询状态（显示“最近搜索”） |
 | `personalizationInvite` | 跳过首启、假数据，停在首页并弹出“开启个性化推荐”邀请（不看也不改“是否询问过”的记录，点了按钮才照常写入）；其他 `-MMDemoScreen` 值一律不弹邀请 |
 | `dailyRecommendations` | 假数据，写入与 `guessYouLike` 相同的示例信号、删掉每日推荐缓存，再在首页推入“每日推荐”页（当场生成今天的推荐） |

@@ -39,7 +39,7 @@ nonisolated enum WeatherLocationSetting: Codable, Sendable, Hashable {
 
 /// 天气设置（`StoreKey.weatherSettings`，随备份）。
 ///
-/// 以后会加降水提醒等字段：解码时缺少的字段用默认值，认不出的位置按未设置处理，不会让整份设置解码失败。
+/// 解码时缺少的字段用默认值，认不出的位置按未设置处理，不会让整份设置解码失败（以后加字段照此写）。
 nonisolated struct WeatherSettings: Codable, Sendable, Hashable {
     var location: WeatherLocationSetting
     /// 推荐（猜你喜欢、每日推荐）是否参考天气。默认开启。
@@ -47,17 +47,27 @@ nonisolated struct WeatherSettings: Codable, Sendable, Hashable {
     /// 上一次手选的城市：“使用当前位置”没有权限或定位失败时退回这里；没有手选过为 nil。
     /// 旧数据没有这个字段时取 `location` 里的手选城市。
     var lastManualLocation: WeatherLocation?
+    /// 天气提醒（FR-WX-08）：四类开关（默认全关）、早晨时间、每天上限、免打扰。设置页改用
+    /// `WeatherReminderScheduler.updateSettings(_:)`（写入后一并重排、预约 / 取消后台刷新）。
+    var reminders: WeatherReminderSettings
 
-    init(location: WeatherLocationSetting = .none, recommendationUsesWeather: Bool = true, lastManualLocation: WeatherLocation? = nil) {
+    init(
+        location: WeatherLocationSetting = .none,
+        recommendationUsesWeather: Bool = true,
+        lastManualLocation: WeatherLocation? = nil,
+        reminders: WeatherReminderSettings = WeatherReminderSettings()
+    ) {
         self.location = location
         self.recommendationUsesWeather = recommendationUsesWeather
         self.lastManualLocation = lastManualLocation ?? location.manualLocation
+        self.reminders = reminders
     }
 
     private enum CodingKeys: String, CodingKey {
         case location
         case recommendationUsesWeather
         case lastManualLocation
+        case reminders
     }
 
     init(from decoder: any Decoder) throws {
@@ -65,6 +75,7 @@ nonisolated struct WeatherSettings: Codable, Sendable, Hashable {
         location = (try? container.decodeIfPresent(WeatherLocationSetting.self, forKey: .location)) ?? WeatherLocationSetting.none
         recommendationUsesWeather = (try? container.decodeIfPresent(Bool.self, forKey: .recommendationUsesWeather)) ?? true
         lastManualLocation = (try? container.decodeIfPresent(WeatherLocation.self, forKey: .lastManualLocation)) ?? location.manualLocation
+        reminders = (try? container.decodeIfPresent(WeatherReminderSettings.self, forKey: .reminders)) ?? WeatherReminderSettings()
     }
 }
 
@@ -150,4 +161,6 @@ extension StoreKey {
     static let weatherSnapshot = StoreKey(rawValue: "weatherSnapshot")
     /// 本月 WeatherKit 请求次数（`WeatherRequestUsage`；写入时排除备份）。
     static let weatherRequestUsage = StoreKey(rawValue: "weatherRequestUsage")
+    /// 最近一次“使用当前位置”在前台定位得到的坐标（`WeatherCoordinate`；写入时排除备份，换位置时删除）：后台刷新不定位，用它。
+    static let weatherLastLocatedCoordinate = StoreKey(rawValue: "weatherLastLocatedCoordinate")
 }

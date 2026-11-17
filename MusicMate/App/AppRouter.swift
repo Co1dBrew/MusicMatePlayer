@@ -154,6 +154,16 @@ final class AppRouter {
         selectedTab = tab
     }
 
+    /// 首页导航栈的重建标记：每次 ``showHomeRoot()`` 加 1，`MainTabView` 用它作首页 NavigationStack 的 id（退回根）。
+    private(set) var homeRootResetCount = 0
+
+    /// 打开首页并回到根（点天气通知本身，让首页天气卡片可见）：收起完整播放器等弹出层、选中首页标签、首页导航栈退回根。
+    func showHomeRoot() {
+        dismissPresentations()
+        selectedTab = .home
+        homeRootResetCount += 1
+    }
+
     // MARK: 完整播放器
 
     func presentNowPlaying() {

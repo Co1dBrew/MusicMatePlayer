@@ -42,6 +42,8 @@ struct RootView: View {
                 MainTabView()
                     // 首次进入主界面时邀请开启个性化推荐（新装：引导完成后立即；老用户：下次启动），见 `PersonalizationInvitePolicy`。
                     .personalizationInvitePresenter()
+                    // 天气提醒打开前的说明 sheet 与“去系统设置”提示（设置页开关、首页邀请共用），见 `WeatherReminderConsentModel`。
+                    .weatherReminderConsentPresenter()
                     .transition(.opacity)
             }
         }
@@ -132,6 +134,10 @@ struct RootView: View {
             // `noLocation` 清掉位置（卡片显示“看看今天的天气适合听什么”）。
             router.forcedRootScreen = .main
             router.selectedTab = .home
+            if condition?.forcesReminderInvite == true {
+                // `:invite`：不看“出现过”的记录，直接显示首页天气卡片下方的提醒邀请（出现即照常记下）。
+                environment.weatherReminderConsent.forceHomeInviteForDemo()
+            }
             await environment.loadDemoQueue()
             await environment.prepareWeatherDemo(condition)
         case .weatherMusic?:
@@ -145,6 +151,13 @@ struct RootView: View {
             router.forcedRootScreen = .main
             await environment.prepareWeatherDemo(.demoDefault)
             router.openSettings(.weather)
+        case .weatherReminderConsent?:
+            // 同 `weatherSettings`，推入后再弹出打开降水提醒前的说明（不读通知权限；sheet 由根视图的 presenter 显示）。
+            router.forcedRootScreen = .main
+            await environment.prepareWeatherDemo(.demoDefault)
+            router.openSettings(.weather)
+            try? await Task.sleep(for: .milliseconds(800))
+            environment.weatherReminderConsent.presentExplanationForDemo(.precipitation)
         case .dailyRecommendations?:
             // 假数据；示例信号、曲库取歌 / 订阅状态的模拟与删缓存由 HomeView 做完（`prepareDailyRecommendationsDemo(_:)`）
             // 再推入每日推荐页，页面第一次 `load()` 就按它们生成。

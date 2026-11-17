@@ -19,9 +19,10 @@ struct DebugWeatherView: View {
                 DebugWeatherFooter("模拟器上默认打开、真机默认关闭。切换时只换数据来源（WeatherStore 不变），清掉缓存的快照与来源标识后立即重新获取。")
             }
             if model.useMockWeather, let mock = model.environment.mockWeather {
-                DebugWeatherOverridesSection(mock: mock, weather: weather)
+                DebugWeatherOverridesSection(mock: mock, weather: weather, reminders: model.environment.weatherReminders)
             }
-            DebugWeatherActionsSection(weather: weather)
+            DebugWeatherActionsSection(weather: weather, reminders: model.environment.weatherReminders)
+            DebugWeatherRemindersSection(reminders: model.environment.weatherReminders, weather: weather)
             DebugWeatherStatusSection(weather: weather)
         }
         .scrollContentBackground(.hidden)
@@ -33,6 +34,7 @@ struct DebugWeatherView: View {
 private struct DebugWeatherOverridesSection: View {
     @Bindable var mock: MockWeatherProvider
     let weather: WeatherStore
+    let reminders: WeatherReminderScheduler
 
     /// 每个温度带一个代表值。
     private static let temperatures: [Double] = [-5, 5, 18, 28, 35]
@@ -69,6 +71,11 @@ private struct DebugWeatherOverridesSection: View {
                 ForEach(Self.rainDelays, id: \.self) { minutes in
                     Button {
                         mock.simulateRain(inMinutes: minutes)
+                        // 拿到有雨的预报后重排，让降水提醒排上（E2E-23 的模拟器路径）。
+                        Task {
+                            await weather.refresh(force: true)
+                            await reminders.reschedule()
+                        }
                     } label: {
                         Text(verbatim: "\(minutes) 分钟后开始下雨")
                     }
@@ -89,7 +96,7 @@ private struct DebugWeatherOverridesSection: View {
         } header: {
             Text("覆盖（模拟天气）")
         } footer: {
-            DebugWeatherFooter("改动后立即强制刷新。“N 分钟后开始下雨”从按下时算起：逐分钟降水在那之后有雨，逐小时从包含那一刻的小时起为雨，到时当前天气变成小雨（降水提醒用它测试）。模拟的日出 6:30、日落 17:45。")
+            DebugWeatherFooter("改动后立即强制刷新。“N 分钟后开始下雨”从按下时算起：逐分钟降水在那之后有雨，逐小时从包含那一刻的小时起为雨，到时当前天气变成小雨；按下后刷新并重排天气提醒（打开了降水提醒、有通知权限时会排上一条降水提醒）。模拟的日出 6:30、日落 17:45。")
         }
         .onChange(of: mock.overrides) {
             Task { await weather.refresh(force: true) }
@@ -99,6 +106,8 @@ private struct DebugWeatherOverridesSection: View {
 
 private struct DebugWeatherActionsSection: View {
     let weather: WeatherStore
+    let reminders: WeatherReminderScheduler
+    @State var testNotificationResult: String? = nil
 
     /// 设置页的位置选择做好之前用的测试位置。
     private static let locations = [
@@ -133,21 +142,77 @@ private struct DebugWeatherActionsSection: View {
             }
             .disabled(weather.isRefreshing)
             .themedListRowBackground()
-            Button {} label: {
+            Button {
+                Task {
+                    let sent = await reminders.sendTestNotification()
+                    testNotificationResult = sent ? "已排好，5 秒后发出" : "没有通知权限（可以在系统设置中允许）"
+                }
+            } label: {
                 Label("立即发一条测试通知", systemImage: "bell.badge").themedFont(.body)
             }
-            .disabled(true)
             .themedListRowBackground()
+            if let testNotificationResult {
+                SettingsValueRow("测试通知", value: testNotificationResult)
+            }
         } header: {
             Text("操作")
         } footer: {
-            DebugWeatherFooter("测试位置在设置页的位置选择做好之前用（城市名只显示在界面上，不写日志）。立即刷新忽略 30 分钟缓存，计一次请求。“立即发一条测试通知”由降水提醒功能接入后可用。")
+            DebugWeatherFooter("测试位置在设置页的位置选择做好之前用（城市名只显示在界面上，不写日志）。立即刷新忽略 30 分钟缓存，计一次请求。“立即发一条测试通知”5 秒后发出，不受每日上限与免打扰限制，用当前情境；还没决定过通知权限时先申请。")
         }
     }
 
     private func setLocation(_ location: WeatherLocationSetting) {
         weather.setLocation(location)
         Task { await weather.refresh() }
+    }
+}
+
+/// 天气提醒（FR-WX-08）：通知权限、已排未发的提醒（时间 + 类型）、立即重排；提醒设置页做好之前用“降水提醒”调试开关。
+private struct DebugWeatherRemindersSection: View {
+    let reminders: WeatherReminderScheduler
+    let weather: WeatherStore
+
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(
+                get: { weather.settings.reminders.precipitationEnabled },
+                set: { enabled in
+                    Task {
+                        if enabled, await reminders.refreshAuthorizationStatus() == .notDetermined {
+                            _ = await reminders.requestAuthorization()
+                        }
+                        await reminders.updateSettings { $0.setEnabled(enabled, for: .precipitation) }
+                    }
+                }
+            )) {
+                Text("降水提醒（调试开关）").themedFont(.body)
+            }
+            .themedListRowBackground()
+            SettingsValueRow("通知权限", value: reminders.authorizationStatus?.logName ?? "未读取")
+            if reminders.scheduled.isEmpty {
+                SettingsValueRow("已排未发", value: "无")
+            }
+            ForEach(reminders.scheduled) { reminder in
+                HStack {
+                    Text(verbatim: reminder.fireDate.formatted(date: .abbreviated, time: .shortened)).themedFont(.body)
+                    Spacer()
+                    Text(verbatim: reminder.kind.displayName).themedFont(.body)
+                }
+                .accessibilityElement(children: .combine)
+                .themedListRowBackground()
+            }
+            Button {
+                Task { await reminders.reschedule() }
+            } label: {
+                Label("立即重排", systemImage: "arrow.triangle.2.circlepath").themedFont(.body)
+            }
+            .themedListRowBackground()
+        } header: {
+            Text("天气提醒")
+        } footer: {
+            DebugWeatherFooter("列出本 App 加进通知中心、还没到时间的天气提醒（时间 + 类型）。提醒设置页做好之前，用“降水提醒（调试开关）”打开降水提醒（第一次会申请通知权限），再用“N 分钟后开始下雨”排一条。")
+        }
+        .task { await reminders.refreshAuthorizationStatus() }
     }
 }
 

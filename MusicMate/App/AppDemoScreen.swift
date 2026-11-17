@@ -38,9 +38,12 @@ import MusicMateCore
 ///   后打开正在播放页（`RootView` 做；标题上方“正在播放：雨天”等）；末尾 `queue` 同 `guessYouLikeStream:queue`
 /// - `weatherHome:<类别>[:night]`（类别为 `WeatherCategory` 的 rawValue，如 `light-rain`、`partly-cloudy`）：跳过首启、假数据（暂停的示例队列，
 ///   首页有“继续播放”卡片）+ 模拟天气，类别与昼夜按参数（`night` 为夜间，缺少夜间插图时用白天版），位置设为测试城市（上海），
-///   停在首页看天气卡片（`AppEnvironment.prepareWeatherDemo(_:)`）；`weatherHome:noLocation` 清掉位置（“看看今天的天气适合听什么”）
+///   停在首页看天气卡片（`AppEnvironment.prepareWeatherDemo(_:)`）；`weatherHome:noLocation` 清掉位置（“看看今天的天气适合听什么”）；
+///   末尾再加 `:invite`（如 `weatherHome:light-rain:invite`、`weatherHome:clear:night:invite`）强制显示卡片下方的“下雨前提醒我？”邀请
+///   （`WeatherReminderConsentModel.forceHomeInviteForDemo()`，不看“出现过”的记录）；不加时按正常规则（没开提醒、从没出现过才出现一次）
 /// - `weatherMusic`：同 `weatherHome:light-rain`，再推入“天气与音乐”页（`HomeView` 读取）
 /// - `weatherSettings`：模拟天气（白天小雨、上海），切到设置标签并推入“天气与通知”（`router.openSettings(.weather)`）
+/// - `weatherReminderConsent`：同 `weatherSettings`，推入后再弹出打开降水提醒前的说明 sheet（`WeatherReminderConsentModel.presentExplanationForDemo(_:)`）
 /// - `dailyRecommendations[:offline|notSubscribed]`：假数据，写入与 `guessYouLike` 相同的示例信号，删掉每日推荐缓存后推入
 ///   每日推荐页（`AppEnvironment.prepareDailyRecommendationsDemo(_:)`，`HomeView` 做完再推入，页面当场生成今天的推荐）；
 ///   `offline` 让曲库取歌都按网络错误失败（`MockMusicRepository.catalogMode`）→ 只推资料库 + 离线说明；
@@ -87,6 +90,8 @@ enum AppDemoScreen: Equatable {
     case weatherMusic
     /// `weatherSettings`：设置 > 天气与通知。
     case weatherSettings
+    /// `weatherReminderConsent`：天气与通知 + 打开提醒前的说明。
+    case weatherReminderConsent
     /// 自然语言选曲面板；`review` 为 true 时自动生成并停在审核页。
     case naturalSelection(review: Bool)
     /// “开启个性化推荐”邀请（值同 `PersonalizationInvitePolicy.LaunchOverride.demoScreenValue`）。
@@ -186,6 +191,7 @@ enum AppDemoScreen: Equatable {
         case "duplicates": return .duplicates
         case "weatherMusic": return .weatherMusic
         case "weatherSettings": return .weatherSettings
+        case "weatherReminderConsent": return .weatherReminderConsent
         case "guessYouLike": return .guessYouLike
         case "guessYouLikeStream": return .guessYouLikeStream()
         case "guessYouLikeStream:" + nowPlayingQueueSuffix: return .guessYouLikeStream(showsQueue: true)
@@ -198,19 +204,24 @@ enum AppDemoScreen: Equatable {
     struct WeatherDemoCondition: Equatable {
         var category: WeatherCategory
         var isNight: Bool
+        /// `:invite`：强制显示首页天气卡片下方的提醒邀请。
+        var forcesReminderInvite = false
 
         /// 白天小雨。
         static let demoDefault = WeatherDemoCondition(category: .lightRain, isNight: false)
     }
 
-    /// `weatherHome:<类别>[:night]` / `weatherHome:noLocation`（前缀之后的部分）；类别认不出、或末段不是 `night` → nil。
+    /// `weatherHome:<类别>[:night][:invite]` / `weatherHome:noLocation`（前缀之后的部分）；类别认不出、或多出认不出的段 → nil。
     private static func parseWeatherHome(_ value: String) -> AppDemoScreen? {
         if value == "noLocation" { return .weatherHome(nil) }
         let parts = value.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard let first = parts.first, let category = WeatherCategory(rawValue: first) else { return nil }
-        switch parts.count {
-        case 1: return .weatherHome(WeatherDemoCondition(category: category, isNight: false))
-        case 2 where parts[1] == "night": return .weatherHome(WeatherDemoCondition(category: category, isNight: true))
+        var flags = Array(parts.dropFirst())
+        let forcesInvite = flags.last == "invite"
+        if forcesInvite { flags.removeLast() }
+        switch flags {
+        case []: return .weatherHome(WeatherDemoCondition(category: category, isNight: false, forcesReminderInvite: forcesInvite))
+        case ["night"]: return .weatherHome(WeatherDemoCondition(category: category, isNight: true, forcesReminderInvite: forcesInvite))
         default: return nil
         }
     }
