@@ -34,6 +34,7 @@ struct SettingsView: View {
             appearanceSection
             proSection
             favoritesSection
+            weatherSection
             listeningLogSection
             storageSection
             helpSection
@@ -222,6 +223,28 @@ struct SettingsView: View {
     }
 
     // MARK: 收听日志与隐私
+
+    /// 天气（1.4）：“天气与通知”经路由推入（`.pendingSettingsRoute()`），与“天气与音乐”页的“天气设置”共用一个目的地，栈里只有一份。
+    private var weatherSection: some View {
+        Section {
+            Button {
+                router.openSettings(.weather)
+            } label: {
+                SettingsNavigationLabel(
+                    "天气与通知",
+                    systemImage: "cloud.sun",
+                    detail: WeatherSettingsView.locationDetail(for: environment.weather.settings.location),
+                    showsChevron: true
+                )
+            }
+            .accessibilityHint(Text("打开天气与通知设置"))
+            .themedListRowBackground()
+        } header: {
+            Text("天气")
+        } footer: {
+            sectionFooter("位置只用来取当地天气；手选城市不需要定位权限。")
+        }
+    }
 
     private var listeningLogSection: some View {
         Section {

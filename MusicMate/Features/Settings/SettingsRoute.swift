@@ -8,6 +8,8 @@ enum SettingsRoute: Hashable {
     case themePreview(themeID: String)
     /// App 图标（设置 > 外观 > App 图标）。
     case appIcon
+    /// 设置 > 天气与通知（1.4；设置页“天气与通知”行与“天气与音乐”页的“天气设置”都经这里推入）。
+    case weather
 }
 
 extension View {
@@ -51,6 +53,9 @@ private struct PendingSettingsRouteHost: ViewModifier {
                 .extendsToDockedPlayer()
         case .appIcon:
             AppIconPickerView()
+                .extendsToDockedPlayer()
+        case .weather:
+            WeatherSettingsView()
                 .extendsToDockedPlayer()
         }
     }

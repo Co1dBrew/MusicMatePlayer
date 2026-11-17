@@ -36,6 +36,11 @@ import MusicMateCore
 /// - `weatherScene:<情境>[:queue]`（情境为 `WeatherScene` 的 rawValue，如 `rainy`）：假数据 + 模拟天气，写入与 `guessYouLike` 相同的示例信号
 ///   （`AppEnvironment.prepareWeatherSceneDemo()`），再开播该情境的连续播放（`AppEnvironment.startWeatherSceneStream(_:)`，Mock 引擎不出声）
 ///   后打开正在播放页（`RootView` 做；标题上方“正在播放：雨天”等）；末尾 `queue` 同 `guessYouLikeStream:queue`
+/// - `weatherHome:<类别>[:night]`（类别为 `WeatherCategory` 的 rawValue，如 `light-rain`、`partly-cloudy`）：跳过首启、假数据（暂停的示例队列，
+///   首页有“继续播放”卡片）+ 模拟天气，类别与昼夜按参数（`night` 为夜间，缺少夜间插图时用白天版），位置设为测试城市（上海），
+///   停在首页看天气卡片（`AppEnvironment.prepareWeatherDemo(_:)`）；`weatherHome:noLocation` 清掉位置（“看看今天的天气适合听什么”）
+/// - `weatherMusic`：同 `weatherHome:light-rain`，再推入“天气与音乐”页（`HomeView` 读取）
+/// - `weatherSettings`：模拟天气（白天小雨、上海），切到设置标签并推入“天气与通知”（`router.openSettings(.weather)`）
 /// - `dailyRecommendations[:offline|notSubscribed]`：假数据，写入与 `guessYouLike` 相同的示例信号，删掉每日推荐缓存后推入
 ///   每日推荐页（`AppEnvironment.prepareDailyRecommendationsDemo(_:)`，`HomeView` 做完再推入，页面当场生成今天的推荐）；
 ///   `offline` 让曲库取歌都按网络错误失败（`MockMusicRepository.catalogMode`）→ 只推资料库 + 离线说明；
@@ -76,6 +81,12 @@ enum AppDemoScreen: Equatable {
     case guessYouLikeStream(showsQueue: Bool = false)
     /// 正在播放页 + 天气情境连续播放（示例信号同 `guessYouLikeStream`，模拟天气）；`showsQueue` 为 true 时一打开就显示队列。
     case weatherScene(WeatherScene, showsQueue: Bool = false)
+    /// `weatherHome:<类别>[:night]`；nil 为 `weatherHome:noLocation`。
+    case weatherHome(WeatherDemoCondition?)
+    /// `weatherMusic`：“天气与音乐”页。
+    case weatherMusic
+    /// `weatherSettings`：设置 > 天气与通知。
+    case weatherSettings
     /// 自然语言选曲面板；`review` 为 true 时自动生成并停在审核页。
     case naturalSelection(review: Bool)
     /// “开启个性化推荐”邀请（值同 `PersonalizationInvitePolicy.LaunchOverride.demoScreenValue`）。
@@ -91,6 +102,8 @@ enum AppDemoScreen: Equatable {
     static let dailyRecommendationsKey = "dailyRecommendations"
     /// `weatherScene:<情境>[:queue]` 的前缀。
     static let weatherScenePrefix = "weatherScene:"
+    /// `weatherHome:<类别>[:night]` / `weatherHome:noLocation` 的前缀。
+    static let weatherHomePrefix = "weatherHome:"
     static let naturalSelectionKey = "naturalSelection"
     /// `naturalSelection` 输入页预填的描述。
     static let naturalSelectionInputText = "适合深夜写代码的歌"
@@ -132,6 +145,9 @@ enum AppDemoScreen: Equatable {
         if value.hasPrefix(weatherScenePrefix) {
             return parseWeatherScene(String(value.dropFirst(weatherScenePrefix.count)))
         }
+        if value.hasPrefix(weatherHomePrefix) {
+            return parseWeatherHome(String(value.dropFirst(weatherHomePrefix.count)))
+        }
         if value == nowPlayingKey || value.hasPrefix(nowPlayingKey + ":") {
             return parseNowPlaying(value)
         }
@@ -168,11 +184,34 @@ enum AppDemoScreen: Equatable {
         case "librarySelect": return .librarySelect
         case "addToPlaylist": return .addToPlaylist
         case "duplicates": return .duplicates
+        case "weatherMusic": return .weatherMusic
+        case "weatherSettings": return .weatherSettings
         case "guessYouLike": return .guessYouLike
         case "guessYouLikeStream": return .guessYouLikeStream()
         case "guessYouLikeStream:" + nowPlayingQueueSuffix: return .guessYouLikeStream(showsQueue: true)
         case PersonalizationInvitePolicy.LaunchOverride.demoScreenValue: return .personalizationInvite
         default: return ThemeDemoScreen.parse(value).map { AppDemoScreen.theme($0) }
+        }
+    }
+
+    /// 天气截图钩子的模拟天气：类别与昼夜（`weatherHome:<类别>[:night]`；`weatherMusic` / `weatherSettings` 用 ``demoDefault``）。
+    struct WeatherDemoCondition: Equatable {
+        var category: WeatherCategory
+        var isNight: Bool
+
+        /// 白天小雨。
+        static let demoDefault = WeatherDemoCondition(category: .lightRain, isNight: false)
+    }
+
+    /// `weatherHome:<类别>[:night]` / `weatherHome:noLocation`（前缀之后的部分）；类别认不出、或末段不是 `night` → nil。
+    private static func parseWeatherHome(_ value: String) -> AppDemoScreen? {
+        if value == "noLocation" { return .weatherHome(nil) }
+        let parts = value.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard let first = parts.first, let category = WeatherCategory(rawValue: first) else { return nil }
+        switch parts.count {
+        case 1: return .weatherHome(WeatherDemoCondition(category: category, isNight: false))
+        case 2 where parts[1] == "night": return .weatherHome(WeatherDemoCondition(category: category, isNight: true))
+        default: return nil
         }
     }
 
@@ -336,6 +375,22 @@ extension AppEnvironment {
         await prepareGuessYouLikeDemo()
         useMockWeather = true
     }
+
+    /// `-MMDemoScreen weatherHome:<类别>[:night]` / `weatherHome:noLocation` / `weatherMusic` / `weatherSettings`：换成模拟天气，
+    /// 按 `condition` 覆盖类别与昼夜、位置设为测试城市（上海）；nil（noLocation）清掉位置。最后强制刷新一次，界面拿到的就是这份天气
+    /// （位置会写进本机的天气设置，同调试面板的“设置测试位置”）。
+    func prepareWeatherDemo(_ condition: AppDemoScreen.WeatherDemoCondition?) async {
+        useMockWeather = true
+        if let condition, let mock = weather.provider as? MockWeatherProvider {
+            mock.overrides.category = condition.category
+            mock.overrides.daylight = condition.isNight ? .night : .day
+        }
+        weather.setLocation(condition == nil ? .none : .manual(Self.demoWeatherCity))
+        await weather.refresh(force: true)
+    }
+
+    /// 天气截图钩子的测试城市（同调试面板“设置测试位置”的上海）。
+    static let demoWeatherCity = WeatherLocation(displayName: "上海", latitude: 31.2304, longitude: 121.4737)
 
     /// `-MMDemoScreen dailyRecommendations[:offline|notSubscribed]`：写入与 `guessYouLike` 相同的示例信号（理由覆盖收听、收藏、
     /// 搜索、识曲），按模式设好曲库取歌的模拟结果与订阅状态（在切到假数据之后设，免得被它的“已授权、已订阅”覆盖），

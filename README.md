@@ -196,6 +196,11 @@ xcrun simctl launch booted com.example.musicmate -MMDemoScreen nowPlaying:vinyl:
 | `guessYouLikeStream:queue` | 同 `guessYouLikeStream`，一打开就是“队列已打开”：没有“接下来”，只有“猜你喜欢会根据你的喜好实时挑选下一首” |
 | `weatherScene:<情境>` | 跳过首启、假数据 + 模拟天气，写入与 `guessYouLike` 相同的示例信号，再开播该天气情境的连续播放（Mock 引擎，没有声音）并打开正在播放页（如 `weatherScene:rainy` 标题上方“正在播放：雨天”）；情境为 `WeatherScene` 的 rawValue：`rainy`、`snowy`、`sunny`、`overcast`、`foggy`、`windy`、`muggyNight`、`cold`、`earlyMorning`、`sunset`、`night` |
 | `weatherScene:<情境>:queue` | 同 `weatherScene:<情境>`，一打开就是“队列已打开”：没有“接下来”，只有“雨天会根据天气情境和你的喜好实时挑选下一首”等 |
+| `weatherHome:<类别>` | 跳过首启、假数据（暂停的示例队列，首页有“继续播放”卡片）+ 模拟天气，类别为 `WeatherCategory` 的 rawValue（`clear`、`partly-cloudy`、`cloudy`、`fog`、`light-rain`、`heavy-rain`、`thunderstorm`、`snow`、`sleet`、`windy`），白天；位置设为测试城市（上海，会写进本机的天气设置），停在首页看天气卡片 |
+| `weatherHome:<类别>:night` | 同 `weatherHome:<类别>`，夜间（缺少夜间插图的类别用白天版） |
+| `weatherHome:noLocation` | 同 `weatherHome:<类别>`，但清掉天气位置：卡片显示“看看今天的天气适合听什么”与“选择城市”“使用当前位置” |
+| `weatherMusic` | 同 `weatherHome:light-rain`，再在首页推入“天气与音乐”页（未来 12 小时、全部情境、天气设置） |
+| `weatherSettings` | 模拟天气（白天小雨、上海），切到设置标签并推入“天气与通知” |
 | `searchRecents` | 跳过首启、假数据，打开“记录搜索与识曲记录”，清空搜索记录后写入 5 个示例搜索词，停在搜索标签的空查询状态（显示“最近搜索”） |
 | `personalizationInvite` | 跳过首启、假数据，停在首页并弹出“开启个性化推荐”邀请（不看也不改“是否询问过”的记录，点了按钮才照常写入）；其他 `-MMDemoScreen` 值一律不弹邀请 |
 | `dailyRecommendations` | 假数据，写入与 `guessYouLike` 相同的示例信号、删掉每日推荐缓存，再在首页推入“每日推荐”页（当场生成今天的推荐） |

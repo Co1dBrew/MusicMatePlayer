@@ -1,11 +1,13 @@
 import MusicMateCore
 import SwiftUI
 
-/// “首页”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）：继续播放、“猜你喜欢”/“每日推荐”两张卡片、最近播放、为你推荐（1.2）。
+/// “首页”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）：继续播放、天气卡片（1.4）、“猜你喜欢”/“每日推荐”两张卡片、最近播放、为你推荐（1.2）。
 /// （原“今日主题推荐”区块按真机反馈 UI5 删除；原“猜你喜欢”8 首网格与列表页按真机反馈改为一点就播的无限流。）
 /// - 进入首页、下拉刷新只读数据，不发任何播放命令；只有用户点“继续播放”、“猜你喜欢”卡片、某首歌或电台卡片才开播（冷启动恢复的队列保持暂停）。
 /// - 两张卡片（`PersonalPicksEntryCards`，与“为你推荐”页顶部共用）：“猜你喜欢”直接开播（开播中小进度、防连点），“每日推荐”推入每日推荐页；
 ///   在权限门外、始终显示（每日推荐页自己有权限门，没有权限时开播由播放器提示）；宽度不够时上下排。
+/// - 天气卡片（1.4 FR-WX-03，`HomeWeatherCard`）：继续播放与两张卡片之间、不需要音乐权限；显示什么见 `WeatherCardContent`
+///   （请求失败 / 离线时整块不显示）；点空白处推入“天气与音乐”页，“播放 · 雨天”直接开播当前情境。
 /// - “最近播放”与“为你推荐”需要音乐权限，各自单独包一个 `MusicAccessGate`（嵌入样式：没有权限时只在该区块显示一张紧凑的说明卡片）；
 ///   继续播放卡片没有权限也显示；右侧有常驻“正在播放”栏（宽布局）时不显示。
 /// - “为你推荐”区块（`HomeRecommendationsSection`）只显示 Apple Music 推荐第一个货架的前几项，“查看全部”推入整页 `RecommendationsView`；
@@ -38,6 +40,8 @@ struct HomeView: View {
                     }
                     .padding(.horizontal)
                 }
+                // 天气卡片（1.4 FR-WX-03）：继续播放下方、两张卡片上方，全宽单独一行；请求失败 / 离线时整块不显示。
+                HomeWeatherCard()
                 PersonalPicksEntryCards()
                 recentlyPlayed
                 HomeRecommendationsSection(model: recommendations)
@@ -57,6 +61,7 @@ struct HomeView: View {
             switch destination {
             case .recommendations: RecommendationsView()
             case .dailyRecommendations: DailyRecommendationsView()
+            case .weatherMusic: WeatherMusicView().extendsToDockedPlayer()
             }
         }
         .onAppear { applyDemoScreen() }
@@ -87,6 +92,9 @@ struct HomeView: View {
                 await environment.prepareDailyRecommendationsDemo(mode)
                 demoDestination = .dailyRecommendations
             }
+        case .weatherMusic?:
+            // 模拟天气由 RootView 设好（`prepareWeatherDemo(_:)`）；页面随天气取到而更新，这里直接推入。
+            demoDestination = .weatherMusic
         default:
             break
         }
@@ -130,6 +138,8 @@ struct HomeView: View {
 enum HomeDemoDestination: Hashable {
     case recommendations
     case dailyRecommendations
+    /// `-MMDemoScreen weatherMusic`：“天气与音乐”页。
+    case weatherMusic
 }
 #endif
 

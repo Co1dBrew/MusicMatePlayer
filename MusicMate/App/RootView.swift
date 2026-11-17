@@ -127,6 +127,24 @@ struct RootView: View {
             await environment.prepareWeatherSceneDemo()
             await environment.startWeatherSceneStream(scene).value
             router.presentNowPlaying()
+        case let .weatherHome(condition)?:
+            // 假数据（暂停的示例队列让首页显示“继续播放”卡片，只准备、不播放）+ 模拟天气：类别与昼夜按参数、位置设为测试城市；
+            // `noLocation` 清掉位置（卡片显示“看看今天的天气适合听什么”）。
+            router.forcedRootScreen = .main
+            router.selectedTab = .home
+            await environment.loadDemoQueue()
+            await environment.prepareWeatherDemo(condition)
+        case .weatherMusic?:
+            // 同 `weatherHome:light-rain`；“天气与音乐”页由 HomeView 读取启动参数推入。
+            router.forcedRootScreen = .main
+            router.selectedTab = .home
+            await environment.loadDemoQueue()
+            await environment.prepareWeatherDemo(.demoDefault)
+        case .weatherSettings?:
+            // 模拟天气（白天小雨、测试城市），切到设置标签并推入“天气与通知”（设置根视图的 `.pendingSettingsRoute()` 推入）。
+            router.forcedRootScreen = .main
+            await environment.prepareWeatherDemo(.demoDefault)
+            router.openSettings(.weather)
         case .dailyRecommendations?:
             // 假数据；示例信号、曲库取歌 / 订阅状态的模拟与删缓存由 HomeView 做完（`prepareDailyRecommendationsDemo(_:)`）
             // 再推入每日推荐页，页面第一次 `load()` 就按它们生成。
