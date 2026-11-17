@@ -178,10 +178,13 @@ public struct DailyMixItem: Sendable, Hashable, Codable, Identifiable {
     /// 是否资料库歌曲（引用带 `libraryId`）。
     public var isInLibrary: Bool
     public var source: DailyMixSource
+    /// 推荐参考天气（FR-WX-02，``RecommendationWeather/reason(for:source:baseReason:)``）：受天气影响较大时的推荐理由，
+    /// 如“适合雨天 · 周杰伦的热门歌”，显示时代替来源的理由；没有参考天气或影响不大时为 nil（不写进缓存，旧缓存读出为 nil）。
+    public var weatherReason: String?
 
     public init(
         track: TrackRef, title: String, artistName: String, albumTitle: String? = nil,
-        duration: TimeInterval? = nil, isInLibrary: Bool, source: DailyMixSource
+        duration: TimeInterval? = nil, isInLibrary: Bool, source: DailyMixSource, weatherReason: String? = nil
     ) {
         self.track = track
         self.title = title
@@ -190,10 +193,14 @@ public struct DailyMixItem: Sendable, Hashable, Codable, Identifiable {
         self.duration = duration
         self.isInLibrary = isInLibrary
         self.source = source
+        self.weatherReason = weatherReason
     }
 
     /// 结果内唯一（已按 ``TrackRef/match(_:)`` 去重）。
     public var id: String { track.preferredKey }
+
+    /// 显示用的推荐理由：``weatherReason``，没有时为来源的理由（``DailyMixSource/message``）。
+    public var reasonMessage: String { weatherReason ?? source.message }
 }
 
 /// 一天的每日推荐（可持久化；App 用 ``isCurrent(day:)`` 判断要不要重新生成）。

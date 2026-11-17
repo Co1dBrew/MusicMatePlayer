@@ -156,6 +156,135 @@ private struct MemoryHarness {
 /// 6 位艺人共 18 首：可推荐的候选不少于 `varietyMinimumCandidates`（10）首。
 private let sixArtists = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"]
 
+@MainActor
+extension StreamFixture {
+    /// 同 `makeProvider`，另给推荐参考天气的来源（App 里为 `WeatherStore.recommendationScene`）。
+    func makeProvider(
+        seed: UInt64 = 7, scene: WeatherScene? = nil, weather: @escaping @MainActor () -> WeatherScene?
+    ) -> GuessYouLikeStreamProvider {
+        let byKey = Dictionary(library.map { ($0.ref.preferredKey, $0) }, uniquingKeysWith: { first, _ in first })
+        return GuessYouLikeStreamProvider(
+            sources: GuessYouLikeStreamProvider.Sources(
+                collect: { self.signals },
+                isConfirmedNotSubscribed: { self.notSubscribed },
+                libraryItem: { ref in ref.libraryId == nil ? nil : byKey[ref.preferredKey] },
+                playability: { self.playability(of: $0) },
+                runQueries: { await self.fetch($0) },
+                recommendationScene: weather
+            ),
+            scene: scene,
+            seed: seed,
+            now: { StreamF.now }
+        )
+    }
+}
+
+// MARK: - 推荐参考天气（FR-WX-02）
+
+@MainActor
+extension GuessYouLikeStreamProviderTests {
+    /// 雨天：资料库候选按流派调分，幅度不超过 ±20%（爵士 +20%、灵魂乐 +10%，摇滚、民谣不变）；爵士只越过原分数比它高不到
+    /// 20% 的歌；受影响较大的理由换成“适合雨天 · 原理由”，其他理由不变。
+    @Test func recommendationWeatherNudgesScoresWithinTwentyPercentAndRewritesReasons() async throws {
+        let fixture = StreamFixture()
+        let plain = fixture.makeProvider()
+        let rainy = fixture.makeProvider(weather: { .rainy })
+        _ = await plain.nextTrack()
+        _ = await rainy.nextTrack()
+        #expect(plain.weather == nil)
+        #expect(rainy.weather == RecommendationWeather(scene: .rainy))
+        let before = plain.preparedCandidates
+        let after = rainy.preparedCandidates
+        #expect(before.values.contains { $0.track.genreNames == ["Jazz"] })
+        #expect(Set(after.keys) == Set(before.keys))
+        for (key, original) in before {
+            let adjusted = try #require(after[key])
+            let ratio = adjusted.baseScore / original.baseScore
+            switch original.track.genreNames {
+            case ["Jazz"]:
+                #expect(abs(ratio - 1.2) < 1e-9)
+                #expect(adjusted.reason == "适合雨天 · " + original.reason)
+            case ["Soul"]:
+                #expect(abs(ratio - 1.1) < 1e-9)
+                #expect(adjusted.reason == "适合雨天 · " + original.reason)
+            default:
+                #expect(ratio == 1)
+                #expect(adjusted.reason == original.reason)
+            }
+        }
+        for jazz in before.values where jazz.track.genreNames == ["Jazz"] {
+            for other in before.values where other.track.genreNames != ["Jazz"] && other.track.genreNames != ["Soul"] {
+                guard other.baseScore > jazz.baseScore else { continue }
+                let jazzAfter = try #require(after[jazz.track.ref.preferredKey]).baseScore
+                let otherAfter = try #require(after[other.track.ref.preferredKey]).baseScore
+                #expect((jazzAfter > otherAfter) == (other.baseScore < jazz.baseScore * 1.2))
+            }
+        }
+    }
+
+    /// 曲库补充只多 1 个天气搜索词：只在第 0 轮（`RecommendationWeather.searchLimit` 首），其余查询与没有天气时相同，之后各轮不再加。
+    @Test func recommendationWeatherAddsOneSearchTermToTheFirstRoundOnly() async throws {
+        let plainFixture = StreamFixture()
+        let rainyFixture = StreamFixture()
+        _ = await drawAll(plainFixture.makeProvider())
+        _ = await drawAll(rainyFixture.makeProvider(weather: { .rainy }))
+        let rainTerms = Set(WeatherMapping.searchTerms(for: .rainy))
+        let plainFirst = try #require(plainFixture.fetches.first)
+        let rainyFirst = try #require(rainyFixture.fetches.first)
+        let weatherQueries = rainyFirst.filter { query in
+            if case let .searchTerm(term) = query.kind { rainTerms.contains(term) } else { false }
+        }
+        #expect(weatherQueries.count == 1)
+        #expect(weatherQueries.first?.limit == RecommendationWeather.searchLimit)
+        #expect(rainyFirst.filter { !weatherQueries.contains($0) } == plainFirst)
+        #expect(rainyFixture.fetches.dropFirst().allSatisfy { round in
+            searchedTerms(round).allSatisfy { !rainTerms.contains($0) }
+        })
+    }
+
+    /// 关掉“推荐参考天气”或没有天气（来源返回 nil）：与不传这个来源（1.3）挑出的序列、候选与发出的查询完全相同。
+    @Test func recommendationWeatherOffMatchesPlainGuessYouLike() async {
+        let catalog = (1 ... 12).map { catSong($0, artist: "Cat \($0 % 4)", genre: $0.isMultiple(of: 2) ? "Jazz" : "Pop") }
+        let plainFixture = StreamFixture(library: sampleLibrary(sixArtists))
+        let offFixture = StreamFixture(library: sampleLibrary(sixArtists))
+        plainFixture.batches = [catalog]
+        offFixture.batches = [catalog]
+        let plainProvider = plainFixture.makeProvider()
+        let offProvider = offFixture.makeProvider(weather: { nil })
+        let plain = await drawAll(plainProvider)
+        let off = await drawAll(offProvider)
+        #expect(!plain.isEmpty)
+        #expect(off == plain)
+        #expect(offFixture.fetches == plainFixture.fetches)
+        #expect(offProvider.weather == nil)
+        #expect(offProvider.preparedCandidates == plainProvider.preparedCandidates)
+    }
+
+    /// 情境连续播放是用户主动选的情境：不读“推荐参考天气”（开关只管被动推荐），有别的天气时与没有时完全相同，
+    /// 仍用 ±40% 的情境偏置，不加天气搜索词、不改理由。
+    @Test func sceneStreamIgnoresRecommendationWeather() async throws {
+        let offFixture = StreamFixture()
+        let onFixture = StreamFixture()
+        let off = offFixture.makeProvider(scene: .rainy, weather: { nil })
+        let on = onFixture.makeProvider(scene: .rainy, weather: { .sunny })
+        let offIDs = await drawAll(off)
+        let onIDs = await drawAll(on)
+        #expect(!onIDs.isEmpty)
+        #expect(onIDs == offIDs)
+        #expect(onFixture.fetches == offFixture.fetches)
+        #expect(on.weather == nil)
+        let plain = StreamFixture().makeProvider()
+        _ = await plain.nextTrack()
+        let jazz = plain.preparedCandidates.values.filter { $0.track.genreNames == ["Jazz"] }
+        #expect(!jazz.isEmpty)
+        for original in jazz {
+            let biased = try #require(on.preparedCandidates[original.track.ref.preferredKey])
+            #expect(abs(biased.baseScore / original.baseScore - 1.4) < 1e-9)
+            #expect(biased.reason == original.reason)
+        }
+    }
+}
+
 // MARK: - 测试
 
 @MainActor

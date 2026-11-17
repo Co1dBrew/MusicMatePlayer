@@ -11,8 +11,8 @@ nonisolated struct DailyRecommendationEntry: Sendable, Hashable, Identifiable {
     var isResolved: Bool
 
     var id: String { item.id }
-    /// 推荐理由（中文，`DailyMixSource.message`）。
-    var reason: String { item.source.message }
+    /// 推荐理由（中文）：受天气影响较大时为“适合雨天 · 原理由”这类说法（`DailyMixItem.weatherReason`），否则为 `DailyMixSource.message`。
+    var reason: String { item.reasonMessage }
 }
 
 /// 每日推荐的状态。已显示当天的内容时，重试 / 解析期间保留内容（`isWorking` 为 true），不回到 loading。
@@ -48,14 +48,15 @@ nonisolated struct DailyMixPreparation: Sendable {
         return DailyMixPreparation(profile: profile, local: local, queries: DailyMixPlanner().plan(profile: profile))
     }
 
+    /// `weather`：推荐参考天气（候选分数按情境调整 ±20%、受影响较大的写“适合雨天”）；nil 时与 1.3 相同。
     @concurrent
     static func compose(
         _ prepared: DailyMixPreparation, day: String, catalog: [DailyMixCandidate], previousDay: [TrackRef],
-        catalogAllowed: Bool, note: DailyMixNote?, now: Date, targetCount: Int
+        catalogAllowed: Bool, note: DailyMixNote?, now: Date, targetCount: Int, weather: RecommendationWeather? = nil
     ) async -> DailyMix {
         DailyMixComposer().compose(
             day: day, local: prepared.local, catalog: catalog, profile: prepared.profile, previousDay: previousDay,
-            catalogAllowed: catalogAllowed, note: note, now: now, targetCount: targetCount
+            catalogAllowed: catalogAllowed, note: note, now: now, targetCount: targetCount, weather: weather
         )
     }
 }
@@ -92,6 +93,16 @@ final class DailyRecommendationsModel {
         var libraryFailure: @MainActor () -> String?
         /// 与界面相同的可播性判断（App 里为 `PlayerCoordinator.playability(of:)`）；只推荐、只显示 `.playable` 的歌。
         var playability: @MainActor (TrackItem) -> Playability = { $0.isPlayable ? .playable : .unavailable }
+        /// 推荐参考天气（PRD FR-WX-02）：生成时的天气情境（App 里为 `WeatherStore.recommendationScene`：关掉“推荐参考天气”或
+        /// 没有天气时为 nil，结果与 1.3 完全相同）。
+        var recommendationScene: @MainActor () -> WeatherScene? = { nil }
+    }
+
+    /// 曲库查询清单：有天气时在规划好的查询后加 1 个天气搜索词（按日键选这个情境的哪一个，同一天总是同一个；用户自己搜过
+    /// 同一个词时不加，见 `RecommendationWeather.searchQuery(forDay:excluding:)`）；没有天气时原样返回。
+    nonisolated static func queries(planned: [DailyMixQuery], weather: RecommendationWeather?, day: String) -> [DailyMixQuery] {
+        guard let query = weather?.searchQuery(forDay: day, excluding: planned) else { return planned }
+        return planned + [query]
     }
 
     /// 每天推荐几首。
@@ -166,7 +177,8 @@ final class DailyRecommendationsModel {
                 isConfirmedNotSubscribed: { auth.isConfirmedNotSubscribed },
                 libraryItem: { snapshots.snapshot?.libraryItem(for: $0) },
                 libraryFailure: { snapshots.failure?.errorDescription },
-                playability: { environment.player.playability(of: $0) }
+                playability: { environment.player.playability(of: $0) },
+                recommendationScene: { environment.weather.recommendationScene }
             ),
             store: environment.store,
             log: environment.log
@@ -282,10 +294,14 @@ final class DailyRecommendationsModel {
         )
         guard current == generation else { return }
 
+        // 推荐参考天气（FR-WX-02）：生成时读一次当前情境（关掉“推荐参考天气”或没有天气为 nil，查询与合并都与 1.3 完全相同）；
+        // 有天气时只多 1 个天气搜索词，资料库与曲库候选在 composer 里按情境调分（±20%）。当天已生成的不因天气变化重新生成。
+        let weather = sources.recommendationScene().map { RecommendationWeather(scene: $0) }
+        let queries = Self.queries(planned: prepared.queries, weather: weather, day: day)
         let notSubscribed = sources.isConfirmedNotSubscribed()
         let fetched = notSubscribed
             ? DailyMixFetchResult.empty
-            : await DailyMixQueryRunner(repository: sources.repository(), timeout: queryTimeout).run(prepared.queries)
+            : await DailyMixQueryRunner(repository: sources.repository(), timeout: queryTimeout).run(queries)
         guard current == generation else { return }
 
         let note = Self.note(notSubscribed: notSubscribed, fetched: fetched, hasExplicitSignals: prepared.profile.hasExplicitSignals)
@@ -295,13 +311,15 @@ final class DailyRecommendationsModel {
         }
         let mix = await DailyMixPreparation.compose(
             prepared, day: day, catalog: catalog, previousDay: cache.previousDayTracks(for: day),
-            catalogAllowed: !notSubscribed && fetched.succeededCount > 0, note: note, now: date, targetCount: Self.targetCount
+            catalogAllowed: !notSubscribed && fetched.succeededCount > 0, note: note, now: date, targetCount: Self.targetCount,
+            weather: weather
         )
         guard current == generation else { return }
 
         log?.info(
             .music,
-            "dailyMix generated items=\(mix.items.count) queries=\(prepared.queries.count) ok=\(fetched.succeededCount) "
+            "dailyMix generated items=\(mix.items.count) queries=\(queries.count) weather=\(weather?.scene.rawValue ?? "none") "
+                + "ok=\(fetched.succeededCount) "
                 + "network=\(fetched.networkFailureCount) other=\(fetched.otherFailureCount) note=\(note?.rawValue ?? "none")"
         )
         // 空的不存：资料库加了歌、恢复联网后当天还能再生成。

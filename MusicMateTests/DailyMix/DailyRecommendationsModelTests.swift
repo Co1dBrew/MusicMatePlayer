@@ -87,6 +87,98 @@ private final class Harness {
 }
 
 @MainActor
+extension Harness {
+    /// 同 `makeModel()`，另给推荐参考天气的来源（App 里为 `WeatherStore.recommendationScene`）。
+    func makeModel(weather: @escaping @MainActor () -> WeatherScene?) -> DailyRecommendationsModel {
+        DailyRecommendationsModel(
+            sources: DailyRecommendationsModel.Sources(
+                collect: {
+                    self.collectCount += 1
+                    return self.signals
+                },
+                repository: { self.mock },
+                isConfirmedNotSubscribed: { self.notSubscribed },
+                libraryItem: { self.substitutes[$0.libraryId ?? ""] ?? self.library[$0.preferredKey] },
+                libraryFailure: { nil },
+                playability: { self.playability(of: $0) },
+                recommendationScene: weather
+            ),
+            store: store,
+            now: { self.now },
+            currentCalendar: { self.calendar }
+        )
+    }
+}
+
+// MARK: - 推荐参考天气（FR-WX-02）
+
+@MainActor
+extension DailyRecommendationsModelTests {
+    /// 关掉“推荐参考天气”或没有天气（来源返回 nil）：与不传这个来源（1.3）生成的条目、理由、缓存与请求数完全相同。
+    @Test func recommendationWeatherOffMatchesPlainDailyMix() async throws {
+        let plainHarness = Harness()
+        let offHarness = Harness()
+        let plain = plainHarness.makeModel()
+        let off = offHarness.makeModel(weather: { nil })
+        await plain.load()
+        await off.load()
+        #expect(!plain.entries.isEmpty)
+        #expect(off.entries == plain.entries)
+        #expect(off.entries.allSatisfy { $0.item.weatherReason == nil && $0.reason == $0.item.source.message })
+        let plainMix = try #require(plainHarness.cache?.current)
+        #expect(offHarness.cache?.current == plainMix)
+        #expect(offHarness.mock.requestCount == plainHarness.mock.requestCount)
+    }
+
+    /// 雨天：只多 1 个天气搜索词（多一次曲库请求）；雨天对照表里的流派（爵士、R&B、古典）与天气搜索词搜到的条目理由写
+    /// “适合雨天”并存进缓存，其他条目理由不变。
+    @Test func recommendationWeatherAddsOneQueryAndRainyReasons() async throws {
+        let plainHarness = Harness()
+        let rainyHarness = Harness()
+        let plain = plainHarness.makeModel()
+        let rainy = rainyHarness.makeModel(weather: { .rainy })
+        await plain.load()
+        await rainy.load()
+        #expect(rainyHarness.mock.requestCount == plainHarness.mock.requestCount + 1)
+        let entries = rainy.entries
+        #expect(entries.contains { $0.reason.hasPrefix("适合雨天") })
+        let weather = RecommendationWeather(scene: .rainy)
+        for entry in entries {
+            let influenced = weather.isWeatherSearch(entry.item.source)
+                || WeatherMapping.isStronglyInfluenced(affinity: weather.affinity(of: entry.track.ruleTrack))
+            if influenced {
+                #expect(entry.reason.hasPrefix("适合雨天"))
+            } else {
+                #expect(entry.reason == entry.item.source.message)
+            }
+        }
+        let cached = try #require(rainyHarness.cache?.current)
+        #expect(cached.items.contains { $0.weatherReason != nil })
+    }
+
+    /// 查询清单：没有天气原样；有天气只多 1 个这个情境的搜索词（每个 8 首），同一天总是同一个词，用户自己搜过就不加。
+    @Test func weatherAddsOneSearchQueryToTheDailyPlan() throws {
+        let planned = [DailyMixQuery(kind: .charts, limit: 30), DailyMixQuery(kind: .searchTerm(term: "周杰伦"), limit: 8)]
+        let weather = RecommendationWeather(scene: .rainy)
+        let day = "2026-11-15"
+        #expect(DailyRecommendationsModel.queries(planned: planned, weather: nil, day: day) == planned)
+        let rainy = DailyRecommendationsModel.queries(planned: planned, weather: weather, day: day)
+        #expect(rainy.count == planned.count + 1)
+        #expect(Array(rainy.prefix(planned.count)) == planned)
+        let extra = try #require(rainy.last)
+        guard case let .searchTerm(term) = extra.kind else {
+            Issue.record("天气查询应为搜索词")
+            return
+        }
+        #expect(WeatherMapping.searchTerms(for: .rainy).contains(term))
+        #expect(extra.limit == RecommendationWeather.searchLimit)
+        #expect(DailyRecommendationsModel.queries(planned: planned, weather: weather, day: day) == rainy)
+        let searched = planned + [DailyMixQuery(kind: .searchTerm(term: term), limit: 8)]
+        #expect(DailyRecommendationsModel.queries(planned: searched, weather: weather, day: day) == searched)
+    }
+}
+
+@MainActor
 struct DailyRecommendationsModelTests {
     // MARK: 缓存与跨天
 

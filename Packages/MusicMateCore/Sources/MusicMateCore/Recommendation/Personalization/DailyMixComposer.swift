@@ -70,6 +70,8 @@ public struct DailyMixComposerConfig: Sendable, Hashable {
 ///    maxTracksPerArtist 首，先挑资料库。
 /// 4. 顺序：两边各自按挑选顺序轻度打散，再按比例均匀交错，最后把相邻的同艺人歌曲错开。
 ///    伪随机数的种子由日键算出（``DailyMixDay``，FNV-1a），同一天结果完全相同，不同天顺序不同。
+/// 5. 推荐参考天气（可选，FR-WX-02，``RecommendationWeather``）：放入前资料库与曲库候选的分数按情境调整（不超过 ±20%），
+///    受天气影响较大的条目带 ``DailyMixItem/weatherReason``；不传（nil）时与 1.3 完全相同。
 ///
 /// 同步纯函数；只用数组与显式排序，不依赖字典 / 集合的遍历顺序，跨进程结果一致。
 public struct DailyMixComposer: Sendable {
@@ -87,18 +89,21 @@ public struct DailyMixComposer: Sendable {
     ///   - note: 原样写入结果。
     ///   - now: 排除最近播放的基准时间，也是 ``DailyMix/generatedAt``。
     ///   - targetCount: 目标首数（小于 1 时按 1 处理）；候选不够时更少。
+    ///   - weather: 推荐参考天气；nil（关掉“推荐参考天气”或没有天气）时与不传完全相同。
     public func compose(
         day: String, local: GuessYouLikeResult, catalog: [DailyMixCandidate], profile: PreferenceProfile,
-        previousDay: [TrackRef], catalogAllowed: Bool, note: DailyMixNote?, now: Date, targetCount: Int = 30
+        previousDay: [TrackRef], catalogAllowed: Bool, note: DailyMixNote?, now: Date, targetCount: Int = 30,
+        weather: RecommendationWeather? = nil
     ) -> DailyMix {
         let target = max(1, targetCount)
 
         var pool = EntryPool()
-        for item in local.items {
-            pool.add(Entry(track: item.track, source: .library(reasonMessage: item.reason.message), isLibrary: true))
+        for item in Self.libraryOrder(local.items, weather: weather) {
+            let source = DailyMixSource.library(reasonMessage: item.reason.message)
+            pool.add(Entry(track: item.track, source: source, isLibrary: true, weather: weather))
         }
         if catalogAllowed {
-            for entry in rankedCatalog(catalog, profile: profile) { pool.add(entry) }
+            for entry in rankedCatalog(catalog, profile: profile, weather: weather) { pool.add(entry) }
         }
 
         let window = Double(max(0, config.recentlyPlayedExclusionDays)) * 86_400
@@ -136,20 +141,24 @@ extension DailyMixComposer {
         let artistKey: String?
         /// 自身与被它去重掉的同一首歌的引用，排除时都要查。
         var refs: [TrackRef]
+        /// 推荐参考天气给的理由；没有天气或影响不大时为 nil。
+        let weatherReason: String?
 
-        init(track: RuleTrack, source: DailyMixSource, isLibrary: Bool) {
+        init(track: RuleTrack, source: DailyMixSource, isLibrary: Bool, weather: RecommendationWeather? = nil) {
             self.track = track
             self.source = source
             self.isLibrary = isLibrary
             let key = PreferenceProfile.nameKey(track.artistName)
             artistKey = key.isEmpty ? nil : key
             refs = [track.ref]
+            weatherReason = weather?.reason(for: track, source: source, baseReason: source.message)
         }
 
         var item: DailyMixItem {
             DailyMixItem(
                 track: track.ref, title: track.title, artistName: track.artistName, albumTitle: track.albumTitle,
-                duration: track.duration, isInLibrary: isLibrary || track.ref.libraryId != nil, source: source
+                duration: track.duration, isInLibrary: isLibrary || track.ref.libraryId != nil, source: source,
+                weatherReason: weatherReason
             )
         }
     }
@@ -249,13 +258,29 @@ extension DailyMixComposer {
         return score
     }
 
-    /// 曲库候选打分后按分数降序（同分按 rank、再按输入顺序）。
-    fileprivate func rankedCatalog(_ candidates: [DailyMixCandidate], profile: PreferenceProfile) -> [Entry] {
+    /// 资料库歌曲放入的顺序：没有天气时即"猜你喜欢"的顺序。有天气时按调整后的分数重排（同分保持原顺序）；
+    /// 调整的底是沿"猜你喜欢"顺序的分数累计最小值——那个顺序已含同艺人 / 同专辑衰减（与原分数不同序），用累计最小值
+    /// 时亲和度为 0 的歌相对顺序不变，天气只让歌前后挪一点（不超过 ±20%）。
+    fileprivate static func libraryOrder(_ items: [GuessYouLikeItem], weather: RecommendationWeather?) -> [GuessYouLikeItem] {
+        guard let weather else { return items }
+        var running = Double.infinity
+        let keys = items.map { item in
+            running = min(running, item.score)
+            return weather.adjustedScore(running, for: item.track)
+        }
+        return items.indices.sorted { keys[$0] != keys[$1] ? keys[$0] > keys[$1] : $0 < $1 }.map { items[$0] }
+    }
+
+    /// 曲库候选打分后按分数降序（同分按 rank、再按输入顺序）；有天气时分数先按情境调整。
+    fileprivate func rankedCatalog(
+        _ candidates: [DailyMixCandidate], profile: PreferenceProfile, weather: RecommendationWeather?
+    ) -> [Entry] {
         let scales = AffinityScales(profile)
         let scored = candidates.enumerated().map { index, candidate in
-            (
-                entry: Entry(track: candidate.track, source: candidate.source, isLibrary: false),
-                score: Self.catalogScore(candidate, profile: profile, config: config, scales: scales),
+            let score = Self.catalogScore(candidate, profile: profile, config: config, scales: scales)
+            return (
+                entry: Entry(track: candidate.track, source: candidate.source, isLibrary: false, weather: weather),
+                score: weather?.adjustedScore(score, for: candidate.track) ?? score,
                 rank: max(0, candidate.rank), index: index
             )
         }
