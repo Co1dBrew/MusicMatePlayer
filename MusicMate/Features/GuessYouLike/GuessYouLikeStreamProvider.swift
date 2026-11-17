@@ -17,8 +17,8 @@ import MusicMateCore
 ///   第一首，前 10 首避开最近交出过的歌）；每交出一首（`nextTrack()` 返回的，不含抽到却因不可播放丢掉的）就把本次已交出的歌
 ///   并入建会话时的记忆存回本机。本次保存过、文件却不见了（中途清除了收听日志），之前的记忆与本次已交出的都不再记。
 ///   情境连续播放每个情境各用一份（`GuessYouLikeMemoryStore.Scope`），与“猜你喜欢”的互不影响。
-/// - 情境（`scene` 不为 nil）：资料库与曲库候选的分数按候选自己的流派名加情境偏置（`WeatherMapping.adjustedScore`，
-///   `WeatherMappingConfig.sceneStream` 上限 ±40%）后再进会话；每一轮曲库补充（含第 0 轮）加上还没搜过的情境搜索词
+/// - 情境（`scene` 不为 nil）：资料库与曲库候选的分数按候选自己的流派名加情境偏置（`sceneWeather`：
+///   `WeatherMappingConfig.sceneStream` 上限 ±40%，带上用户在这个情境下的习惯，记录不少于 30 条时以习惯为主）后再进会话；每一轮曲库补充（含第 0 轮）加上还没搜过的情境搜索词
 ///   （`GuessYouLikeStreamPlanner`）；标题为情境名，没有更多时提示 `PlayerError.sceneStreamExhausted`，队列页说明带上天气情境。
 /// - 推荐参考天气（PRD FR-WX-02，只在 `scene` 为 nil 即“猜你喜欢”时）：会话开始时读一次 `Sources.recommendationScene`
 ///   （App 里为 `WeatherStore.recommendationScene`；关掉“推荐参考天气”或没有天气时为 nil，结果与 1.3 完全相同），整个会话
@@ -97,6 +97,9 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
     private var hasSavedMemory = false
     /// 推荐参考天气：“猜你喜欢”会话开始时读到的情境（整个会话固定）；没有参考天气、情境连续播放为 nil。
     private(set) var weather: RecommendationWeather?
+    /// 情境连续播放的情境偏置：该情境 + 用户在这个情境下的习惯，`WeatherMappingConfig.sceneStream`（上限 ±40%）；
+    /// 会话开始收集信号后建；“猜你喜欢”为 nil。测试用。
+    private(set) var sceneWeather: RecommendationWeather?
     /// 选这个情境的哪一个天气搜索词：测试的固定种子，否则每次会话随机。
     private let weatherTermVariant: UInt64
     /// 进了会话的候选（分数已含情境偏置或天气调整、理由已换上天气说法；键为 `TrackRef.preferredKey`）。测试用。
@@ -208,14 +211,19 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
     private func prepare() async {
         // 推荐参考天气（FR-WX-02）：只有“猜你喜欢”在会话开始时读一次当前情境，之后天气变了也不换；关掉开关或没有天气时
         // 为 nil，与 1.3 完全相同。情境连续播放是用户自己选的情境，不受这个开关影响。
-        if scene == nil, let current = sources.recommendationScene() {
-            let weather = RecommendationWeather(scene: current)
+        let recommendationScene = scene == nil ? sources.recommendationScene() : nil
+        let signals = await sources.collect()
+        // 情境从哪来（上面）与按情境建习惯分开：习惯用画像同一份收听记录与资料库（收听日志开启时才有记录），主线程外建；
+        // 某情境的记录不少于 30 条时 Core 以习惯为主。情境连续播放用 `sceneStream`（±40%），推荐参考天气用默认（±20%）。
+        if let scene {
+            sceneWeather = await DailyMixPreparation.weather(for: scene, signals: signals, config: .sceneStream)
+        } else if let recommendationScene {
+            let weather = await DailyMixPreparation.weather(for: recommendationScene, signals: signals)
             self.weather = weather
             planner = GuessYouLikeStreamPlanner(
                 ignoredGenreNames: config.ignoredGenreNames, weatherQuery: weather.searchQuery(variant: weatherTermVariant)
             )
         }
-        let signals = await sources.collect()
         // 只在能直接播放的资料库条目里排（画像仍用整个资料库的信号）。
         let playable = signals.library.filter { track in
             sources.libraryItem(track.ref).map(isPlayable) ?? false
@@ -247,15 +255,13 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
         startRefill()
     }
 
-    /// 情境偏置或推荐参考天气：按候选自己的流派名调整分数。情境连续播放用 `WeatherMappingConfig.sceneStream`（上限 ±40%）；
+    /// 情境偏置或推荐参考天气：按候选自己的流派名（习惯够 30 条时还有艺人）调整分数。情境连续播放用 `sceneWeather`（上限 ±40%）；
     /// “猜你喜欢”参考天气时用 `RecommendationWeather`（±20%），受天气影响较大的理由换成“适合雨天 · 原理由”（`source` 为
     /// 天气搜索词时只写“适合雨天”）；两者都没有时原样返回。
     private func biased(_ candidate: PersonalStreamCandidate, source: DailyMixSource? = nil) -> PersonalStreamCandidate {
         var candidate = candidate
-        if let scene {
-            candidate.baseScore = WeatherMapping.adjustedScore(
-                candidate.baseScore, scene: scene, genreNames: candidate.track.genreNames, config: .sceneStream
-            )
+        if let sceneWeather {
+            candidate.baseScore = sceneWeather.adjustedScore(candidate.baseScore, for: candidate.track)
         } else if let weather {
             candidate.baseScore = weather.adjustedScore(candidate.baseScore, for: candidate.track)
             if let reason = weather.reason(for: candidate.track, source: source, baseReason: candidate.reason) {

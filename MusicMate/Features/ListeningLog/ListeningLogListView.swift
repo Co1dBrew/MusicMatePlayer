@@ -20,7 +20,7 @@ struct ListeningLogListView: View {
                                 .themedListRowBackground()
                         }
                     } header: {
-                        Text(section.title)
+                        dayHeader(section)
                     } footer: {
                         if section.id == model.content.sections.last?.id, let note = model.content.truncationNote {
                             Text(note)
@@ -42,6 +42,20 @@ struct ListeningLogListView: View {
             await model?.load()
         }
         .refreshable { await model?.load() }
+    }
+
+    /// 按天分组的标题；当天有带天气的记录时，右侧是主要天气情境的图标（PRD FR-WX-10），朗读为“日期，主要天气：雨天”。
+    private func dayHeader(_ section: ListeningLogDaySection) -> some View {
+        HStack(spacing: 6) {
+            Text(section.title)
+            if let scene = section.weatherScene {
+                Image(systemName: scene.symbolName)
+                    .foregroundStyle(theme.colors.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(section.headerAccessibilityLabel))
+        .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder

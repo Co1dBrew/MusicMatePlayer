@@ -302,7 +302,7 @@ struct LocalRecommenderTests {
                            endReason: i % 3 == 0 ? .skipped : .completed)
         }
         let first = LocalRecommender.recommend(events: events, library: library, now: now)
-        #expect(first.cards.map(\.kind) == LocalRecommendationKind.allCases)
+        #expect(first.cards.map(\.kind) == LocalRecommendationKind.ruleKinds)
         #expect(first.cards.allSatisfy { $0.source == .localRules && !$0.reason.isEmpty && !$0.tracks.isEmpty })
         #expect(first == LocalRecommender.recommend(events: events, library: library, now: now))
         // 记录与资料库的先后顺序不影响结果。

@@ -36,6 +36,16 @@ public enum WeatherScene: String, Codable, Sendable, Hashable, CaseIterable {
         }
     }
 
+    /// 放进句子里的名字（“适合寒冷天气”“你在寒冷天气听过 12 次”“寒冷天气常听”）；
+    /// 只有“寒冷”“闷热夜晚”与 ``displayName`` 不同，其余相同。
+    public var phraseName: String {
+        switch self {
+        case .muggyNight: "闷热的夜晚"
+        case .cold: "寒冷天气"
+        default: displayName
+        }
+    }
+
     /// 优先级从高到低：降水与雪 > 日落时分 / 清晨 > 闷热夜晚 / 寒冷 > 其余天气 > 夜晚。
     ///
     /// 同一档里的情境一般不会同时成立（同一时刻只有一种天气；体感不会既 ≥ 26 又 ≤ 0）。只有白天极短的

@@ -61,7 +61,7 @@ final class ListeningLogInvite {
 /// `.listRowInsets(EdgeInsets())` 与 `.listRowBackground(Color.clear)`。
 struct ListeningLogInviteCard: View {
     /// 默认的用途说明。换成别的说法（如“为你推荐”）时保留：记录什么、只存本机不上传、可随时关闭或清除。
-    static let defaultMessage: LocalizedStringKey = "开启后，本 App 会在这台设备上记录你在本 App 内播放的歌曲（歌曲 ID、开始时间、听了多久、怎样结束，不含歌名），用于“为你推荐”中根据本地规则的推荐并说明理由。记录只保存在本机，不会上传；可以随时关闭或清除。"
+    static let defaultMessage: LocalizedStringKey = "开启后，本 App 会在这台设备上记录你在本 App 内播放的歌曲（歌曲 ID、开始时间、听了多久、怎样结束，不含歌名；有天气数据时还记当时的天气情境、白天或夜晚、冷热程度，不记位置），用于“为你推荐”中根据本地规则的推荐并说明理由。记录只保存在本机，不会上传；可以随时关闭或清除。"
 
     private let message: LocalizedStringKey
     private let onEnable: () -> Void

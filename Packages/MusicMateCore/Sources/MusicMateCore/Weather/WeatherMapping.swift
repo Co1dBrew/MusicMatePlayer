@@ -310,19 +310,7 @@ public enum WeatherMapping {
 
     /// 推荐理由文案，如“适合雨天”。
     public static func reasonText(for scene: WeatherScene) -> String {
-        switch scene {
-        case .rainy: "适合雨天"
-        case .snowy: "适合雪天"
-        case .sunny: "适合晴天"
-        case .overcast: "适合阴天"
-        case .foggy: "适合雾天"
-        case .windy: "适合大风天"
-        case .muggyNight: "适合闷热的夜晚"
-        case .cold: "适合寒冷天气"
-        case .earlyMorning: "适合清晨"
-        case .sunset: "适合日落时分"
-        case .night: "适合夜晚"
-        }
+        "适合\(scene.phraseName)"
     }
 
     /// 受天气影响较大时的推荐理由（``reasonText(for:)``），否则为 nil。

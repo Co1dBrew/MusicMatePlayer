@@ -7,15 +7,21 @@ import Foundation
 ///   ``LocalRecommendationResult/skipped``。可空字段（播放次数、上次播放时间）未知时不当作 0 或"没播放"。
 /// - 结果确定：同样的输入得到同样的输出；所有排序都有完整的次序键（最后按标题、`preferredKey`），
 ///   不依赖字典遍历顺序，也不随收听记录的先后顺序变化。
-/// - 收听记录按 ``TrackRef/match(_:)``（ISRC → catalogId → libraryId）对应到资料库曲目：
+/// - 收听记录按 ``TrackRef/match(_:)``（ISRC → catalogId → libraryId）对应到资料库曲目（``LibraryRefIndex``）：
 ///   先用三种 ID 的索引取候选再确认，整体为线性复杂度（排序除外）。一条记录对应到多首资料库曲目时
 ///   （资料库里有重复），取下标最小的一首。对应不到的记录只计入总条数，不参与按艺人、流派的统计。
 /// - 艺人、流派按名字归并：去首尾空白、忽略大小写与全半角；名字为空的不参与。
+/// - 卡片顺序：与当前天气情境一致的天气情境卡片（FR-WX-11）排在最前面；然后是
+///   ``LocalRecommendationKind/ruleKinds`` 四类；其余天气情境卡片按这个情境下的收听次数从多到少排在最后。
+///   有记录、但没出卡（记录不够、没有完成率较高的歌、超过张数上限）的情境记入跳过；没有记录的情境不记。
 public enum LocalRecommender {
+    /// - Parameter currentScene: 当前天气情境（没有天气数据时为 `nil`）。只决定天气情境卡片的取舍与先后：
+    ///   这个情境有卡片时一定入选并排在最前面；不参与任何统计。
     public static func recommend(
         events: [ListeningEvent],
         library: [RuleTrack],
         now: Date,
+        currentScene: WeatherScene? = nil,
         config: LocalRecommendationConfig = LocalRecommendationConfig()
     ) -> LocalRecommendationResult {
         guard config.isListeningLogEnabled else {
@@ -36,12 +42,15 @@ public enum LocalRecommender {
 
         var cards: [LocalRecommendationCard] = []
         var skipped: [LocalRecommendationSkip] = []
-        for kind in LocalRecommendationKind.allCases {
+        for kind in LocalRecommendationKind.ruleKinds {
             switch analysis.outcome(for: kind) {
             case .card(let card): cards.append(card)
             case .skipped(let reason): skipped.append(LocalRecommendationSkip(kind: kind, reason: reason))
             }
         }
+        let scenes = analysis.weatherSceneCards(currentScene: currentScene)
+        cards = scenes.leading + cards + scenes.trailing
+        skipped += scenes.skipped
         return LocalRecommendationResult(
             cards: cards, unavailableReason: cards.isEmpty ? .noQualifiedCard : nil, skipped: skipped, summary: summary
         )
@@ -68,6 +77,8 @@ extension LocalRecommender {
         let endReason: ListeningEndReason
         /// 资料库曲目下标。
         let index: Int
+        /// 收听时的天气情境；没有天气数据（含旧记录）时为 `nil`。
+        let scene: WeatherScene?
     }
 
     fileprivate struct GenreScore {
@@ -95,6 +106,26 @@ extension LocalRecommender {
         "\(Int((rate * 100).rounded()))%"
     }
 
+    /// 按名次轮流从各列表取下标追加到 `picked`，同一个下标只取一次（`picked` 里已有的不再取），取满 `cap` 为止。
+    /// 避免第一名（流派、艺人）占满整张卡片。
+    fileprivate static func interleave(_ lists: [[Int]], into picked: inout [Int], cap: Int) {
+        var used = Set(picked)
+        var cursors = Array(repeating: 0, count: lists.count)
+        var progressed = true
+        while picked.count < cap, progressed {
+            progressed = false
+            for r in lists.indices where picked.count < cap {
+                while cursors[r] < lists[r].count, used.contains(lists[r][cursors[r]]) { cursors[r] += 1 }
+                guard cursors[r] < lists[r].count else { continue }
+                let index = lists[r][cursors[r]]
+                cursors[r] += 1
+                used.insert(index)
+                picked.append(index)
+                progressed = true
+            }
+        }
+    }
+
     /// 预处理后的输入：艺人 / 流派归并键、记录与资料库曲目的对应。
     fileprivate struct Analysis {
         let library: [RuleTrack]
@@ -112,6 +143,10 @@ extension LocalRecommender {
         let genreNames: [String: String]
         /// 不晚于 `now`、且对应到资料库曲目的记录。
         let matched: [MatchedEvent]
+        /// 不晚于 `now` 的记录里各天气情境的条数（含跳过、对应不到资料库的）。
+        let scenePlays: [WeatherScene: Int]
+        /// 同上，其中播完的条数。
+        let sceneCompleted: [WeatherScene: Int]
         let summary: LocalRecommendationSummary
 
         init(events: [ListeningEvent], library: [RuleTrack], now: Date, config: LocalRecommendationConfig) {
@@ -135,12 +170,9 @@ extension LocalRecommender {
             var artistNames: [String: String] = [:]
             var genreKeys: [[String]] = []
             var genreNames: [String: String] = [:]
-            var byISRC: [String: [Int]] = [:]
-            var byCatalog: [String: [Int]] = [:]
-            var byLibraryId: [String: [Int]] = [:]
             artistKeys.reserveCapacity(library.count)
             genreKeys.reserveCapacity(library.count)
-            for (index, track) in library.enumerated() {
+            for track in library {
                 let artist = normalize(track.artistName)
                 artistKeys.append(artist?.key)
                 if let artist, artistNames[artist.key] == nil { artistNames[artist.key] = artist.display }
@@ -154,42 +186,22 @@ extension LocalRecommender {
                     if genreNames[genre.key] == nil { genreNames[genre.key] = genre.display }
                 }
                 genreKeys.append(keys)
-
-                if let isrc = track.ref.isrc { byISRC[isrc, default: []].append(index) }
-                if let id = track.ref.catalogId { byCatalog[id, default: []].append(index) }
-                if let id = track.ref.libraryId { byLibraryId[id, default: []].append(index) }
             }
 
-            // 与 `ref` 为同一首歌（match == .same）的曲目必与之共享某种 ID，必在三个桶之一；
-            // 桶内下标递增，各桶第一个确认的即该桶最小，再取三桶最小。
-            func firstMatch(_ ref: TrackRef) -> Int? {
-                let buckets = [
-                    ref.isrc.flatMap { byISRC[$0] },
-                    ref.catalogId.flatMap { byCatalog[$0] },
-                    ref.libraryId.flatMap { byLibraryId[$0] },
-                ]
-                var best: Int?
-                for case let bucket? in buckets {
-                    guard let hit = bucket.first(where: { ref.match(library[$0].ref) == .same }) else { continue }
-                    if best.map({ hit < $0 }) ?? true { best = hit }
-                }
-                return best
-            }
-
-            var cache: [TrackRef: Int?] = [:]
+            var refIndex = LibraryRefIndex(library)
             var matched: [MatchedEvent] = []
+            var scenePlays: [WeatherScene: Int] = [:]
+            var sceneCompleted: [WeatherScene: Int] = [:]
             var eventCount = 0
             for event in events where event.startAt <= now {
                 eventCount += 1
-                let index: Int?
-                if let cached = cache[event.track] {
-                    index = cached
-                } else {
-                    index = firstMatch(event.track)
-                    cache[event.track] = .some(index)
+                let scene = event.weather?.scene
+                if let scene {
+                    scenePlays[scene, default: 0] += 1
+                    if event.endReason == .completed { sceneCompleted[scene, default: 0] += 1 }
                 }
-                if let index {
-                    matched.append(MatchedEvent(startAt: event.startAt, endReason: event.endReason, index: index))
+                if let index = refIndex.index(of: event.track) {
+                    matched.append(MatchedEvent(startAt: event.startAt, endReason: event.endReason, index: index, scene: scene))
                 }
             }
 
@@ -198,6 +210,8 @@ extension LocalRecommender {
             self.genreKeys = genreKeys
             self.genreNames = genreNames
             self.matched = matched
+            self.scenePlays = scenePlays
+            self.sceneCompleted = sceneCompleted
             summary = LocalRecommendationSummary(
                 eventCount: eventCount, matchedEventCount: matched.count, libraryTrackCount: library.count
             )
@@ -209,6 +223,7 @@ extension LocalRecommender {
             case .dormantFavorites: dormantFavorites()
             case .highCompletionGenres: highCompletionGenres()
             case .exploration: exploration()
+            case let .weatherScene(scene): sceneCard(scene)
             }
         }
 
@@ -219,6 +234,15 @@ extension LocalRecommender {
             let keyA = a.ref.preferredKey, keyB = b.ref.preferredKey
             if keyA != keyB { return keyA < keyB }
             return i < j
+        }
+
+        /// 资料库歌曲的默认次序：已知播放次数多的在前，再按加入时间新到旧，最后按 ``tieBreak(_:_:)``。
+        private func libraryOrder(_ i: Int, _ j: Int) -> Bool {
+            if let order = LocalRecommender.descending(library[i].playCount, library[j].playCount) { return order }
+            if let order = LocalRecommender.descending(library[i].libraryAddedDate, library[j].libraryAddedDate) {
+                return order
+            }
+            return tieBreak(i, j)
         }
 
         // MARK: 最近常听的艺人
@@ -253,11 +277,7 @@ extension LocalRecommender {
             let indices = library.indices.filter { artistKeys[$0] == top.key }.sorted { i, j in
                 let playsI = trackPlays[i] ?? 0, playsJ = trackPlays[j] ?? 0
                 if playsI != playsJ { return playsI > playsJ }
-                if let order = LocalRecommender.descending(library[i].playCount, library[j].playCount) { return order }
-                if let order = LocalRecommender.descending(library[i].libraryAddedDate, library[j].libraryAddedDate) {
-                    return order
-                }
-                return tieBreak(i, j)
+                return libraryOrder(i, j)
             }
             let distinct = indices.count(where: { (trackPlays[$0] ?? 0) > 0 })
             let name = artistNames[top.key] ?? top.key
@@ -374,32 +394,10 @@ extension LocalRecommender {
             for (index, keys) in genreKeys.enumerated() {
                 for key in keys { if let r = rank[key] { lists[r].append(index) } }
             }
-            for r in lists.indices {
-                lists[r].sort { i, j in
-                    if let order = LocalRecommender.descending(library[i].playCount, library[j].playCount) { return order }
-                    if let order = LocalRecommender.descending(library[i].libraryAddedDate, library[j].libraryAddedDate) {
-                        return order
-                    }
-                    return tieBreak(i, j)
-                }
-            }
+            for r in lists.indices { lists[r].sort { libraryOrder($0, $1) } }
             // 按流派名次轮流取歌，同一首只取一次，避免第一名流派占满整张卡片。
             var picked: [Int] = []
-            var used = Set<Int>()
-            var cursors = Array(repeating: 0, count: lists.count)
-            var progressed = true
-            while picked.count < cap, progressed {
-                progressed = false
-                for r in lists.indices where picked.count < cap {
-                    while cursors[r] < lists[r].count, used.contains(lists[r][cursors[r]]) { cursors[r] += 1 }
-                    guard cursors[r] < lists[r].count else { continue }
-                    let index = lists[r][cursors[r]]
-                    cursors[r] += 1
-                    used.insert(index)
-                    picked.append(index)
-                    progressed = true
-                }
-            }
+            LocalRecommender.interleave(lists, into: &picked, cap: cap)
 
             let genres = top.map {
                 LocalRecommendationStats.GenreCompletion.Genre(
@@ -486,6 +484,112 @@ extension LocalRecommender {
                 reason: "你收藏了 \(who) \(candidates.count) 首歌，但\(records)。按加入资料库的时间从新到旧推荐。",
                 tracks: picked.map { library[$0].ref },
                 stats: .exploration(stats)
+            ))
+        }
+
+        // MARK: 天气情境（FR-WX-11）
+
+        /// 天气情境卡片：有记录的情境按收听次数从多到少（再按情境声明顺序）逐个判断，`currentScene` 有卡片时优先入选；
+        /// 最多 ``LocalRecommendationConfig/weatherSceneMaxCards`` 张，其余记入跳过。
+        /// `leading` 是与 `currentScene` 一致的那张（排在所有卡片最前面），`trailing` 是其余入选的（排在规则卡片之后）。
+        func weatherSceneCards(currentScene: WeatherScene?) -> (
+            leading: [LocalRecommendationCard], trailing: [LocalRecommendationCard], skipped: [LocalRecommendationSkip]
+        ) {
+            let maxCards = max(0, config.weatherSceneMaxCards)
+            let ranked = WeatherScene.allCases.enumerated()
+                .compactMap { pair in scenePlays[pair.element].map { (scene: pair.element, plays: $0, order: pair.offset) } }
+                .sorted { $0.plays != $1.plays ? $0.plays > $1.plays : $0.order < $1.order }
+                .map { $0.scene }
+            let ordered = ranked.filter { $0 == currentScene } + ranked.filter { $0 != currentScene }
+            var leading: [LocalRecommendationCard] = []
+            var trailing: [LocalRecommendationCard] = []
+            var skipped: [LocalRecommendationSkip] = []
+            for scene in ordered {
+                let kind = LocalRecommendationKind.weatherScene(scene)
+                switch sceneCard(scene) {
+                case .skipped(let reason):
+                    skipped.append(LocalRecommendationSkip(kind: kind, reason: reason))
+                case .card where leading.count + trailing.count >= maxCards:
+                    skipped.append(LocalRecommendationSkip(
+                        kind: kind,
+                        reason: "天气情境卡片最多 \(maxCards) 张，已由当前天气或收听次数更多的情境占满（你在\(scene.phraseName)听过 \(scenePlays[scene] ?? 0) 次）。"
+                    ))
+                case .card(let card):
+                    if scene == currentScene { leading.append(card) } else { trailing.append(card) }
+                }
+            }
+            return (leading, trailing, skipped)
+        }
+
+        /// 一个情境的卡片：这个情境下的收听记录不少于门槛时，推荐这个情境下完成率较高的资料库歌曲
+        /// （收听次数多的在前，再按完成率）；不足上限时用这个情境下完成率较高的艺人的其他资料库歌曲补足
+        /// （按艺人名次轮流取）。这个情境下完成率低的歌不进卡片；一首都没有时不出卡。
+        private func sceneCard(_ scene: WeatherScene) -> CardOutcome {
+            let name = scene.phraseName
+            let plays = scenePlays[scene] ?? 0
+            let minimumPlays = max(1, config.weatherSceneMinimumPlays)
+            guard plays >= minimumPlays else {
+                return .skipped("你在\(name)听过 \(plays) 次，不足 \(minimumPlays) 次。")
+            }
+            let minimumRate = min(max(config.weatherSceneMinimumCompletionRate, 0), 1)
+            func isHigh(_ done: Int, of total: Int) -> Bool {
+                done > 0 && Double(done) / Double(total) >= minimumRate - 1e-9
+            }
+
+            var trackPlays: [Int: Int] = [:], trackDone: [Int: Int] = [:]
+            var artistPlays: [String: Int] = [:], artistDone: [String: Int] = [:]
+            for event in matched where event.scene == scene {
+                let done = event.endReason == .completed ? 1 : 0
+                trackPlays[event.index, default: 0] += 1
+                trackDone[event.index, default: 0] += done
+                if let artist = artistKeys[event.index] {
+                    artistPlays[artist, default: 0] += 1
+                    artistDone[artist, default: 0] += done
+                }
+            }
+            // 歌：这个情境下收听次数多的在前，再按完成率（整数交叉相乘，避免浮点误差）。
+            let tracks = trackPlays.keys.filter { isHigh(trackDone[$0] ?? 0, of: trackPlays[$0] ?? 0) }.sorted { i, j in
+                let playsI = trackPlays[i] ?? 0, playsJ = trackPlays[j] ?? 0
+                if playsI != playsJ { return playsI > playsJ }
+                let lhs = (trackDone[i] ?? 0) * playsJ, rhs = (trackDone[j] ?? 0) * playsI
+                if lhs != rhs { return lhs > rhs }
+                return tieBreak(i, j)
+            }
+            // 艺人：同样按收听次数、完成率，再按艺人键。
+            let artists = artistPlays.keys.filter { isHigh(artistDone[$0] ?? 0, of: artistPlays[$0] ?? 0) }.sorted { a, b in
+                let playsA = artistPlays[a] ?? 0, playsB = artistPlays[b] ?? 0
+                if playsA != playsB { return playsA > playsB }
+                let lhs = (artistDone[a] ?? 0) * playsB, rhs = (artistDone[b] ?? 0) * playsA
+                if lhs != rhs { return lhs > rhs }
+                return a < b
+            }
+
+            var picked = Array(tracks.prefix(cap))
+            if picked.count < cap, !artists.isEmpty {
+                // 补足：这些艺人在这个情境下没听过的资料库歌（听过的要么已入选，要么完成率低、不进）。
+                let rank = Dictionary(uniqueKeysWithValues: artists.enumerated().map { ($1, $0) })
+                var lists = Array(repeating: [Int](), count: artists.count)
+                for (index, artist) in artistKeys.enumerated() {
+                    guard let artist, let r = rank[artist], trackPlays[index] == nil else { continue }
+                    lists[r].append(index)
+                }
+                for r in lists.indices { lists[r].sort { libraryOrder($0, $1) } }
+                LocalRecommender.interleave(lists, into: &picked, cap: cap)
+            }
+            guard !picked.isEmpty else {
+                return .skipped(
+                    "你在\(name)听过 \(plays) 次，但这些记录里没有能对应到资料库、完成率不低于 \(LocalRecommender.percent(minimumRate)) 的歌或艺人。"
+                )
+            }
+            let stats = LocalRecommendationStats.SceneHabit(
+                scene: scene, playCount: plays, completedCount: sceneCompleted[scene] ?? 0,
+                trackCount: tracks.count, artistCount: artists.count
+            )
+            return .card(LocalRecommendationCard(
+                title: "\(name)常听",
+                reason: "你在\(name)听过 \(plays) 次",
+                tracks: picked.map { library[$0].ref },
+                stats: .weatherScene(stats)
             ))
         }
     }

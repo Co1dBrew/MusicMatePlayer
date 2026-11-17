@@ -169,6 +169,42 @@ final class WeatherStore {
         return WeatherSceneMatcher.primaryScene(for: snapshot.current, now: date, sunrise: day?.sunrise, sunset: day?.sunset)
     }
 
+    /// 收听日志给一条记录附加的天气（PRD FR-WX-10）：`date`（记录的开始时间）时的情境、昼夜与温度带。
+    /// 没有天气、或手上的数据覆盖不到 `date` 时为 nil（记录不带天气，视为未知）。规则见 ``listeningWeather(at:in:)``。
+    /// 只有这三个字段：不含坐标、城市名。
+    func listeningWeather(at date: Date) -> ListeningWeather? {
+        guard let snapshot else { return nil }
+        return Self.listeningWeather(at: date, in: snapshot)
+    }
+
+    /// 当前天气可以代表的时间范围：观测时间前后各 1 小时。
+    nonisolated static let listeningWeatherCurrentTolerance: TimeInterval = 60 * 60
+
+    /// `snapshot` 里 `date` 时的天气：优先用覆盖 `date` 的逐小时预报（该小时开始 ≤ `date` < 开始 + 1 小时），
+    /// 否则在 `date` 与当前天气的观测时间相差不超过 1 小时时用当前天气，都没有为 nil。
+    /// 情境的匹配方式同 ``scene(at:)``（包含 `date` 那天的日出日落），但天气类别、昼夜、体感温度都取自选中的那条数据；
+    /// 温度带按体感温度分。
+    nonisolated static func listeningWeather(at date: Date, in snapshot: WeatherSnapshot) -> ListeningWeather? {
+        let weather: WeatherCurrent
+        if let hour = snapshot.hourly.last(where: { $0.date <= date && date.timeIntervalSince($0.date) < 60 * 60 }) {
+            weather = WeatherCurrent(
+                date: hour.date,
+                condition: hour.condition,
+                category: hour.category,
+                isDaylight: hour.isDaylight,
+                temperature: hour.temperature,
+                apparentTemperature: hour.apparentTemperature
+            )
+        } else if abs(date.timeIntervalSince(snapshot.current.date)) <= listeningWeatherCurrentTolerance {
+            weather = snapshot.current
+        } else {
+            return nil
+        }
+        let day = dailyForecast(containing: date, in: snapshot.daily)
+        let scene = WeatherSceneMatcher.primaryScene(for: weather, now: date, sunrise: day?.sunrise, sunset: day?.sunset)
+        return ListeningWeather(scene: scene, isDaylight: weather.isDaylight, temperatureBand: weather.temperatureBand)
+    }
+
     /// `daily` 里包含 `date` 的那一天：开始时间不晚于 `date`、相差不到 24 小时（WeatherKit 的逐日预报从所在地 0 点开始）。
     nonisolated static func dailyForecast(containing date: Date, in daily: [WeatherDailyForecast]) -> WeatherDailyForecast? {
         daily.last { $0.date <= date && date.timeIntervalSince($0.date) < 24 * 60 * 60 }

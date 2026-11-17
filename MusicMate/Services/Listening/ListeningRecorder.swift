@@ -10,6 +10,8 @@ import Observation
 /// - 只记本 App 播放器里观察到的播放，不代表其他客户端；引擎认不出来源的占位条目不记。
 /// - 后台：进入后台时正在播放就不结束会话（后台音频继续记录），没在播放就结束；后台期间暂停也立即结束
 ///   （之后可能被系统挂起或结束，观察不到）。之后再继续播放算新会话。
+/// - 当时有天气数据时，每条记录附加开始时刻的天气情境、昼夜、温度带（PRD FR-WX-10，见 `init` 的 `weatherAt`）；
+///   不记坐标、城市名。清除收听日志时随记录一起清除。
 /// - 写入在任务里串行进行，不阻塞主线程；失败只用 `AppLog` 记错误码（不记曲目信息）。
 /// - 日志目录不可用时（`isAvailable == false`）什么也不记，读取为空。
 @MainActor
@@ -30,21 +32,26 @@ final class ListeningRecorder {
     @ObservationIgnored private let store: JSONFileStore
     @ObservationIgnored private let log: AppLog
     @ObservationIgnored private let now: @MainActor () -> Date
+    /// 某一时刻的天气（PRD FR-WX-10，App 里接 `WeatherStore.listeningWeather(at:)`）；没有天气数据时为 nil。
+    @ObservationIgnored private let weatherAt: @MainActor (Date) -> ListeningWeather?
     @ObservationIgnored private var tracker = ListeningSessionTracker()
     @ObservationIgnored private var isInBackground = false
     /// 最后排队的写入；新的写入等它完成再做，保证顺序。
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
 
+    /// - Parameter weatherAt: 写入前按记录的开始时间取天气（情境、昼夜、温度带），附加到记录上；默认不附加。
     init(
         logStore: ListeningLogStore?,
         store: JSONFileStore,
         log: AppLog,
-        now: @escaping @MainActor () -> Date = { Date() }
+        now: @escaping @MainActor () -> Date = { Date() },
+        weatherAt: @escaping @MainActor (Date) -> ListeningWeather? = { _ in nil }
     ) {
         self.logStore = logStore
         self.store = store
         self.log = log
         self.now = now
+        self.weatherAt = weatherAt
         isEnabled = store.load(AppPreferences.self, forKey: .preferences)?.listeningLogEnabled ?? false
     }
 
@@ -194,7 +201,9 @@ final class ListeningRecorder {
     // MARK: 内部
 
     private func feed(_ input: ListeningSessionTracker.Input, at time: Date) {
-        guard let event = tracker.handle(input, at: time), !Self.isPlaceholder(event.track) else { return }
+        guard var event = tracker.handle(input, at: time), !Self.isPlaceholder(event.track) else { return }
+        // 当时有天气数据就附加情境、昼夜、温度带（不含坐标、城市名）；没有时不带，视为未知。
+        if event.weather == nil { event.weather = weatherAt(event.startAt) }
         write(event)
     }
 

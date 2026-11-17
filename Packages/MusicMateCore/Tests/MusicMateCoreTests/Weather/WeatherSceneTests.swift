@@ -38,6 +38,10 @@ struct WeatherSceneTests {
         #expect(WeatherScene.allCases.map(\.displayName) == [
             "雨天", "雪天", "晴天", "阴天", "雾天", "大风天", "闷热夜晚", "寒冷", "清晨", "日落时分", "夜晚",
         ])
+        #expect(WeatherScene.allCases.map(\.phraseName) == [
+            "雨天", "雪天", "晴天", "阴天", "雾天", "大风天", "闷热的夜晚", "寒冷天气", "清晨", "日落时分", "夜晚",
+        ])
+        #expect(WeatherMapping.reasonText(for: .cold) == "适合寒冷天气")
         #expect(WeatherScene.priorityOrder.count == WeatherScene.allCases.count)
         #expect(Set(WeatherScene.priorityOrder) == Set(WeatherScene.allCases))
     }

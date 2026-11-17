@@ -13,7 +13,7 @@ nonisolated struct LocalRecommendationDisplayCard: Sendable, Equatable, Identifi
     /// 解析到的曲目（至少 1 首）。
     let items: [TrackItem]
 
-    /// 每类最多一张，类型即标识。
+    /// 每类最多一张（天气情境卡每个情境最多一张），类型即标识。
     var id: LocalRecommendationKind { card.id }
     var title: String { card.title }
     var reason: String { card.reason }
@@ -51,11 +51,16 @@ nonisolated enum LocalRecommendationsComputation {
         return count < required ? .insufficientEvents(count: count, required: required) : nil
     }
 
+    /// `currentScene`：推荐参考天气的当前情境（关掉“推荐参考天气”或没有天气时为 nil）；与某张天气情境卡（如“雨天常听”）
+    /// 一致时那张排在所有卡片最前。为 nil 时情境卡照常显示、按 Core 的默认顺序（它们来自用户自己的收听记录）。
     @concurrent
     static func recommend(
-        events: [ListeningEvent], snapshot: LibrarySnapshot, now: Date, config: LocalRecommendationConfig
+        events: [ListeningEvent], snapshot: LibrarySnapshot, now: Date, currentScene: WeatherScene? = nil,
+        config: LocalRecommendationConfig
     ) async -> LocalRecommendationsOutcome {
-        let result = LocalRecommender.recommend(events: events, library: snapshot.ruleTracks, now: now, config: config)
+        let result = LocalRecommender.recommend(
+            events: events, library: snapshot.ruleTracks, now: now, currentScene: currentScene, config: config
+        )
         return LocalRecommendationsOutcome(result: result, resolve: snapshot.item(for:))
     }
 }
@@ -68,7 +73,8 @@ nonisolated enum LocalRecommendationsComputation {
 ///   数据不足、资料库为空、没有合格卡片时显示 Core 的原因（`message`）。这些情况下整页只有 Apple Music 推荐。
 /// - 数据流：先读最近 365 天的收听日志（`recorder.events(since:)`）；不到 Core 门槛时直接给出 `.insufficientEvents`，
 ///   不拉全量资料库。够了再取资料库快照（`LibrarySnapshotProvider`：分页拉取、进度、可取消、10 分钟缓存）→
-///   主线程外 `LocalRecommender.recommend`（`isListeningLogEnabled` = `recorder.isEnabled`）→ 曲目经 `snapshot.item(for:)` 换回。
+///   主线程外 `LocalRecommender.recommend`（`isListeningLogEnabled` = `recorder.isEnabled`；`currentScene` = 推荐参考天气的
+///   当前情境：与天气情境卡一致时那张排最前；开关关掉时为 nil，情境卡照常显示，只是不前置）→ 曲目经 `snapshot.item(for:)` 换回。
 /// - 与 Apple Music 的几块互不阻塞：页面在 Apple 推荐有结果（或失败）后才调 `loadIfNeeded`（见 `isReady(after:)`），
 ///   本块读取失败只影响本块。
 @Observable
@@ -109,6 +115,10 @@ final class LocalRecommendationsModel {
     let invite: ListeningLogInvite
     @ObservationIgnored private let config: LocalRecommendationConfig
     @ObservationIgnored private let now: () -> Date
+    /// 推荐参考天气的当前情境（App 里为 `WeatherStore.recommendationScene`，关掉“推荐参考天气”或没有天气时为 nil）。
+    @ObservationIgnored private let recommendationScene: @MainActor () -> WeatherScene?
+    /// `outcome` 计算时用的当前情境；与现在的不同（天气更新、开关变化）时 `loadIfNeeded` 重算卡片顺序。
+    @ObservationIgnored private var outcomeScene: WeatherScene?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var outcomeSource: ObjectIdentifier?
     /// 最近一次读取开始时记录器的 `changeToken`；与当前值不同说明日志变了（清空、开关、写入示例记录），要重读重算。
@@ -118,21 +128,25 @@ final class LocalRecommendationsModel {
         provider: LibrarySnapshotProvider,
         recorder: ListeningRecorder,
         invite: ListeningLogInvite,
+        recommendationScene: @escaping @MainActor () -> WeatherScene? = { nil },
         config: LocalRecommendationConfig = LocalRecommendationConfig(),
         now: @escaping () -> Date = { .now }
     ) {
         self.provider = provider
         self.recorder = recorder
         self.invite = invite
+        self.recommendationScene = recommendationScene
         self.config = config
         self.now = now
     }
 
     convenience init(environment: AppEnvironment) {
+        let weather = environment.weather
         self.init(
             provider: environment.librarySnapshot,
             recorder: environment.listening,
-            invite: ListeningLogInvite(recorder: environment.listening, store: environment.store, log: environment.log)
+            invite: ListeningLogInvite(recorder: environment.listening, store: environment.store, log: environment.log),
+            recommendationScene: { weather.recommendationScene }
         )
     }
 
@@ -162,12 +176,13 @@ final class LocalRecommendationsModel {
     }
 
     /// 页面在 Apple 推荐有结果后调用（以及换数据仓库、日志开关或内容变化时）。日志未开启 / 不可用时不读取，并丢掉旧结果；
-    /// 日志变了（`recorder.changeToken`，如清空收听记录）时作废旧结果与进行中的计算、重读重算；否则已有本仓库的结果或正在读取时什么也不做。
+    /// 日志变了（`recorder.changeToken`，如清空收听记录）时作废旧结果与进行中的计算、重读重算；当前情境变了（天气更新、
+    /// 开关“推荐参考天气”）时重算卡片顺序，已显示的结果保留到新结果出来；否则已有本仓库的结果或正在读取时什么也不做。
     func loadIfNeeded(from repository: any MusicRepository) async {
         guard canCompute else { return discardOutcome() }
         discardOutcome(ifNotFrom: repository)
         if logToken != recorder.changeToken { discardOutcome() }
-        guard outcome == nil, !isLoading else { return }
+        guard !isLoading, outcome == nil || outcomeScene != recommendationScene() else { return }
         await load(from: repository, refreshingSnapshot: false)
     }
 
@@ -216,26 +231,30 @@ final class LocalRecommendationsModel {
         }
         let source = ObjectIdentifier(repository)
         let now = self.now()
+        let scene = recommendationScene()
         var config = config
         config.isListeningLogEnabled = recorder.isEnabled
         let events = await recorder.events(since: now.addingTimeInterval(-Self.eventWindow))
         guard generation == self.generation else { return }
         if let reason = LocalRecommendationsComputation.insufficientEvents(in: events, now: now, config: config) {
-            return finish(.unavailable(reason), source: source)
+            return finish(.unavailable(reason), source: source, scene: scene)
         }
         let snapshot = refreshingSnapshot
             ? await provider.refresh(from: repository)
             : await provider.load(from: repository)
         // 失败或取消：没有结果时状态见 `provider`；已有结果（下拉刷新）时照常显示旧结果。
         guard let snapshot, generation == self.generation else { return }
-        let outcome = await LocalRecommendationsComputation.recommend(events: events, snapshot: snapshot, now: now, config: config)
+        let outcome = await LocalRecommendationsComputation.recommend(
+            events: events, snapshot: snapshot, now: now, currentScene: scene, config: config
+        )
         guard generation == self.generation else { return }
-        finish(outcome, source: source)
+        finish(outcome, source: source, scene: scene)
     }
 
-    private func finish(_ outcome: LocalRecommendationsOutcome, source: ObjectIdentifier) {
+    private func finish(_ outcome: LocalRecommendationsOutcome, source: ObjectIdentifier, scene: WeatherScene?) {
         self.outcome = outcome
         outcomeSource = source
+        outcomeScene = scene
     }
 
     private func discardOutcome(ifNotFrom repository: any MusicRepository) {
@@ -274,6 +293,8 @@ nonisolated enum LocalRecommendationsText {
             return String(localized: "近 \(value.windowDays) 天播完率：\(genres)")
         case let .exploration(value):
             return String(localized: "\(value.artistCount) 位很少听的艺人 · 共 \(value.candidateTrackCount) 首")
+        case let .weatherScene(value):
+            return String(localized: "\(value.scene.phraseName)听过 \(value.playCount) 次 · 播完率 \(percent(value.completionRate))")
         }
     }
 
@@ -311,6 +332,6 @@ nonisolated enum LocalRecommendationsText {
 
     /// “为你推荐”里的邀请说明：保留记录什么、只存本机不上传、可随时关闭或清除，再说明要积累一段时间、在此之前只有官方推荐。
     static var inviteMessage: String {
-        String(localized: "开启后，本 App 会在这台设备上记录你在本 App 内播放的歌曲（歌曲 ID、开始时间、听了多久、怎样结束，不含歌名）。积累一段时间后，这里会根据本地规则推荐歌曲并说明理由；在此之前只显示 Apple Music 推荐。记录只保存在本机，不会上传；可以随时关闭或清除。")
+        String(localized: "开启后，本 App 会在这台设备上记录你在本 App 内播放的歌曲（歌曲 ID、开始时间、听了多久、怎样结束，不含歌名；有天气数据时还记当时的天气情境、白天或夜晚、冷热程度，不记位置）。积累一段时间后，这里会根据本地规则推荐歌曲并说明理由；在此之前只显示 Apple Music 推荐。记录只保存在本机，不会上传；可以随时关闭或清除。")
     }
 }

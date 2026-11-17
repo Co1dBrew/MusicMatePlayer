@@ -13,12 +13,47 @@ public struct ListeningEvent: Sendable, Hashable, Codable {
     public var observedSeconds: TimeInterval
     /// 会话结束原因。
     public var endReason: ListeningEndReason
+    /// 收听时的天气（PRD FR-WX-10）：收听日志开启、且当时有天气数据时才有；只有情境、昼夜、温度带，
+    /// 不含坐标与城市名。旧记录没有这一项，为 `nil`（未知）。
+    public var weather: ListeningWeather?
 
-    public init(track: TrackRef, startAt: Date, observedSeconds: TimeInterval, endReason: ListeningEndReason) {
+    public init(
+        track: TrackRef,
+        startAt: Date,
+        observedSeconds: TimeInterval,
+        endReason: ListeningEndReason,
+        weather: ListeningWeather? = nil
+    ) {
         self.track = track
         self.startAt = startAt
         self.observedSeconds = observedSeconds
         self.endReason = endReason
+        self.weather = weather
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case track, startAt, observedSeconds, endReason, weather
+    }
+
+    /// 解码容错：没有 `weather` 键（旧记录）时为 `nil`；`weather` 解不开（如以后的版本写入、本版本不认识的情境）
+    /// 时也只让它为 `nil`，整条记录照常读出。其余字段解不开仍按坏行处理。
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        track = try container.decode(TrackRef.self, forKey: .track)
+        startAt = try container.decode(Date.self, forKey: .startAt)
+        observedSeconds = try container.decode(TimeInterval.self, forKey: .observedSeconds)
+        endReason = try container.decode(ListeningEndReason.self, forKey: .endReason)
+        weather = try? container.decodeIfPresent(ListeningWeather.self, forKey: .weather)
+    }
+
+    /// `weather` 为 `nil` 时不写这个键，与加入天气之前的格式完全一致。
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(track, forKey: .track)
+        try container.encode(startAt, forKey: .startAt)
+        try container.encode(observedSeconds, forKey: .observedSeconds)
+        try container.encode(endReason, forKey: .endReason)
+        try container.encodeIfPresent(weather, forKey: .weather)
     }
 }
 

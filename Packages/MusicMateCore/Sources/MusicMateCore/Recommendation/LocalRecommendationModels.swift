@@ -18,8 +18,12 @@ public enum RecommendationSource: String, Sendable, Hashable, Codable, CaseItera
     }
 }
 
-/// 本地推荐卡片的类型。声明顺序即 ``LocalRecommendationResult/cards`` 中的顺序，每类最多一张。
-public enum LocalRecommendationKind: String, Sendable, Hashable, Codable, CaseIterable {
+/// 本地推荐卡片的类型。每类最多一张，类型即卡片标识（天气情境按情境区分，每个情境最多一张）。
+/// 卡片在 ``LocalRecommendationResult/cards`` 中的顺序见 ``LocalRecommender``。
+///
+/// 字符串形式（``rawValue``，也是编码格式）：前四类与加入天气情境之前相同（如 `recentArtist`），
+/// 天气情境为 `weatherScene.<情境>`（如 `weatherScene.rainy`）。
+public enum LocalRecommendationKind: Sendable, Hashable, Codable, RawRepresentable {
     /// 最近常听的艺人：统计窗口内播放次数（不含跳过）最多的资料库艺人，推荐其在资料库里的歌。
     case recentArtist
     /// 收藏但最近没播放：资料库播放次数已知且达到门槛、上次播放时间已知且早于窗口，
@@ -29,6 +33,52 @@ public enum LocalRecommendationKind: String, Sendable, Hashable, Codable, CaseIt
     case highCompletionGenres
     /// 探索：资料库里有、但收听日志里很少出现的艺人，加入资料库较新的优先。
     case exploration
+    /// 天气情境（PRD FR-WX-11，如“雨天常听”）：这个情境下的收听记录不少于
+    /// ``LocalRecommendationConfig/weatherSceneMinimumPlays`` 条时，推荐这个情境下完成率较高的歌，
+    /// 不足时用这个情境下完成率较高的艺人的资料库歌补足。最多 ``LocalRecommendationConfig/weatherSceneMaxCards`` 张。
+    case weatherScene(WeatherScene)
+
+    /// 按规则逐类判断的四类（不含天气情境），也是它们在结果里的先后顺序。
+    public static let ruleKinds: [LocalRecommendationKind] = [
+        .recentArtist, .dormantFavorites, .highCompletionGenres, .exploration,
+    ]
+
+    private static let weatherScenePrefix = "weatherScene."
+
+    public var rawValue: String {
+        switch self {
+        case .recentArtist: "recentArtist"
+        case .dormantFavorites: "dormantFavorites"
+        case .highCompletionGenres: "highCompletionGenres"
+        case .exploration: "exploration"
+        case let .weatherScene(scene): Self.weatherScenePrefix + scene.rawValue
+        }
+    }
+
+    public init?(rawValue: String) {
+        if let kind = Self.ruleKinds.first(where: { $0.rawValue == rawValue }) {
+            self = kind
+        } else if rawValue.hasPrefix(Self.weatherScenePrefix),
+                  let scene = WeatherScene(rawValue: String(rawValue.dropFirst(Self.weatherScenePrefix.count))) {
+            self = .weatherScene(scene)
+        } else {
+            return nil
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let kind = Self(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "未知的本地推荐类型：\(raw)")
+        }
+        self = kind
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 // MARK: - 参数
@@ -71,6 +121,14 @@ public struct LocalRecommendationConfig: Sendable, Hashable {
     /// 「探索」卡片里每位艺人最多几首，避免一位艺人占满整张卡片。
     public var explorationMaxTracksPerArtist = 3
 
+    /// 「天气情境」卡片（如“雨天常听”）：这个情境下至少有几条收听记录（带这个情境的记录，含跳过、
+    /// 对应不到资料库的）才成卡；小于 1 时按 1 处理。统计整份日志（不晚于 `now`），不设时间窗。
+    public var weatherSceneMinimumPlays = 10
+    /// 「天气情境」：歌、艺人在这个情境下的完成率（播完次数 / 收听次数，0...1）至少多少才算"较高"。
+    public var weatherSceneMinimumCompletionRate = 0.5
+    /// 「天气情境」卡片最多几张（小于 0 时按 0 处理，即不出天气情境卡片）。
+    public var weatherSceneMaxCards = 2
+
     public init() {}
 }
 
@@ -108,6 +166,7 @@ public enum LocalRecommendationStats: Sendable, Hashable {
     case dormantFavorites(DormantFavorites)
     case highCompletionGenres(GenreCompletion)
     case exploration(Exploration)
+    case weatherScene(SceneHabit)
 
     /// 对应的卡片类型。
     public var kind: LocalRecommendationKind {
@@ -116,6 +175,34 @@ public enum LocalRecommendationStats: Sendable, Hashable {
         case .dormantFavorites: .dormantFavorites
         case .highCompletionGenres: .highCompletionGenres
         case .exploration: .exploration
+        case let .weatherScene(value): .weatherScene(value.scene)
+        }
+    }
+
+    /// 「天气情境」（如“雨天常听”）的依据。
+    public struct SceneHabit: Sendable, Hashable {
+        /// 情境。
+        public var scene: WeatherScene
+        /// 这个情境下的收听记录条数（不晚于 `now`，含跳过、对应不到资料库的），即理由里的“听过 N 次”。
+        public var playCount: Int
+        /// 其中播完的条数。
+        public var completedCount: Int
+        /// 这个情境下完成率达到门槛的资料库歌曲数（卡片最多展示上限首）。
+        public var trackCount: Int
+        /// 这个情境下完成率达到门槛的艺人数；歌曲不足上限时用他们的其他资料库歌补足。
+        public var artistCount: Int
+
+        public init(scene: WeatherScene, playCount: Int, completedCount: Int, trackCount: Int, artistCount: Int) {
+            self.scene = scene
+            self.playCount = playCount
+            self.completedCount = completedCount
+            self.trackCount = trackCount
+            self.artistCount = artistCount
+        }
+
+        /// 播完的比例（0...1）；没有记录时为 0。
+        public var completionRate: Double {
+            playCount > 0 ? Double(completedCount) / Double(playCount) : 0
         }
     }
 

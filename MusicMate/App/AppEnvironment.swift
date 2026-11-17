@@ -180,7 +180,11 @@ final class AppEnvironment {
             store: store,
             log: log
         )
-        let listening = ListeningRecorder(logStore: listeningLog, store: store, log: log)
+        // 收听日志的每条记录附加开始时刻的天气（FR-WX-10）：只取情境、昼夜、温度带，没有天气时不带。
+        let listening = ListeningRecorder(
+            logStore: listeningLog, store: store, log: log,
+            weatherAt: { [weak weather] date in weather?.listeningWeather(at: date) }
+        )
         self.listening = listening
         let themes = ThemeStore(store: store, log: log)
         // 紧接着同步已导入主题：启动时选中的导入主题靠它恢复（在此之前按默认主题渲染）。

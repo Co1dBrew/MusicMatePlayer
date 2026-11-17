@@ -113,6 +113,15 @@ nonisolated struct ListeningLogDaySection: Identifiable, Equatable, Sendable {
     var title: String
     /// 当天的记录，新的在前。
     var rows: [ListeningLogRow]
+    /// 当天的主要天气情境（PRD FR-WX-10，`ListeningWeatherSummary.primaryScene(of:)`）：标题旁显示它的图标。
+    /// 当天没有带天气的记录（关着天气、旧记录）时为 nil，不显示图标。
+    var weatherScene: WeatherScene? = nil
+
+    /// 标题的无障碍朗读：“11月10日 周二，主要天气：雨天”；没有天气时只读标题。
+    var headerAccessibilityLabel: String {
+        guard let weatherScene else { return title }
+        return String(localized: "\(title)，主要天气：\(weatherScene.displayName)")
+    }
 }
 
 /// 行的歌名状态。
@@ -186,16 +195,23 @@ nonisolated enum ListeningLogListBuilder {
         calendar: Calendar
     ) -> ListeningLogListContent {
         var sections: [ListeningLogDaySection] = []
+        /// 与 `sections` 一一对应：每天显示的事件（算当天的主要天气用）。
+        var dayEvents: [[ListeningEvent]] = []
         for (index, event) in displayed.enumerated() {
             let row = row(index: index, event: event, track: tracks[event.track], namesComplete: namesComplete, calendar: calendar)
             let day = calendar.startOfDay(for: event.startAt)
             if sections.last?.id == day {
                 sections[sections.count - 1].rows.append(row)
+                dayEvents[dayEvents.count - 1].append(event)
             } else {
                 sections.append(ListeningLogDaySection(
                     id: day, title: ListeningLogText.dayTitle(event.startAt, now: now, calendar: calendar), rows: [row]
                 ))
+                dayEvents.append([event])
             }
+        }
+        for index in sections.indices {
+            sections[index].weatherScene = ListeningWeatherSummary.primaryScene(of: dayEvents[index])
         }
         return ListeningLogListContent(sections: sections, totalCount: max(totalCount, displayed.count))
     }

@@ -59,6 +59,18 @@ nonisolated struct DailyMixPreparation: Sendable {
             catalogAllowed: catalogAllowed, note: note, now: now, targetCount: targetCount, weather: weather
         )
     }
+
+    /// 推荐参考天气（FR-WX-02）：`scene`（情境从哪来由调用方决定）+ 用户自己在这个情境下的习惯（`WeatherHabitBuilder`，FR-WX-10；
+    /// 记录不少于 `WeatherMappingConfig.habitMinimumRecords`（30）条时 Core 以习惯为主、对照表为辅，不足时只按对照表）。
+    /// 收听记录与资料库用建画像的同一份信号：`signals.listeningEvents` 只在收听日志开启时才有（最近 365 天），门槛与画像一致。
+    /// 资料库可能上万首，与 `prepare` 一样放在主线程外。
+    @concurrent
+    static func weather(
+        for scene: WeatherScene, signals: PreferenceSignals, config: WeatherMappingConfig = .recommendation
+    ) async -> RecommendationWeather {
+        let habit = WeatherHabitBuilder.habit(for: scene, events: signals.listeningEvents, library: signals.library)
+        return RecommendationWeather(scene: scene, habit: habit, config: config)
+    }
 }
 
 /// 每日推荐：每天（公历日键）生成一次并缓存（`DailyRecommendationsCache`），当天再进入直接用缓存、不发曲库请求。
@@ -97,6 +109,9 @@ final class DailyRecommendationsModel {
         /// 没有天气时为 nil，结果与 1.3 完全相同）。
         var recommendationScene: @MainActor () -> WeatherScene? = { nil }
     }
+
+    /// 最近一次生成用的推荐参考天气（情境 + 用户在这个情境下的习惯；没有参考天气为 nil）。测试用。
+    @ObservationIgnored private(set) var generatedWeather: RecommendationWeather?
 
     /// 曲库查询清单：有天气时在规划好的查询后加 1 个天气搜索词（按日键选这个情境的哪一个，同一天总是同一个；用户自己搜过
     /// 同一个词时不加，见 `RecommendationWeather.searchQuery(forDay:excluding:)`）；没有天气时原样返回。
@@ -296,7 +311,13 @@ final class DailyRecommendationsModel {
 
         // 推荐参考天气（FR-WX-02）：生成时读一次当前情境（关掉“推荐参考天气”或没有天气为 nil，查询与合并都与 1.3 完全相同）；
         // 有天气时只多 1 个天气搜索词，资料库与曲库候选在 composer 里按情境调分（±20%）。当天已生成的不因天气变化重新生成。
-        let weather = sources.recommendationScene().map { RecommendationWeather(scene: $0) }
+        // 情境从哪来（这里是生成时的当前情境）与按情境建习惯（`DailyMixPreparation.weather`：画像同一份收听记录与资料库）分开。
+        var weather: RecommendationWeather?
+        if let scene = sources.recommendationScene() {
+            weather = await DailyMixPreparation.weather(for: scene, signals: signals)
+            guard current == generation else { return }
+        }
+        generatedWeather = weather
         let queries = Self.queries(planned: prepared.queries, weather: weather, day: day)
         let notSubscribed = sources.isConfirmedNotSubscribed()
         let fetched = notSubscribed

@@ -79,7 +79,7 @@ nonisolated struct PrivacyStatementItem: Identifiable, Hashable, Sendable {
         PrivacyStatementItem(
             id: "listeningLog",
             title: String(localized: "收听日志"),
-            detail: String(localized: "默认关闭；首次启动时会询问你是否开启，只有你同意或打开“记录收听日志”后才会记录。它只记录在本 App 内播放的歌曲（播放不足 2 秒的不记）：歌曲的资料库或 Apple Music 曲库 ID 与 ISRC、开始播放的时间、实际收听的时长和结束方式（播完、跳过、切歌或中断），不保存歌名等文字。收听日志只保存在本机，不进入 iCloud 或电脑备份，不会上传、同步或用于广告，只保留最近 365 天、最多 5 万条，用于“为你推荐”中“根据本地规则”的推荐，以及“猜你喜欢”和“每日推荐”；导出的诊断日志不含收听日志。你可以随时在“设置 > 收听日志与隐私 > 收听日志”中关闭或清除。")
+            detail: String(localized: "默认关闭；首次启动时会询问你是否开启，只有你同意或打开“记录收听日志”后才会记录。它只记录在本 App 内播放的歌曲（播放不足 2 秒的不记）：歌曲的资料库或 Apple Music 曲库 ID 与 ISRC、开始播放的时间、实际收听的时长和结束方式（播完、跳过、切歌或中断），不保存歌名等文字。有天气数据时，每条记录还附带当时的天气情境（如雨天）、白天或夜晚、冷热程度，不记录位置坐标或城市名。收听日志只保存在本机，不进入 iCloud 或电脑备份，不会上传、同步或用于广告，只保留最近 365 天、最多 5 万条，用于“为你推荐”中“根据本地规则”的推荐，以及“猜你喜欢”和“每日推荐”；导出的诊断日志不含收听日志。你可以随时在“设置 > 收听日志与隐私 > 收听日志”中关闭或清除。")
         ),
         PrivacyStatementItem(
             id: "searchAndRecognitionHistory",
