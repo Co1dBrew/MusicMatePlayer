@@ -52,7 +52,7 @@ nonisolated struct QueueEditingPolicy: Equatable, Sendable {
 
     /// 队列页标题下的说明；普通列表为 nil。
     var queueNote: String? {
-        if let stream { return String(localized: "\(stream.title)会根据你的喜好实时挑选下一首") }
+        if let stream { return stream.queueNote ?? String(localized: "\(stream.title)会根据你的喜好实时挑选下一首") }
         return isStation ? String(localized: "电台的曲目由 Apple Music 安排") : nil
     }
 

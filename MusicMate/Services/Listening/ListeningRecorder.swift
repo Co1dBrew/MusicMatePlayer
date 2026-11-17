@@ -143,7 +143,7 @@ final class ListeningRecorder {
             try await logStore.clearAll()
             // 每日推荐由收听日志等记录算出，一并删除（下次进入每日推荐重新生成）。
             DailyRecommendationsCache.discard(in: store, log: log)
-            // “猜你喜欢”记下的最近几次会话也是收听记录，清除收听日志时一起清除（PRD FR-REC-05 第 4 条）；清除搜索 / 识曲记录不清它。
+            // “猜你喜欢”与各天气情境连续播放记下的最近几次会话也是收听记录，清除收听日志时一起清除（PRD FR-REC-05 第 4 条，全部作用域）；清除搜索 / 识曲记录不清它。
             GuessYouLikeMemoryStore.discard(in: store, log: log)
             if lastErrorCode != nil { lastErrorCode = nil }
             changeToken &+= 1

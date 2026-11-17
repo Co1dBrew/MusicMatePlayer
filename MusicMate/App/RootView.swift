@@ -120,6 +120,13 @@ struct RootView: View {
             await environment.prepareGuessYouLikeDemo()
             await environment.startGuessYouLikeStream().value
             router.presentNowPlaying()
+        case let .weatherScene(scene, _)?:
+            // 假数据 + 模拟天气；写入示例信号后开播该情境的连续播放（Mock 引擎，不出声），开播完成再打开正在播放页
+            // （`weatherScene:<情境>:queue` 时队列由 NowPlayingView 读取启动参数一打开就显示）。
+            router.forcedRootScreen = .main
+            await environment.prepareWeatherSceneDemo()
+            await environment.startWeatherSceneStream(scene).value
+            router.presentNowPlaying()
         case .dailyRecommendations?:
             // 假数据；示例信号、曲库取歌 / 订阅状态的模拟与删缓存由 HomeView 做完（`prepareDailyRecommendationsDemo(_:)`）
             // 再推入每日推荐页，页面第一次 `load()` 就按它们生成。

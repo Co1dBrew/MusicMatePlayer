@@ -21,6 +21,8 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
     case streamQueueNotEditable(String)
     /// 个性化流暂时没有更多可推荐的歌（提供者返回 nil）：第一首就取不到时不开播；播放中取不到时播完已有的就停下。
     case streamExhausted
+    /// 天气情境连续播放暂时没有更多适合这个情境的歌（提供者的 `exhaustedError`）：行为同 `streamExhausted`，只是文案不同。
+    case sceneStreamExhausted
     /// 其他错误；关联值是错误码（如 `MPErrorDomain#0`），不含内容信息。
     case unknown(String)
 
@@ -41,7 +43,8 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .notAuthorized: .openSettings
         case .subscriptionRequired: .showSubscriptionOffer
         case .network, .unknown: .retry
-        case .notPlayable, .queueEmpty, .stationQueueNotEditable, .streamQueueNotEditable, .streamExhausted: .none
+        case .notPlayable, .queueEmpty, .stationQueueNotEditable, .streamQueueNotEditable, .streamExhausted,
+             .sceneStreamExhausted: .none
         }
     }
 
@@ -55,6 +58,7 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .stationQueueNotEditable: String(localized: "正在播放电台，不能调整播放队列")
         case .streamQueueNotEditable(let title): String(localized: "\(title)播放中不能插队")
         case .streamExhausted: String(localized: "暂时没有更多可推荐的歌")
+        case .sceneStreamExhausted: String(localized: "暂时没有更多适合这个情境的歌")
         case .unknown(let code): String(localized: "播放时出现未知错误（\(code)）")
         }
     }
@@ -69,6 +73,7 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .stationQueueNotEditable: String(localized: "电台的歌曲由 Apple Music 安排。想排队播放，请先播放专辑、歌单或歌曲。")
         case .streamQueueNotEditable(let title): String(localized: "\(title)会根据你的喜好实时挑选下一首。想排队播放，请先播放专辑、歌单或歌曲。")
         case .streamExhausted: String(localized: "多听几首或收藏一些歌后再试。")
+        case .sceneStreamExhausted: String(localized: "换个情境，或多听几首、收藏一些歌后再试。")
         case .unknown: String(localized: "请稍后重试；如果问题持续，可在诊断页导出日志反馈。")
         }
     }
@@ -84,6 +89,7 @@ nonisolated enum PlayerError: Error, Hashable, Sendable, LocalizedError {
         case .stationQueueNotEditable: "stationQueueNotEditable"
         case .streamQueueNotEditable: "streamQueueNotEditable"
         case .streamExhausted: "streamExhausted"
+        case .sceneStreamExhausted: "sceneStreamExhausted"
         case .unknown(let code): "unknown(\(code))"
         }
     }

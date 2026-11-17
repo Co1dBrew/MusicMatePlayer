@@ -76,7 +76,8 @@ private final class StreamFixture {
 
     /// `memory` 为 nil 时不读写跨会话记忆（同一种子下每次会话相同）。
     func makeProvider(
-        seed: UInt64 = 7, config: PersonalStreamConfig = PersonalStreamConfig(), memory: GuessYouLikeMemoryStore? = nil
+        seed: UInt64 = 7, config: PersonalStreamConfig = PersonalStreamConfig(), memory: GuessYouLikeMemoryStore? = nil,
+        scene: WeatherScene? = nil
     ) -> GuessYouLikeStreamProvider {
         let byKey = Dictionary(library.map { ($0.ref.preferredKey, $0) }, uniquingKeysWith: { first, _ in first })
         return GuessYouLikeStreamProvider(
@@ -88,6 +89,7 @@ private final class StreamFixture {
                 runQueries: { await self.fetch($0) }
             ),
             config: config,
+            scene: scene,
             memory: memory,
             seed: seed,
             now: { StreamF.now }
@@ -125,6 +127,14 @@ private func drawAll(_ provider: GuessYouLikeStreamProvider, limit: Int = 200) a
         await provider.waitForRefill()
     }
     return ids
+}
+
+/// 一轮查询里的搜索词（流派搜歌与情境搜索词），按查询顺序。
+private func searchedTerms(_ queries: [DailyMixQuery]) -> [String] {
+    queries.compactMap { query in
+        guard case let .searchTerm(term) = query.kind else { return nil }
+        return term
+    }
 }
 
 /// 临时目录：`Store/`（`JSONFileStore`，记忆存在这里）与同级的 `ListeningLog/`（清除收听日志会删掉整个日志目录）。
@@ -374,6 +384,111 @@ struct GuessYouLikeStreamProviderTests {
 
     // MARK: 跨会话记忆与第 0 轮曲库（PRD FR-REC-05）
 
+    // MARK: 天气情境连续播放（FR-WX-04）
+
+    @Test func sceneStreamUsesSceneTitleQueueNoteAndExhaustedMessage() {
+        let fixture = StreamFixture()
+        let guess = fixture.makeProvider()
+        #expect(guess.title == "猜你喜欢")
+        #expect(guess.exhaustedError == .streamExhausted)
+        #expect(guess.queueNote == nil)
+
+        let rainy = fixture.makeProvider(scene: .rainy)
+        #expect(rainy.title == "雨天")
+        #expect(rainy.exhaustedError == .sceneStreamExhausted)
+        #expect(rainy.queueNote == "雨天会根据天气情境和你的喜好实时挑选下一首")
+        #expect(PlayerErrorMessage(error: .sceneStreamExhausted).title == "暂时没有更多适合这个情境的歌")
+        #expect(PlayerErrorMessage(error: .streamExhausted).title == "暂时没有更多可推荐的歌")
+    }
+
+    @Test func sceneBiasPicksSceneGenresMoreOften() async throws {
+        // 雨天加权最多的流派 vs 减权的流派（对照表里没有减权时用不相关的流派）：各 4 位艺人、每位 3 首，偏好信号对称。
+        let weights = WeatherMapping.genreWeights(for: .rainy)
+        let liked = try #require(weights.max { $0.weight < $1.weight }?.genre.names.first)
+        let disliked = weights.first { $0.weight < 0 }?.genre.names.first ?? "Comedy"
+        let library: [TrackItem] = (0 ..< 24).map { number in
+            let index = number / 3
+            return libSong(100 + index * 10 + number % 3, artist: "Artist \(index)", genre: index < 4 ? liked : disliked)
+        }
+        let likedIDs = Set(library.prefix(12).map(\.id))
+        // 同一组种子，每次会话前 6 首里情境流派的首数（只用资料库，结果确定）。
+        func likedPicks(scene: WeatherScene?) async -> Int {
+            var count = 0
+            for seed in UInt64(1) ... 30 {
+                let fixture = StreamFixture(library: library)
+                fixture.notSubscribed = true
+                let provider = fixture.makeProvider(seed: seed, scene: scene)
+                for _ in 0 ..< 6 {
+                    guard let track = await provider.nextTrack() else { break }
+                    if likedIDs.contains(track.id) { count += 1 }
+                }
+            }
+            return count
+        }
+        let plain = await likedPicks(scene: nil)
+        let rainy = await likedPicks(scene: .rainy)
+        #expect(rainy > plain)
+    }
+
+    @Test func sceneSearchTermsJoinEveryCatalogRoundWithoutRepeating() async throws {
+        let terms = WeatherMapping.searchTerms(for: .rainy)
+        let perRound = GuessYouLikeStreamPlanner.sceneTermsPerRound
+        let fixture = StreamFixture()
+        _ = await drawAll(fixture.makeProvider(scene: .rainy))
+        let rounds = fixture.fetches.map { searchedTerms($0).filter { terms.contains($0) } }
+        try #require(rounds.count >= 2)
+        // 第 0 轮就带情境搜索词；下一轮换还没搜过的词；同一个词不重复发。
+        #expect(rounds[0] == Array(terms.prefix(perRound)))
+        #expect(rounds[1] == Array(terms.dropFirst(perRound).prefix(perRound)))
+        let sent = rounds.flatMap { $0 }
+        #expect(sent.count == Set(sent).count)
+
+        // 没有情境：不发情境搜索词。
+        let plain = StreamFixture()
+        _ = await drawAll(plain.makeProvider())
+        #expect(plain.fetches.flatMap { searchedTerms($0).filter { terms.contains($0) } }.isEmpty)
+    }
+
+    @Test func sceneStreamWithoutSubscriptionUsesLibraryOnly() async {
+        let fixture = StreamFixture()
+        fixture.notSubscribed = true
+        let ids = await drawAll(fixture.makeProvider(scene: .rainy))
+        #expect(!ids.isEmpty)
+        #expect(ids.allSatisfy { id in fixture.library.contains { $0.id == id } })
+        #expect(fixture.fetches.isEmpty)
+    }
+
+    @Test func sceneMemoryIsSeparateFromGuessYouLikeAndClearedWithListeningLog() async throws {
+        let fixture = StreamFixture()
+        fixture.notSubscribed = true
+        let harness = MemoryHarness()
+        let guessMemory = harness.memory
+        let rainyMemory = GuessYouLikeMemoryStore(store: guessMemory.store, log: AppLog(), scope: .scene(.rainy))
+        let snowyMemory = GuessYouLikeMemoryStore(store: guessMemory.store, log: AppLog(), scope: .scene(.snowy))
+        #expect(GuessYouLikeMemoryStore.Scope(scene: nil) == .guessYouLike)
+        #expect(GuessYouLikeMemoryStore.Scope(scene: .rainy) == .scene(.rainy))
+
+        let rainy = fixture.makeProvider(memory: rainyMemory, scene: .rainy)
+        let rainyFirst = try #require(await rainy.nextTrack())
+        #expect(rainyMemory.load().recentFirstTracks == [rainyFirst.ref])
+        #expect(!guessMemory.isStored)
+        #expect(!snowyMemory.isStored)
+
+        let guess = fixture.makeProvider(seed: 8, memory: guessMemory)
+        let guessFirst = try #require(await guess.nextTrack())
+        #expect(guessMemory.load().recentFirstTracks == [guessFirst.ref])
+        #expect(rainyMemory.load().recentFirstTracks == [rainyFirst.ref])
+
+        // 清除收听日志时，猜你喜欢与各情境的记忆都删掉。
+        let recorder = ListeningRecorder(
+            logStore: ListeningLogStore(directory: harness.logDirectory), store: guessMemory.store, log: AppLog()
+        )
+        try await recorder.clearAll()
+        #expect(!guessMemory.isStored)
+        #expect(!rainyMemory.isStored)
+        #expect(rainyMemory.load().isEmpty)
+    }
+
     @Test func eachSessionStartsWithADifferentFirstTrack() async throws {
         let fixture = StreamFixture(library: sampleLibrary(sixArtists))
         fixture.notSubscribed = true
@@ -483,6 +598,38 @@ struct GuessYouLikeStreamProviderTests {
     }
 
     #if DEBUG_PANEL
+    @Test func demoScreenParsesWeatherSceneHooks() {
+        #expect(AppDemoScreen.parse("weatherScene:rainy") == .weatherScene(.rainy))
+        #expect(AppDemoScreen.parse("weatherScene:muggyNight") == .weatherScene(.muggyNight))
+        #expect(AppDemoScreen.parse("weatherScene:rainy:queue") == .weatherScene(.rainy, showsQueue: true))
+        #expect(AppDemoScreen.parse("weatherScene:rainy:other") == nil)
+        #expect(AppDemoScreen.parse("weatherScene:storm") == nil)
+        #expect(AppDemoScreen.parse("weatherScene:") == nil)
+        #expect(AppDemoScreen.weatherScene(.rainy, showsQueue: true).opensNowPlayingQueue)
+        #expect(!AppDemoScreen.weatherScene(.rainy).opensNowPlayingQueue)
+    }
+
+    @Test func exhaustedSceneStreamShowsSceneMessage() async {
+        let fixture = StreamFixture(library: [])
+        fixture.notSubscribed = true
+        let auth = MusicAuthService(log: AppLog(), initialStatus: .notDetermined)
+        auth.simulate(.authorizedSubscribed)
+        let player = PlayerCoordinator(
+            engine: MockPlaybackEngine(autoAdvance: false),
+            repository: MockMusicRepository(latency: .zero),
+            auth: auth,
+            store: JSONFileStore(
+                directory: URL.temporaryDirectory
+                    .appending(path: "GuessYouLikeStreamTests/\(UUID().uuidString)", directoryHint: .isDirectory)
+            ),
+            log: AppLog(),
+            scheduler: ManualPlayerScheduler()
+        )
+        await player.play(stream: fixture.makeProvider(scene: .rainy))
+        #expect(player.lastError == .sceneStreamExhausted)
+        #expect(player.lastError?.errorDescription == "暂时没有更多适合这个情境的歌")
+    }
+
     @Test func playsThroughPlayerCoordinatorAndSkipsToNewTrack() async throws {
         let fixture = StreamFixture()
         let auth = MusicAuthService(log: AppLog(), initialStatus: .notDetermined)

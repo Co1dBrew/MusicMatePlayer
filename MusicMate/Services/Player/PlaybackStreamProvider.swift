@@ -22,6 +22,15 @@ protocol PlaybackStreamProvider: AnyObject {
     func trackDidStart(_ track: TrackItem)
     /// 一首开始过的歌结束：`playedSeconds` 为结束时的进度（自然播完为时长）。
     func trackDidEnd(_ track: TrackItem, playedSeconds: TimeInterval, reason: PlaybackStreamEndReason)
+    /// 没有更多时给用户的提示（协调器设为 `lastError`）；默认 `.streamExhausted`（“暂时没有更多可推荐的歌”）。
+    var exhaustedError: PlayerError { get }
+    /// 队列页的说明（经 `PlaybackStreamInfo.queueNote`）；默认 nil，即“<名称>会根据你的喜好实时挑选下一首”。
+    var queueNote: String? { get }
+}
+
+extension PlaybackStreamProvider {
+    var exhaustedError: PlayerError { .streamExhausted }
+    var queueNote: String? { nil }
 }
 
 /// 正在播放的个性化流（`PlayerCoordinator.currentStream`，界面用）。
@@ -30,4 +39,6 @@ nonisolated struct PlaybackStreamInfo: Hashable, Sendable {
     let title: String
     /// 正在向提供者要下一首。
     var isFetchingNext: Bool
+    /// 队列页的说明（`PlaybackStreamProvider.queueNote`）；nil 时用“<名称>会根据你的喜好实时挑选下一首”。
+    var queueNote: String? = nil
 }

@@ -33,6 +33,9 @@ import MusicMateCore
 ///   清空后写入示例收听日志、示例搜索词与识曲记录，并收藏 3 首 Mock 歌（`AppEnvironment.prepareGuessYouLikeDemo()`），
 ///   再开播“猜你喜欢”无限流（`AppEnvironment.startGuessYouLikeStream()`，Mock 引擎不出声）后打开正在播放页（`RootView` 做）；
 ///   末尾 `queue` 表示一打开就是“队列已打开”（同 `nowPlaying:…:queue`，用来确认流模式下没有“接下来”）
+/// - `weatherScene:<情境>[:queue]`（情境为 `WeatherScene` 的 rawValue，如 `rainy`）：假数据 + 模拟天气，写入与 `guessYouLike` 相同的示例信号
+///   （`AppEnvironment.prepareWeatherSceneDemo()`），再开播该情境的连续播放（`AppEnvironment.startWeatherSceneStream(_:)`，Mock 引擎不出声）
+///   后打开正在播放页（`RootView` 做；标题上方“正在播放：雨天”等）；末尾 `queue` 同 `guessYouLikeStream:queue`
 /// - `dailyRecommendations[:offline|notSubscribed]`：假数据，写入与 `guessYouLike` 相同的示例信号，删掉每日推荐缓存后推入
 ///   每日推荐页（`AppEnvironment.prepareDailyRecommendationsDemo(_:)`，`HomeView` 做完再推入，页面当场生成今天的推荐）；
 ///   `offline` 让曲库取歌都按网络错误失败（`MockMusicRepository.catalogMode`）→ 只推资料库 + 离线说明；
@@ -71,6 +74,8 @@ enum AppDemoScreen: Equatable {
     case dailyRecommendations(DailyRecommendationsDemoMode)
     /// 正在播放页 + “猜你喜欢”无限流（各来源都有示例信号）；`showsQueue` 为 true 时一打开就显示队列。
     case guessYouLikeStream(showsQueue: Bool = false)
+    /// 正在播放页 + 天气情境连续播放（示例信号同 `guessYouLikeStream`，模拟天气）；`showsQueue` 为 true 时一打开就显示队列。
+    case weatherScene(WeatherScene, showsQueue: Bool = false)
     /// 自然语言选曲面板；`review` 为 true 时自动生成并停在审核页。
     case naturalSelection(review: Bool)
     /// “开启个性化推荐”邀请（值同 `PersonalizationInvitePolicy.LaunchOverride.demoScreenValue`）。
@@ -84,6 +89,8 @@ enum AppDemoScreen: Equatable {
     static let nowPlayingQueueSuffix = "queue"
     static let recommendationsKey = "recommendations"
     static let dailyRecommendationsKey = "dailyRecommendations"
+    /// `weatherScene:<情境>[:queue]` 的前缀。
+    static let weatherScenePrefix = "weatherScene:"
     static let naturalSelectionKey = "naturalSelection"
     /// `naturalSelection` 输入页预填的描述。
     static let naturalSelectionInputText = "适合深夜写代码的歌"
@@ -105,10 +112,11 @@ enum AppDemoScreen: Equatable {
         return parse(arguments[index + 1])
     }
 
-    /// 打开正在播放页时一开始就显示队列：`nowPlaying:…:queue` 与 `guessYouLikeStream:queue`（`NowPlayingView` 读取）。
+    /// 打开正在播放页时一开始就显示队列：`nowPlaying:…:queue` 、`guessYouLikeStream:queue` 与 `weatherScene:<情境>:queue`（`NowPlayingView` 读取）。
     var opensNowPlayingQueue: Bool {
         switch self {
-        case let .nowPlaying(_, _, showsQueue), let .guessYouLikeStream(showsQueue): showsQueue
+        case let .nowPlaying(_, _, showsQueue), let .guessYouLikeStream(showsQueue), let .weatherScene(_, showsQueue):
+            showsQueue
         default: false
         }
     }
@@ -120,6 +128,9 @@ enum AppDemoScreen: Equatable {
         if value.hasPrefix(libraryPrefix) {
             let raw = value.dropFirst(libraryPrefix.count).trimmingCharacters(in: .whitespaces)
             return LibraryContentKind(rawValue: raw).map { AppDemoScreen.library($0) }
+        }
+        if value.hasPrefix(weatherScenePrefix) {
+            return parseWeatherScene(String(value.dropFirst(weatherScenePrefix.count)))
         }
         if value == nowPlayingKey || value.hasPrefix(nowPlayingKey + ":") {
             return parseNowPlaying(value)
@@ -162,6 +173,17 @@ enum AppDemoScreen: Equatable {
         case "guessYouLikeStream:" + nowPlayingQueueSuffix: return .guessYouLikeStream(showsQueue: true)
         case PersonalizationInvitePolicy.LaunchOverride.demoScreenValue: return .personalizationInvite
         default: return ThemeDemoScreen.parse(value).map { AppDemoScreen.theme($0) }
+        }
+    }
+
+    /// `weatherScene:<情境>[:queue]`（前缀之后的部分）；情境认不出、或末段不是 `queue` → nil。
+    private static func parseWeatherScene(_ value: String) -> AppDemoScreen? {
+        let parts = value.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard let first = parts.first, let scene = WeatherScene(rawValue: first) else { return nil }
+        switch parts.count {
+        case 1: return .weatherScene(scene)
+        case 2 where parts[1] == nowPlayingQueueSuffix: return .weatherScene(scene, showsQueue: true)
+        default: return nil
         }
     }
 
@@ -306,6 +328,13 @@ extension AppEnvironment {
         for song in pick([2, 5, 8]) where !localPlaylists.isFavorite(song) {
             _ = try? localPlaylists.toggleFavorite(song)
         }
+    }
+
+    /// `-MMDemoScreen weatherScene:<情境>[:queue]`（开播前）：写入与 `guessYouLike` 相同的示例信号（含切到假数据），再换成模拟天气
+    /// （情境连续播放按传入的情境挑歌、不看当前天气；换成模拟天气是为了截图时其他天气界面不联网）。
+    func prepareWeatherSceneDemo() async {
+        await prepareGuessYouLikeDemo()
+        useMockWeather = true
     }
 
     /// `-MMDemoScreen dailyRecommendations[:offline|notSubscribed]`：写入与 `guessYouLike` 相同的示例信号（理由覆盖收听、收藏、

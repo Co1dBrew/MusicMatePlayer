@@ -3,7 +3,8 @@ import MusicMateCore
 
 // MARK: - 提供者
 
-/// “猜你喜欢”无限流的挑歌提供者（`PlayerCoordinator.play(stream:)`，正在播放页显示“正在播放：猜你喜欢”）。
+/// “猜你喜欢”无限流与天气情境连续播放的挑歌提供者（`PlayerCoordinator.play(stream:)`，正在播放页显示“正在播放：猜你喜欢”
+/// 或“正在播放：雨天”等）。两者是同一份代码：`scene` 为 nil 即“猜你喜欢”，带上情境即情境连续播放（PRD FR-WX-04）。
 ///
 /// - 第一次要歌：收集偏好信号 → 主线程外建画像（整个资料库的信号）、在能直接播放的资料库歌曲里排“猜你喜欢”（最多 300 首；
 ///   资料库条目只按 libraryId 精确取，可播性与界面同一判断）→ 放进 `PersonalStreamSession`，不等曲库就交出第一首；
@@ -15,6 +16,10 @@ import MusicMateCore
 /// - 跨会话记忆（PRD FR-REC-05，`GuessYouLikeMemoryStore`）：建会话时读一次传给 `PersonalStreamSession`（第一首避开最近 5 次的
 ///   第一首，前 10 首避开最近交出过的歌）；每交出一首（`nextTrack()` 返回的，不含抽到却因不可播放丢掉的）就把本次已交出的歌
 ///   并入建会话时的记忆存回本机。本次保存过、文件却不见了（中途清除了收听日志），之前的记忆与本次已交出的都不再记。
+///   情境连续播放每个情境各用一份（`GuessYouLikeMemoryStore.Scope`），与“猜你喜欢”的互不影响。
+/// - 情境（`scene` 不为 nil）：资料库与曲库候选的分数按候选自己的流派名加情境偏置（`WeatherMapping.adjustedScore`，
+///   `WeatherMappingConfig.sceneStream` 上限 ±40%）后再进会话；每一轮曲库补充（含第 0 轮）加上还没搜过的情境搜索词
+///   （`GuessYouLikeStreamPlanner`）；标题为情境名，没有更多时提示 `PlayerError.sceneStreamExhausted`，队列页说明带上天气情境。
 /// - 反馈：一首结束时 `recordEnd`，只有 `.skipped` 算跳过；`.stopped`（按“上一首”离开、改播别的）不记录，免得被当成播完给该艺人升权；
 ///   快速跳过让该艺人 / 流派降权，播完小幅升权，只影响本次会话。
 /// - 日志只记事件与数量，不记歌名。
@@ -37,7 +42,18 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
     /// 连续这么多轮一首也没补到就不再补。
     nonisolated static let maxEmptyRounds = 2
 
-    let title = String(localized: "猜你喜欢")
+    /// 天气情境；nil 为“猜你喜欢”。
+    let scene: WeatherScene?
+    /// “猜你喜欢”或情境名（`WeatherScene.displayName`，如“雨天”）。
+    let title: String
+
+    /// 没有更多时的提示：情境连续播放为“暂时没有更多适合这个情境的歌”，“猜你喜欢”为“暂时没有更多可推荐的歌”。
+    var exhaustedError: PlayerError { scene == nil ? .streamExhausted : .sceneStreamExhausted }
+
+    /// 队列页的说明：情境连续播放带上天气情境；“猜你喜欢”用通用说法（nil）。
+    var queueNote: String? {
+        scene == nil ? nil : String(localized: "\(title)会根据天气情境和你的喜好实时挑选下一首")
+    }
 
     private let sources: Sources
     private let config: PersonalStreamConfig
@@ -71,6 +87,7 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
     init(
         sources: Sources,
         config: PersonalStreamConfig = PersonalStreamConfig(),
+        scene: WeatherScene? = nil,
         memory: GuessYouLikeMemoryStore? = nil,
         seed: UInt64? = nil,
         log: AppLog? = nil,
@@ -78,15 +95,20 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
     ) {
         self.sources = sources
         self.config = config
+        self.scene = scene
+        title = scene?.displayName ?? String(localized: "猜你喜欢")
         memoryStore = memory
         generator = seed.map(SeededRandomNumberGenerator.init(seed:))
         self.log = log
         self.now = now
-        planner = GuessYouLikeStreamPlanner(ignoredGenreNames: config.ignoredGenreNames)
+        planner = GuessYouLikeStreamPlanner(
+            ignoredGenreNames: config.ignoredGenreNames, sceneTerms: scene.map(WeatherMapping.searchTerms(for:)) ?? []
+        )
     }
 
-    /// App 用：信号来自 `env.signalsCollector`（收集时按当前数据仓库读好资料库快照），资料库条目从 `env.librarySnapshot` 精确取。
-    convenience init(environment: AppEnvironment) {
+    /// App 用：信号来自 `env.signalsCollector`（收集时按当前数据仓库读好资料库快照），资料库条目从 `env.librarySnapshot` 精确取；
+    /// `scene` 不为 nil 时为该情境的连续播放（跨会话记忆用该情境自己的一份）。
+    convenience init(environment: AppEnvironment, scene: WeatherScene? = nil) {
         let collector = environment.signalsCollector
         let snapshots = environment.librarySnapshot
         let auth = environment.auth
@@ -99,7 +121,8 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
                 playability: { player.playability(of: $0) },
                 runQueries: { await DailyMixQueryRunner(repository: environment.repository).run($0) }
             ),
-            memory: GuessYouLikeMemoryStore(store: environment.store, log: environment.log),
+            scene: scene,
+            memory: GuessYouLikeMemoryStore(store: environment.store, log: environment.log, scope: .init(scene: scene)),
             log: environment.log
         )
     }
@@ -177,18 +200,29 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
         for item in prepared.local.items {
             guard let track = sources.libraryItem(item.track.ref), isPlayable(track) else { continue }
             libraryTracks[item.track.ref.preferredKey] = track
-            candidates.append(.from(item))
+            candidates.append(biased(.from(item)))
         }
         let added = session.addCandidates(candidates)
         self.session = session
         log?.info(
             .music,
-            "guessStream prepared library=\(signals.library.count) playable=\(playable.count) candidates=\(added) "
+            "guessStream prepared scene=\(scene?.rawValue ?? "none") library=\(signals.library.count) "
+                + "playable=\(playable.count) candidates=\(added) "
                 + "memoryFirsts=\(memoryBase.recentFirstTracks.count) memorySessions=\(memoryBase.recentSessions.count)"
         )
         // 第 0 轮在会话一开始就发、不等：资料库有候选时直接交出第一首，没有时 nextTrack 会等这一轮；
         // 回来后曲库候选进入会话，由 Core 保证从第 catalogStartPick（3）首起才参与抽样。
         startRefill()
+    }
+
+    /// 情境偏置：按候选自己的流派名调整分数（`WeatherMappingConfig.sceneStream`，上限 ±40%）；没有情境时原样返回。
+    private func biased(_ candidate: PersonalStreamCandidate) -> PersonalStreamCandidate {
+        guard let scene else { return candidate }
+        var candidate = candidate
+        candidate.baseScore = WeatherMapping.adjustedScore(
+            candidate.baseScore, scene: scene, genreNames: candidate.track.genreNames, config: .sceneStream
+        )
+        return candidate
     }
 
     /// 抽到能播放的就交出（`nextTrack()` 随即返回它），并记入跨会话记忆；不可播放的丢掉，不记。
@@ -260,7 +294,7 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
         }
     }
 
-    /// 加入能直接播放的曲库候选（与已进过候选池的同一首歌由会话去掉），返回实际加入的首数。
+    /// 加入能直接播放的曲库候选（与已进过候选池的同一首歌由会话去掉；有情境时先加情境偏置），返回实际加入的首数。
     private func addCatalog(_ fetched: DailyMixFetchResult) -> Int {
         planner.noteDiscoveries(fetched.candidates)
         guard let profile = session?.profile else { return 0 }
@@ -268,7 +302,7 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
         for candidate in fetched.candidates {
             let key = candidate.track.ref.preferredKey
             guard let track = fetched.tracks[key], isPlayable(track) else { continue }
-            if session?.addCandidates([.from(candidate, profile: profile)]) == 1 {
+            if session?.addCandidates([biased(.from(candidate, profile: profile))]) == 1 {
                 catalogTracks[key] = track
                 added += 1
             }
@@ -299,6 +333,9 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
 /// 3. 流派搜歌：画像前 n + 1 个流派里第一个没搜过的（跳过“Music”这类笼统流派），曲库搜 15 首；
 /// 4. 排行榜加大：前 min(25(n + 1), 100) 首（前几轮已有的由会话去重）。
 ///
+/// 情境连续播放（`sceneTerms` 不为空）：每一轮（含第 0 轮）最后再加 `sceneTermsPerRound` 个还没发过的情境搜索词
+/// （每个 `sceneSearchLimit` 首，与流派搜歌一起按“search:词”去重），用完就不再加。
+///
 /// 相似艺人关系在真实曲库里几乎走不完；某轮没有新查询时算一轮没补到（提供者连续两轮没补到就停）。
 struct GuessYouLikeStreamPlanner {
     nonisolated static let similarSeedsPerRound = 2
@@ -308,6 +345,10 @@ struct GuessYouLikeStreamPlanner {
     nonisolated static let artistTopSongsLimit = 10
     nonisolated static let genreSearchLimit = 15
     nonisolated static let chartsStep = 25
+    /// 情境连续播放每轮加几个情境搜索词。
+    nonisolated static let sceneTermsPerRound = 2
+    /// 每个情境搜索词在曲库搜几首。
+    nonisolated static let sceneSearchLimit = 25
 
     /// 已规划的轮数（下一轮的轮次）。
     private(set) var plannedRounds = 0
@@ -315,9 +356,12 @@ struct GuessYouLikeStreamPlanner {
     private var discovered: [String] = []
     private var discoveredKeys: Set<String> = []
     private let ignoredGenreKeys: Set<String>
+    /// 情境搜索词（`WeatherMapping.searchTerms(for:)`）；“猜你喜欢”为空。
+    private let sceneTerms: [String]
 
-    init(ignoredGenreNames: Set<String> = PersonalStreamConfig().ignoredGenreNames) {
+    init(ignoredGenreNames: Set<String> = PersonalStreamConfig().ignoredGenreNames, sceneTerms: [String] = []) {
         ignoredGenreKeys = Set(ignoredGenreNames.map(PreferenceProfile.nameKey))
+        self.sceneTerms = sceneTerms
     }
 
     /// 下一轮的查询；`isDemoted` 为 true 的艺人（本会话降过权）不用作种子、不取热门歌。
@@ -329,7 +373,7 @@ struct GuessYouLikeStreamPlanner {
         guard round > 0 else {
             let planned = DailyMixPlanner().plan(profile: profile)
             for query in planned { sentKeys.insert(Self.key(for: query)) }
-            return planned
+            return planned + sceneQueries()
         }
 
         var queries: [DailyMixQuery] = []
@@ -361,6 +405,16 @@ struct GuessYouLikeStreamPlanner {
             if add(.searchTerm(term: genre.name), limit: Self.genreSearchLimit) { break }
         }
         _ = add(.charts, limit: min(Self.chartsStep * (round + 1), CatalogSongFetch.maxLimit))
+        return queries + sceneQueries()
+    }
+
+    /// 情境搜索词里还没发过的前 `sceneTermsPerRound` 个（与流派搜歌共用去重，用完就不再加）。
+    private mutating func sceneQueries() -> [DailyMixQuery] {
+        var queries: [DailyMixQuery] = []
+        for term in sceneTerms where queries.count < Self.sceneTermsPerRound {
+            let query = DailyMixQuery(kind: .searchTerm(term: term), limit: Self.sceneSearchLimit)
+            if sentKeys.insert(Self.key(for: query)).inserted { queries.append(query) }
+        }
         return queries
     }
 
@@ -392,6 +446,16 @@ extension AppEnvironment {
     @discardableResult
     func startGuessYouLikeStream() -> Task<Void, Never> {
         let provider = GuessYouLikeStreamProvider(environment: self)
+        let player = player
+        return Task { await player.play(stream: provider) }
+    }
+
+    /// 开播天气情境连续播放（首页天气卡片、“天气与音乐”页、`-MMDemoScreen weatherScene:<情境>` 调用）：同
+    /// `startGuessYouLikeStream()`，提供者带上情境（标题为情境名、情境偏置与情境搜索词、该情境自己的跨会话记忆）；
+    /// 按传入的情境挑歌，不看当前天气。
+    @discardableResult
+    func startWeatherSceneStream(_ scene: WeatherScene) -> Task<Void, Never> {
+        let provider = GuessYouLikeStreamProvider(environment: self, scene: scene)
         let player = player
         return Task { await player.play(stream: provider) }
     }

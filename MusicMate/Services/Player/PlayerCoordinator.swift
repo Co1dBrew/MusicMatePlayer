@@ -350,7 +350,7 @@ final class PlayerCoordinator {
     /// 个性化流：向 `provider` 要第一首 → 引擎队列只放它并开播 → 立即再要一首追加到队尾（自然播完能无缝接上）。
     /// 之后每换到新条目：通知上一首结束（本 App 的“下一首”为 skipped，自然播完为 finished，见 `PlaybackStreamEndReason`）
     /// 与新一首开始，引擎里没有待播时再要一首；“上一首”回到本次播过的条目，不额外要。
-    /// 提供者返回 nil：第一首就没有时不开播，播放中没有更多时播完已有的就停下，都提示 `streamExhausted`。
+    /// 提供者返回 nil：第一首就没有时不开播，播放中没有更多时播完已有的就停下，都提示提供者的 `exhaustedError`（默认 `streamExhausted`）。
     /// 与其他开播命令一样会被新命令取代、失败后可 `retry()`；改播别的（列表、电台、另一个流）时退出流模式并通知提供者 stopped。
     /// 流里不随机、不重复（进入时关掉），不能插队、删除、移动、点歌跳转（见 `QueueEditingPolicy`）。
     /// 快照只存当前一首（不存预取的待播），冷启动恢复为普通单曲、不恢复流模式（提供者不写入快照）。
@@ -366,7 +366,7 @@ final class PlayerCoordinator {
         let first = await provider.nextTrack()
         guard isCurrent(generation) else { return }
         guard let first else {
-            fail(.streamExhausted, generation, request)
+            fail(provider.exhaustedError, generation, request)
             return
         }
         if let error = playabilityError(for: first) {
@@ -1542,7 +1542,9 @@ final class PlayerCoordinator {
     /// 引擎队列已换成这个流：显示流模式（`currentStream`），关掉随机与重复（下一首由提供者挑选），按引擎现状通知开始、预取。
     private func engageStream(_ session: StreamSession) {
         session.isEngaged = true
-        currentStream = PlaybackStreamInfo(title: session.provider.title, isFetchingNext: false)
+        currentStream = PlaybackStreamInfo(
+            title: session.provider.title, isFetchingNext: false, queueNote: session.provider.queueNote
+        )
         log.info(.player, "stream engaged (#\(session.serial))")
         if engine.state.shuffle { engine.setShuffle(false) }
         if engine.state.repeatMode != .off { engine.setRepeatMode(.off) }
@@ -1572,12 +1574,13 @@ final class PlayerCoordinator {
         session.provider.trackDidEnd(track, playedSeconds: max(0, playedSeconds), reason: reason)
     }
 
-    /// 提供者没有更多：结束流模式并提示（`streamExhausted`，“暂时没有更多可推荐的歌”）。
+    /// 提供者没有更多：结束流模式并提示提供者的 `exhaustedError`（默认 `streamExhausted`“暂时没有更多可推荐的歌”，情境连续播放为 `sceneStreamExhausted`）。
     private func finishExhaustedStream(_ session: StreamSession) {
         log.info(.player, "stream exhausted")
+        let error = session.provider.exhaustedError
         closeStream(session)
         lastErrorStation = nil
-        lastError = .streamExhausted
+        lastError = error
     }
 
     /// 按引擎状态推进流（引擎回调与流的命令之后调用，可重复调用）：
