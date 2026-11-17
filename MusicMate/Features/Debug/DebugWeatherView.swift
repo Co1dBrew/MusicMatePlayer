@@ -1,0 +1,213 @@
+#if DEBUG_PANEL
+import MusicMateCore
+import SwiftUI
+
+/// 调试面板 > 天气覆盖（FR-WX-01）：数据来源开关、模拟天气的覆盖、测试位置、立即刷新、当前状态与本月请求次数。
+struct DebugWeatherView: View {
+    @Bindable var model: DebugPanelModel
+
+    private var weather: WeatherStore { model.environment.weather }
+
+    var body: some View {
+        List {
+            Section {
+                Toggle(isOn: $model.useMockWeather) {
+                    Text("使用模拟天气").themedFont(.body)
+                }
+                .themedListRowBackground()
+            } footer: {
+                DebugWeatherFooter("模拟器上默认打开、真机默认关闭。切换时只换数据来源（WeatherStore 不变），清掉缓存的快照与来源标识后立即重新获取。")
+            }
+            if model.useMockWeather, let mock = model.environment.mockWeather {
+                DebugWeatherOverridesSection(mock: mock, weather: weather)
+            }
+            DebugWeatherActionsSection(weather: weather)
+            DebugWeatherStatusSection(weather: weather)
+        }
+        .scrollContentBackground(.hidden)
+        .themedBackground()
+        .navigationTitle(Text("天气覆盖"))
+    }
+}
+
+private struct DebugWeatherOverridesSection: View {
+    @Bindable var mock: MockWeatherProvider
+    let weather: WeatherStore
+
+    /// 每个温度带一个代表值。
+    private static let temperatures: [Double] = [-5, 5, 18, 28, 35]
+    private static let rainDelays = [5, 15, 20, 30]
+
+    var body: some View {
+        Section {
+            Picker(selection: $mock.overrides.category) {
+                ForEach(WeatherCategory.allCases, id: \.self) { category in
+                    Text(verbatim: category.displayName).tag(category)
+                }
+            } label: {
+                Text("天气类别").themedFont(.body)
+            }
+            .themedListRowBackground()
+            Picker(selection: $mock.overrides.daylight) {
+                ForEach(MockWeatherDaylight.allCases, id: \.self) { option in
+                    Text(verbatim: option.title).tag(option)
+                }
+            } label: {
+                Text("昼夜").themedFont(.body)
+            }
+            .themedListRowBackground()
+            Picker(selection: $mock.overrides.apparentTemperature) {
+                Text(verbatim: "默认（\(Int(MockWeatherProvider.defaultApparentTemperature))°C）").tag(Double?.none)
+                ForEach(Self.temperatures, id: \.self) { value in
+                    Text(verbatim: "\(Int(value))°C · \(TemperatureBand(apparentTemperature: value).displayName)").tag(Double?.some(value))
+                }
+            } label: {
+                Text("体感温度").themedFont(.body)
+            }
+            .themedListRowBackground()
+            Menu {
+                ForEach(Self.rainDelays, id: \.self) { minutes in
+                    Button {
+                        mock.simulateRain(inMinutes: minutes)
+                    } label: {
+                        Text(verbatim: "\(minutes) 分钟后开始下雨")
+                    }
+                }
+            } label: {
+                Label("模拟 N 分钟后开始下雨", systemImage: "cloud.rain").themedFont(.body)
+            }
+            .themedListRowBackground()
+            if let start = mock.overrides.rainStartsAt {
+                SettingsValueRow("开始下雨", value: start.formatted(date: .omitted, time: .shortened))
+                Button(role: .destructive) {
+                    mock.cancelRainSimulation()
+                } label: {
+                    Text("取消下雨模拟").themedFont(.body)
+                }
+                .themedListRowBackground()
+            }
+        } header: {
+            Text("覆盖（模拟天气）")
+        } footer: {
+            DebugWeatherFooter("改动后立即强制刷新。“N 分钟后开始下雨”从按下时算起：逐分钟降水在那之后有雨，逐小时从包含那一刻的小时起为雨，到时当前天气变成小雨（降水提醒用它测试）。模拟的日出 6:30、日落 17:45。")
+        }
+        .onChange(of: mock.overrides) {
+            Task { await weather.refresh(force: true) }
+        }
+    }
+}
+
+private struct DebugWeatherActionsSection: View {
+    let weather: WeatherStore
+
+    /// 设置页的位置选择做好之前用的测试位置。
+    private static let locations = [
+        WeatherLocation(displayName: "上海", latitude: 31.2304, longitude: 121.4737),
+        WeatherLocation(displayName: "北京", latitude: 39.9042, longitude: 116.4074),
+        WeatherLocation(displayName: "伦敦", latitude: 51.5072, longitude: -0.1276),
+    ]
+
+    var body: some View {
+        Section {
+            Menu {
+                Button {
+                    setLocation(WeatherLocationSetting.none)
+                } label: {
+                    Text(verbatim: "未设置")
+                }
+                ForEach(Self.locations, id: \.self) { location in
+                    Button {
+                        setLocation(.manual(location))
+                    } label: {
+                        Text(verbatim: location.displayName)
+                    }
+                }
+            } label: {
+                Label("设置测试位置", systemImage: "mappin.and.ellipse").themedFont(.body)
+            }
+            .themedListRowBackground()
+            Button {
+                Task { await weather.refresh(force: true) }
+            } label: {
+                Label("立即刷新", systemImage: "arrow.clockwise").themedFont(.body)
+            }
+            .disabled(weather.isRefreshing)
+            .themedListRowBackground()
+            Button {} label: {
+                Label("立即发一条测试通知", systemImage: "bell.badge").themedFont(.body)
+            }
+            .disabled(true)
+            .themedListRowBackground()
+        } header: {
+            Text("操作")
+        } footer: {
+            DebugWeatherFooter("测试位置在设置页的位置选择做好之前用（城市名只显示在界面上，不写日志）。立即刷新忽略 30 分钟缓存，计一次请求。“立即发一条测试通知”由降水提醒功能接入后可用。")
+        }
+    }
+
+    private func setLocation(_ location: WeatherLocationSetting) {
+        weather.setLocation(location)
+        Task { await weather.refresh() }
+    }
+}
+
+private struct DebugWeatherStatusSection: View {
+    let weather: WeatherStore
+
+    var body: some View {
+        Section {
+            SettingsValueRow("状态", value: stateText)
+            SettingsValueRow("位置", value: locationText)
+            SettingsValueRow("当前情境", value: weather.currentScene?.displayName ?? "—")
+            SettingsValueRow("当前天气", value: currentText)
+            SettingsValueRow("本月 WeatherKit 请求", value: "\(weather.monthlyRequestCount) 次")
+            SettingsValueRow("最近错误码", value: weather.lastErrorCode ?? "无")
+        } header: {
+            Text("当前状态")
+        } footer: {
+            DebugWeatherFooter("当前情境按快照与此刻的时间算（日出日落取今天的逐日预报）。请求次数：每次调用数据来源取快照或逐分钟降水加 1，按公历月归零；使用模拟天气时也计数，用来检查缓存是否生效。")
+        }
+    }
+
+    private var stateText: String {
+        switch weather.state {
+        case .idle: "未获取"
+        case .loading: "获取中…"
+        case let .available(snapshot):
+            "可用（\(snapshot.fetchedAt.formatted(date: .omitted, time: .shortened)) 获取\(weather.isRefreshing ? "，正在刷新" : "")）"
+        case .unavailable(.noLocation): "不可用：未设置位置"
+        case .unavailable(.offline): "不可用：离线"
+        case .unavailable(.failed): "不可用：请求失败"
+        }
+    }
+
+    private var locationText: String {
+        switch weather.settings.location {
+        case .none: "未设置"
+        case let .manual(location): "手选：\(location.displayName)"
+        case .currentLocation: weather.coordinateSource == nil ? "当前位置（未接定位）" : "当前位置"
+        }
+    }
+
+    private var currentText: String {
+        guard let current = weather.current else { return "—" }
+        let feelsLike = current.apparentTemperature.formatted(.number.precision(.fractionLength(0)))
+        return "\(current.category.displayName) · \(current.isDaylight ? "白天" : "夜间") · 体感 \(feelsLike)°C（\(current.temperatureBand.displayName)）"
+    }
+}
+
+private struct DebugWeatherFooter: View {
+    let text: String
+    @Environment(\.theme) private var theme
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(verbatim: text)
+            .themedFont(.footnote)
+            .foregroundStyle(theme.colors.textSecondary)
+    }
+}
+#endif

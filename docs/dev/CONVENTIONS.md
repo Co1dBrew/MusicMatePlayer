@@ -19,6 +19,7 @@ MusicMate/                  App target
     NaturalLanguage/        自然语言选曲服务：输入校验、可用性、提示词、端上模型生成（含 Mock）
     Recognition/            听歌识曲 MusicRecognitionService（ShazamKit，含 Mock）
     Personalization/        搜索 / 识曲记录、“记录搜索与识曲记录”开关、偏好信号汇总 PreferenceSignalsCollector（都只存本机）
+    Weather/                天气：WeatherStore（位置设置、缓存、请求计数、当前情境）、WeatherProviding 与 WeatherKit / Mock 实现
     Logging/                AppLog
   DesignSystem/             Token → SwiftUI 桥接、通用组件（ArtworkView、主题背景等）
   Features/                 页面，一个目录一块功能：
@@ -42,6 +43,7 @@ MusicMate/                  App target
     GuessYouLike/           猜你喜欢无限流提供者
     DailyMix/               每日推荐：按天缓存、曲库查询、状态与页面（含添加到歌单、多选）
     Personalization/        首次启动的“开启个性化推荐”邀请
+    Weather/                天气通用视图：Apple 天气标识与法律说明链接（WeatherAttributionView）
     Debug/                  调试面板与能力矩阵探测（整目录仅 DEBUG_PANEL）
   Resources/                Assets.xcassets（内置主题图片在 Assets.xcassets/Themes/，主题本身用 Swift 定义在 Services/Theme/BuiltInThemes.swift）
 MusicMateTests/             App 单测（Swift Testing，宿主为 App）

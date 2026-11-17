@@ -5,14 +5,22 @@ import Testing
 /// 隐私：App 包里带自己的隐私清单（`MusicMate/Resources/PrivacyInfo.xcprivacy`），隐私说明页不写编造的网址。
 @Suite("隐私清单与隐私说明")
 struct PrivacyManifestTests {
-    /// 不追踪、没有追踪域名、不收集数据；需声明理由的 API 只有文件时间戳（C617.1）与开机时间（35F9.1）。
+    /// 不追踪、没有追踪域名；收集的数据只有粗略位置（发给 Apple 天气服务取天气）：不关联身份、不用于追踪、只用于 App 功能。
+    /// 需声明理由的 API 只有文件时间戳（C617.1）与开机时间（35F9.1）。
     @Test func appBundleContainsPrivacyManifest() throws {
         let url = try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
         let object = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
         let plist = try #require(object as? [String: Any])
         #expect(plist["NSPrivacyTracking"] as? Bool == false)
         #expect((plist["NSPrivacyTrackingDomains"] as? [Any])?.isEmpty == true)
-        #expect((plist["NSPrivacyCollectedDataTypes"] as? [Any])?.isEmpty == true)
+
+        let collected = try #require(plist["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+        #expect(collected.count == 1)
+        let location = try #require(collected.first)
+        #expect(location["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataTypeCoarseLocation")
+        #expect(location["NSPrivacyCollectedDataTypeLinked"] as? Bool == false)
+        #expect(location["NSPrivacyCollectedDataTypeTracking"] as? Bool == false)
+        #expect(location["NSPrivacyCollectedDataTypePurposes"] as? [String] == ["NSPrivacyCollectedDataTypePurposeAppFunctionality"])
 
         let entries = try #require(plist["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
         var reasons: [String: [String]] = [:]

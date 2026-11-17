@@ -46,6 +46,12 @@ final class DebugPanelModel {
         set { DebugLayoutSettings.shared.showsCreaseOverlay = newValue }
     }
 
+    /// 天气使用模拟实现（`AppEnvironment.useMockWeather`；模拟器上默认打开）。
+    var useMockWeather: Bool {
+        get { environment.useMockWeather }
+        set { environment.useMockWeather = newValue }
+    }
+
     /// 自然语言选曲使用模拟模型（`AppEnvironment.useMockNaturalSelection`；模拟器上默认打开）。
     var useMockNaturalSelection: Bool {
         get { environment.useMockNaturalSelection }

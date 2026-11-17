@@ -193,6 +193,14 @@ private struct DebugPanelContent: View {
     private var toolsSection: some View {
         Section {
             NavigationLink {
+                DebugWeatherView(model: model)
+                    .extendsToDockedPlayer()
+            } label: {
+                Label("天气覆盖", systemImage: "cloud.sun")
+                    .themedFont(.body)
+            }
+            .themedListRowBackground()
+            NavigationLink {
                 PlaylistCapabilityView(model: model)
                     .extendsToDockedPlayer()
             } label: {

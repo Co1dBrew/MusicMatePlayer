@@ -44,6 +44,9 @@ final class AppEnvironment {
     /// 自然语言选曲（1.2 FR-REC-04，服务层）：端上模型把描述转成可审核的条件与搜索词，搜索与播放由用户触发。
     /// 流派候选只取 `librarySnapshot` 已有的缓存。DEBUG_PANEL 下可换模拟模型（`useMockNaturalSelection`）。整个进程只有这一个。
     let naturalSelection: NaturalSelectionService
+    /// 天气（1.4 FR-WX-01，`Services/Weather/`）：位置设置、取天气（缓存与请求计数）、当前情境、来源标识。
+    /// DEBUG_PANEL 下可换模拟实现（`useMockWeather`）。整个进程只有这一个。
+    let weather: WeatherStore
     /// 本机歌单与快速收藏（只存本机，不写入 Apple Music 资料库）。整个进程只有这一个。
     let localPlaylists: LocalPlaylistStore
     /// 听歌识曲（ShazamKit，用麦克风识别周围在放的音乐）。整个进程只有这一个。
@@ -72,6 +75,7 @@ final class AppEnvironment {
 
     @ObservationIgnored private let liveRepository: MusicKitRepository
     @ObservationIgnored private let liveSelectionGenerator: FoundationModelsSelectionGenerator
+    @ObservationIgnored private let liveWeatherProvider: WeatherKitWeatherProvider
     @ObservationIgnored private let liveWriteClient: LiveLibraryWriteClient
     @ObservationIgnored private var hasStarted = false
 
@@ -135,6 +139,16 @@ final class AppEnvironment {
         self.naturalSelection = NaturalSelectionService(generator: liveSelectionGenerator, log: log) { [weak librarySnapshot] in
             librarySnapshot?.snapshot?.genresByCount ?? []
         }
+        let liveWeatherProvider = WeatherKitWeatherProvider()
+        self.liveWeatherProvider = liveWeatherProvider
+        // 单测宿主里不发天气请求（状态只来自本地缓存），也就不会定位或弹定位授权框（CLLocationManager 第一次定位时才创建）。
+        self.weather = WeatherStore(
+            provider: liveWeatherProvider,
+            store: store,
+            log: log,
+            coordinateSource: CurrentLocationCoordinateSource(client: CoreLocationClient(), log: log),
+            allowsRequests: !Self.isRunningUnitTests
+        )
         self.player = PlayerCoordinator(
             engine: Self.makePlaybackEngine(useMockData: false, resolver: liveRepository, log: log),
             repository: liveRepository,
@@ -192,6 +206,9 @@ final class AppEnvironment {
         if defaultUseMockNaturalSelection {
             environment.useMockNaturalSelection = true
         }
+        if defaultUseMockWeather {
+            environment.useMockWeather = true
+        }
         #endif
         log.info(.app, "environment ready")
         return environment
@@ -200,7 +217,7 @@ final class AppEnvironment {
     // MARK: 生命周期
 
     /// 启动后调用一次（根视图的 `.task`）：恢复上次的播放队列（保持暂停）、读取授权与订阅状态，
-    /// 同时开始监听交易更新并核对 Pro 权益（两者互不等待）。
+    /// 同时开始监听交易更新并核对 Pro 权益、刷新天气（互不等待；天气缓存新鲜时不请求）。
     /// 不会弹授权框，请求授权由引导页等界面调用 `auth.request()`。
     func start() async {
         guard !hasStarted, !Self.isRunningUnitTests else { return }
@@ -210,17 +227,24 @@ final class AppEnvironment {
         icons.syncWithSystem()
         let entitlements = self.entitlements
         async let entitlementCheck: Void = entitlements.start()
+        let weather = self.weather
+        async let weatherRefresh: Void = weather.refresh()
         await auth.refresh()
         await entitlementCheck
+        await weatherRefresh
     }
 
-    /// 回到前台时调用：同步播放器状态（期间锁屏、控制中心可能改过），重新读取授权与订阅状态（用户可能在系统设置里改了授权）。
+    /// 回到前台时调用：同步播放器状态（期间锁屏、控制中心可能改过），重新读取授权与订阅状态（用户可能在系统设置里改了授权），
+    /// 并刷新天气（与读取授权并行；缓存新鲜时不请求）。
     func sceneDidBecomeActive() async {
         // 先清后台标记，同步引擎状态时发出的活动按前台处理。
         listening.sceneDidBecomeActive()
         guard hasStarted, !Self.isRunningUnitTests else { return }
         player.syncWithEngine()
+        let weather = self.weather
+        async let weatherRefresh: Void = weather.refresh()
         await auth.refresh()
+        await weatherRefresh
     }
 
     // MARK: 播放
@@ -364,6 +388,41 @@ final class AppEnvironment {
     /// 真实端上模型的可用性（调试面板显示，不受模拟开关影响）。
     var liveNaturalSelectionAvailability: NaturalSelectionAvailability { liveSelectionGenerator.availability }
 
+    @ObservationIgnored private var mockWeatherProvider: MockWeatherProvider?
+
+    /// 模拟器上天气默认用模拟实现（模拟器上的 WeatherKit 取决于签名与网络，结果也不能按需覆盖）。
+    static var defaultUseMockWeather: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// 天气是否使用模拟实现（调试面板 > 天气覆盖）：只换 `weather` 的数据来源（store 实例不变），
+    /// 清掉缓存的快照与来源标识；已启动时立即强制刷新。与 `useMockData` 互不影响，不持久化。
+    var useMockWeather: Bool {
+        get { weather.provider is MockWeatherProvider }
+        set {
+            guard newValue != useMockWeather else { return }
+            if newValue {
+                let mock = mockWeatherProvider ?? MockWeatherProvider()
+                mockWeatherProvider = mock
+                weather.replaceProvider(mock)
+            } else {
+                weather.replaceProvider(liveWeatherProvider)
+            }
+            log.debug(.debug, "mock weather: \(newValue)")
+            if hasStarted {
+                let weather = self.weather
+                Task { await weather.refresh(force: true) }
+            }
+        }
+    }
+
+    /// 模拟天气（打开过模拟开关后才有），调试面板用它设置覆盖。
+    var mockWeather: MockWeatherProvider? { mockWeatherProvider }
+
     /// 预览用：假数据、临时目录、不读取真实授权状态。
     static func preview() -> AppEnvironment {
         let log = AppLog()
@@ -378,6 +437,7 @@ final class AppEnvironment {
         )
         environment.useMockData = true
         environment.useMockNaturalSelection = true
+        environment.useMockWeather = true
         return environment
     }
     #endif

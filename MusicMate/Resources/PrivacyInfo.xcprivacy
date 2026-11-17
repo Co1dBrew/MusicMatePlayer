@@ -2,7 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   App 自身的隐私清单（第三方依赖 ZIPFoundation 自带清单，Xcode 生成隐私报告时合并）。
-  不追踪、没有追踪域名、不收集数据。需声明理由的 API 按代码实际使用声明，改代码时同步更新（PrivacyManifestTests 检查）：
+  不追踪、没有追踪域名。收集的数据只有粗略位置（1.4 天气，PRD 9A.4）：用户选“使用当前位置”时取得粗略位置，
+  发给 Apple 天气服务（WeatherKit）获取当地天气；不与身份关联、不用于追踪，只用于 App 功能。
+  需声明理由的 API 按代码实际使用声明，改代码时同步更新（PrivacyManifestTests 检查）：
   - 文件时间戳 C617.1：MusicMateCore 的 ThemeLibrary 读已导入主题目录的创建时间（App 容器内的文件）。
   - 开机时间 35F9.1：设置页版本号连点计数用 ProcessInfo.systemUptime 量点按间隔（只编入 Debug / Beta 构建）。
   未使用：UserDefaults（偏好存在 JSON 文件里）、磁盘空间、键盘列表。
@@ -14,7 +16,20 @@
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
-	<array/>
+	<array>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeCoarseLocation</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<dict>

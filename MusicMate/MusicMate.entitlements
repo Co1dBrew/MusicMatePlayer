@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  App target 的 entitlements：Debug / Beta / Release 三个配置的 CODE_SIGN_ENTITLEMENTS 指向本文件（测试 target 不用）。
+  - com.apple.developer.weatherkit：WeatherKit 取天气（PRD FR-WX-01、9A.4）；App ID 也要开启 WeatherKit 服务。
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.developer.weatherkit</key>
+	<true/>
+</dict>
+</plist>
