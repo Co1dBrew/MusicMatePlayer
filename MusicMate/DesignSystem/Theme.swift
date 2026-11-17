@@ -5,7 +5,7 @@ import SwiftUI
 /// SwiftUI 侧的主题值（PRD FR-TH-01/03、12.3；ARCHITECTURE 第 4 节）。由 `ResolvedThemeTokens` 构造，
 /// 经 `@Environment(\.theme)` 下发；页面的颜色、字体、形状、动效一律从这里取，不硬编码。
 ///
-/// - 根视图用 `.themeRoot(_:)` 注入当前主题；没有注入时（预览、单测）是默认主题浅色 `Theme.defaultLight`。
+/// - 根视图用 `.themeRoot(_:weather:)` 注入当前主题；没有注入时（预览、单测）是默认主题浅色 `Theme.defaultLight`。
 /// - 主题中心预览别的主题：`Theme(tokens: store.resolvedTokens(for: definition, systemIsDark:),
 ///   packageDirectory: definition.packageDirectory)`。
 nonisolated struct Theme: Equatable, Sendable {
@@ -29,7 +29,7 @@ nonisolated struct Theme: Equatable, Sendable {
     }
 
     var id: String { tokens.themeId }
-    /// 渲染模式对应的配色方案（与 `.themeRoot(_:)` 给窗口的一致）。
+    /// 渲染模式对应的配色方案（与 `.themeRoot(_:weather:)` 给窗口的一致）。
     var colorScheme: ColorScheme { tokens.mode == .dark ? .dark : .light }
     /// 形状与布局参数（pt；shadowOpacity、artworkScale 为比例）。
     var shape: ShapeTokens { tokens.shape }
@@ -94,7 +94,7 @@ nonisolated struct ThemePalette: Equatable, Sendable {
     }
 }
 
-/// 动效参数。Reduce Motion 打开时视为 none（不做旋转、视差、弹性等动画），由 `.themeRoot(_:)` 读取系统设置后传入。
+/// 动效参数。Reduce Motion 打开时视为 none（不做旋转、视差、弹性等动画），由 `.themeRoot(_:weather:)` 读取系统设置后传入。
 nonisolated struct ThemeMotion: Equatable, Sendable {
     let preset: MotionPreset
     /// 0–1；preset 为 none 时为 0。
@@ -143,7 +143,7 @@ private nonisolated struct ThemeEnvironmentKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// 当前主题（`.themeRoot(_:)` 注入；默认是默认主题浅色）。
+    /// 当前主题（`.themeRoot(_:weather:)` 注入；默认是默认主题浅色）。
     nonisolated var theme: Theme {
         get { self[ThemeEnvironmentKey.self] }
         set { self[ThemeEnvironmentKey.self] = newValue }

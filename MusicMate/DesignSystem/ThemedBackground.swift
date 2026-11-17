@@ -3,7 +3,8 @@ import SwiftUI
 
 extension View {
     /// 页面背景，按 ThemeSpec 7.4 从下到上：background 色 → 背景图（cover 铺满，按 focus 裁切，× opacity）
-    /// → 纹理（平铺，× opacity）→ 装饰图（只在给出 `decoration` 位置时显示，位置由布局模板决定）。
+    /// → 纹理（平铺，× opacity）→ 天气背景效果（打开时，`WeatherBackgroundLayer`）→ 装饰图（只在给出 `decoration` 位置时显示，
+    /// 位置由布局模板决定）。
     /// 背景铺到安全区以外，装饰图留在内容区域内；都不参与无障碍、不接收点击。
     func themedBackground(decoration: UnitPoint? = nil) -> some View {
         modifier(ThemedBackgroundModifier(decoration: decoration))
@@ -13,6 +14,7 @@ extension View {
 /// 主题背景层（`.themedBackground()` 用它）。单独使用时请自己加 `.ignoresSafeArea()`。
 struct ThemedBackgroundView: View {
     @Environment(\.theme) private var theme
+    @Environment(\.weatherBackgroundEffect) private var weatherEffect
 
     var body: some View {
         ZStack {
@@ -28,6 +30,10 @@ struct ThemedBackgroundView: View {
             if let texture = theme.assets.texture {
                 ThemeImageView(source: texture.source, packageDirectory: theme.packageDirectory, fill: .tile)
                     .opacity(texture.opacity)
+            }
+            // 天气背景效果（FR-WX-09，设置 > 外观里打开）：在背景图、纹理之上，仍在内容之下；强度按当前主题的对比度把关。
+            if let weatherEffect {
+                WeatherBackgroundLayer(effect: weatherEffect, colors: theme.tokens.colors, isDark: theme.colorScheme == .dark)
             }
         }
         .accessibilityHidden(true)

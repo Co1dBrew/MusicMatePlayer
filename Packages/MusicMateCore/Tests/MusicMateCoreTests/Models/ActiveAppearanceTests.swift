@@ -18,6 +18,17 @@ struct ActiveAppearanceTests {
 
     // MARK: - 向前兼容解码
 
+    @Test func weatherBackgroundEffectsDefaultOffAndRoundTrip() throws {
+        #expect(!ActiveAppearance.default.weatherBackgroundEffectsEnabled)
+        // 1.4 之前写的文件没有这个字段；类型不符同样回退为关。
+        #expect(try decode(#"{"themeId":"com.example.neon","iconMode":"followTheme"}"#).weatherBackgroundEffectsEnabled == false)
+        #expect(try decode(#"{"weatherBackgroundEffectsEnabled":"yes"}"#).weatherBackgroundEffectsEnabled == false)
+        #expect(try decode(#"{"weatherBackgroundEffectsEnabled":true}"#).weatherBackgroundEffectsEnabled)
+        let enabled = ActiveAppearance(themeId: "com.example.neon", weatherBackgroundEffectsEnabled: true)
+        let data = try JSONEncoder().encode(enabled)
+        #expect(try JSONFileStore.makeDecoder().decode(ActiveAppearance.self, from: data) == enabled)
+    }
+
     @Test func emptyObjectDecodesToDefault() throws {
         #expect(try decode("{}") == ActiveAppearance.default)
     }
@@ -62,7 +73,7 @@ struct ActiveAppearanceTests {
         let data = try JSONFileStore.makeEncoder().encode(appearance)
         #expect(
             String(decoding: data, as: UTF8.self)
-                == #"{"appearanceMode":"light","iconMode":"followTheme","selectedIconId":"neon","themeId":"com.example.neon"}"#
+                == #"{"appearanceMode":"light","iconMode":"followTheme","selectedIconId":"neon","themeId":"com.example.neon","weatherBackgroundEffectsEnabled":false}"#
         )
         #expect(try JSONFileStore.makeDecoder().decode(ActiveAppearance.self, from: data) == appearance)
     }

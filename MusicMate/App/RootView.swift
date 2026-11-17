@@ -140,6 +140,13 @@ struct RootView: View {
             }
             await environment.loadDemoQueue()
             await environment.prepareWeatherDemo(condition)
+        case let .weatherEffect(condition)?:
+            // 同 `weatherHome:<类别>[:night]`，再打开（并保存）天气背景效果开关，停在首页看背景上的效果（FR-WX-09）。
+            router.forcedRootScreen = .main
+            router.selectedTab = .home
+            environment.themes.weatherBackgroundEffectsEnabled = true
+            await environment.loadDemoQueue()
+            await environment.prepareWeatherDemo(condition)
         case .weatherMusic?:
             // 同 `weatherHome:light-rain`；“天气与音乐”页由 HomeView 读取启动参数推入。
             router.forcedRootScreen = .main

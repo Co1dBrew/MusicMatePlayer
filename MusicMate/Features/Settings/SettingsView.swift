@@ -2,7 +2,7 @@ import MusicMateCore
 import SwiftUI
 
 /// “设置”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）。不需要音乐权限，未授权也能用。
-/// 分组：Apple Music（授权与订阅）、外观（主题、App 图标、外观模式）、Pro（状态、购买、恢复购买）、
+/// 分组：Apple Music（授权与订阅）、外观（主题、App 图标、外观模式、天气背景效果）、Pro（状态、购买、恢复购买）、
 /// 收听日志与隐私（收听日志，行尾显示已开启 / 已关闭）、存储与缓存、帮助（使用帮助、诊断信息）、关于（版本、隐私说明）。
 /// Pro 状态只影响 Pro 分组自身的显示，播放相关功能不受影响。
 /// DEBUG_PANEL 构建里版本号行 3 秒内连点 7 次进入调试面板；Release 构建里没有任何点按处理（编译期排除）。
@@ -131,8 +131,18 @@ struct SettingsView: View {
                 SettingsNavigationLabel("外观模式", systemImage: "circle.lefthalf.filled")
             }
             .themedListRowBackground()
+            // FR-WX-09：默认关；只是渲染层，开关不碰播放。
+            Toggle(isOn: Binding(
+                get: { themes.weatherBackgroundEffectsEnabled },
+                set: { themes.weatherBackgroundEffectsEnabled = $0 }
+            )) {
+                SettingsNavigationLabel("天气背景效果", systemImage: "cloud.sun.rain")
+            }
+            .themedListRowBackground()
         } header: {
             Text("外观")
+        } footer: {
+            sectionFooter("天气背景效果：在背景上叠一层随天气变化的轻量效果，不影响封面与文字。")
         }
     }
 

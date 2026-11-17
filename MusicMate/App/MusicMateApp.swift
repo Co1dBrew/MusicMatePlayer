@@ -12,7 +12,7 @@ struct MusicMateApp: App {
         WindowGroup {
             RootView()
                 // 主题：配色方案、Theme 环境值、tint（DesignSystem/ThemeRoot.swift）。
-                .themeRoot(appEnvironment.themes)
+                .themeRoot(appEnvironment.themes, weather: appEnvironment.weather)
                 .environment(appEnvironment)
                 .environment(appEnvironment.auth)
                 .environment(appEnvironment.player)

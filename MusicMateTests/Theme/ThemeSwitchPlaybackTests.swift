@@ -104,6 +104,16 @@ struct ThemeSwitchPlaybackTests {
         for mode in [AppearanceMode.dark, .light, .system] {
             themes.setAppearanceMode(mode)
         }
+        // E2E-26：开关天气背景效果（只是渲染层；选择效果是纯函数）也不碰播放。
+        for enabled in [true, false, true] {
+            themes.weatherBackgroundEffectsEnabled = enabled
+            _ = WeatherBackgroundEffect.select(
+                enabled: themes.weatherBackgroundEffectsEnabled, category: .heavyRain, isDaylight: false,
+                reduceMotion: true, lowPowerMode: false
+            )
+            themes.apply(themeID: BuiltInThemes.noirID)
+            themes.apply(themeID: BuiltInThemes.defaultID)
+        }
         themes.apply(themeID: "com.example.theme.missing")
         themes.apply(themeID: BuiltInThemes.vinylID)
         themes.enforceEntitlement(isPro: false)

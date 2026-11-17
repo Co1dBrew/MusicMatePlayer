@@ -21,23 +21,27 @@ public struct ActiveAppearance: Sendable, Hashable, Codable {
     public var selectedIconId: String
     /// 因失去 Pro 权益被切回默认主题之前用的主题 ID；权益恢复时据此还原。用户自己换过主题、或已还原后为 `nil`。
     public var revertedThemeId: String?
+    /// 天气背景效果（设置 > 外观，PRD FR-WX-09）。默认关；1.4 之前的文件没有这个字段，也是关。
+    public var weatherBackgroundEffectsEnabled: Bool
 
     public init(
         themeId: String = ActiveAppearance.defaultThemeId,
         appearanceMode: AppearanceMode = .system,
         iconMode: IconMode = .manual,
         selectedIconId: String = ActiveAppearance.defaultIconId,
-        revertedThemeId: String? = nil
+        revertedThemeId: String? = nil,
+        weatherBackgroundEffectsEnabled: Bool = false
     ) {
         self.themeId = themeId
         self.appearanceMode = appearanceMode
         self.iconMode = iconMode
         self.selectedIconId = selectedIconId
         self.revertedThemeId = revertedThemeId
+        self.weatherBackgroundEffectsEnabled = weatherBackgroundEffectsEnabled
     }
 
     private enum CodingKeys: String, CodingKey {
-        case themeId, appearanceMode, iconMode, selectedIconId, revertedThemeId
+        case themeId, appearanceMode, iconMode, selectedIconId, revertedThemeId, weatherBackgroundEffectsEnabled
     }
 
     /// 向前兼容解码：任一字段缺失或无法识别时取该字段默认值。顶层不是 JSON 对象时仍会抛错。
@@ -53,6 +57,8 @@ public struct ActiveAppearance: Sendable, Hashable, Codable {
         selectedIconId = (try? container.decodeIfPresent(String.self, forKey: .selectedIconId))
             ?? fallback.selectedIconId
         revertedThemeId = (try? container.decodeIfPresent(String.self, forKey: .revertedThemeId)) ?? nil
+        weatherBackgroundEffectsEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .weatherBackgroundEffectsEnabled))
+            ?? fallback.weatherBackgroundEffectsEnabled
     }
 }
 

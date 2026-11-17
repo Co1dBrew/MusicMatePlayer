@@ -52,6 +52,16 @@ final class ThemeStore {
         }
     }
 
+    /// 天气背景效果开关（设置 > 外观，FR-WX-09；默认关，修改即保存到 ActiveAppearance）。只控制渲染，不碰播放。
+    var weatherBackgroundEffectsEnabled: Bool {
+        get { settings.weatherBackgroundEffectsEnabled }
+        set {
+            guard newValue != settings.weatherBackgroundEffectsEnabled else { return }
+            settings.weatherBackgroundEffectsEnabled = newValue
+            persist()
+        }
+    }
+
     /// 选中的 App 图标 ID（供 AppIconManager 使用；修改即保存）。只接受预置图标
     /// （`ThemeManifest.presetAppIconIDs`），其他值忽略并记日志。
     var selectedIconId: String {
