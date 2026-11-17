@@ -49,7 +49,10 @@ import MusicMateCore
 /// - `dailyRecommendations[:offline|notSubscribed]`：假数据，写入与 `guessYouLike` 相同的示例信号，删掉每日推荐缓存后推入
 ///   每日推荐页（`AppEnvironment.prepareDailyRecommendationsDemo(_:)`，`HomeView` 做完再推入，页面当场生成今天的推荐）；
 ///   `offline` 让曲库取歌都按网络错误失败（`MockMusicRepository.catalogMode`）→ 只推资料库 + 离线说明；
-///   `notSubscribed` 模拟已授权、确认未订阅（`MusicAuthService.simulate(.authorizedNotSubscribed)`）→ 不发曲库请求，只推资料库 + 说明
+///   `notSubscribed` 模拟已授权、确认未订阅（`MusicAuthService.simulate(.authorizedNotSubscribed)`）→ 不发曲库请求，只推资料库 + 说明；
+///   `dailyRecommendations:weather:<类别>[:<14 点起的类别>]`（类别同 `weatherHome`，如 `weather:light-rain:cloudy` 为上午小雨、下午阴）
+///   另换成模拟天气（白天，逐小时从今天 0 点起）、位置设为测试城市（上海）、打开“推荐参考天气”并刷新，页面按当天预报生成
+///   （FR-WX-05：页顶“今天小雨转阴 · 多了些适合雨天的歌”+ Apple 天气标识）
 /// - `naturalSelection[:review]`：假数据 + 模拟模型，切到搜索标签并打开自然语言选曲面板（`SearchView` 读取，预填见
 ///   `naturalSelectionText(review:)`）：输入页预填“适合深夜写代码的歌”；`review` 预填“很久没听、以前常听的歌”并自动生成、
 ///   停在审核页（模拟模型给“最近 90 天未播放 + 播放次数 ≥ 5”与搜索词，“在资料库中挑选”“搜索”“保存为智能歌单”三个操作都有）
@@ -80,8 +83,8 @@ enum AppDemoScreen: Equatable {
     case recommendations(RecommendationsDemoMode)
     /// 同 `guessYouLikeStream`（不打开队列）：原“猜你喜欢”列表页已删除。
     case guessYouLike
-    /// “每日推荐”页（模拟正常 / 离线 / 确认未订阅）。
-    case dailyRecommendations(DailyRecommendationsDemoMode)
+    /// “每日推荐”页（模拟正常 / 离线 / 确认未订阅）；`weather` 不为 nil 时另用模拟天气（`dailyRecommendations:weather:…`）。
+    case dailyRecommendations(DailyRecommendationsDemoMode, weather: DailyWeatherDemo? = nil)
     /// 正在播放页 + “猜你喜欢”无限流（各来源都有示例信号）；`showsQueue` 为 true 时一打开就显示队列。
     case guessYouLikeStream(showsQueue: Bool = false)
     /// 正在播放页 + 天气情境连续播放（示例信号同 `guessYouLikeStream`，模拟天气）；`showsQueue` 为 true 时一打开就显示队列。
@@ -169,9 +172,17 @@ enum AppDemoScreen: Equatable {
             return parseRecommendations(value)
         }
         if value == dailyRecommendationsKey || value.hasPrefix(dailyRecommendationsKey + ":") {
-            // `dailyRecommendations[:offline|notSubscribed]`；写了但认不出的部分 → nil。
+            // `dailyRecommendations[:offline|notSubscribed]` / `dailyRecommendations:weather:<类别>[:<类别>]`；写了但认不出的部分 → nil。
             guard value != dailyRecommendationsKey else { return .dailyRecommendations(.normal) }
             let raw = value.dropFirst(dailyRecommendationsKey.count + 1).trimmingCharacters(in: .whitespaces)
+            if raw.hasPrefix(dailyWeatherPrefix) {
+                let categories = raw.dropFirst(dailyWeatherPrefix.count)
+                    .split(separator: ":", omittingEmptySubsequences: false)
+                    .map { WeatherCategory(rawValue: String($0)) }
+                guard (1...2).contains(categories.count), !categories.contains(nil), let first = categories[0] else { return nil }
+                let demo = DailyWeatherDemo(category: first, afternoonCategory: categories.count == 2 ? categories[1] : nil)
+                return .dailyRecommendations(.normal, weather: demo)
+            }
             return DailyRecommendationsDemoMode(rawValue: raw).map { AppDemoScreen.dailyRecommendations($0) }
         }
         if value == naturalSelectionKey || value.hasPrefix(naturalSelectionKey + ":") {
@@ -218,6 +229,17 @@ enum AppDemoScreen: Equatable {
 
         /// 白天小雨。
         static let demoDefault = WeatherDemoCondition(category: .lightRain, isNight: false)
+    }
+
+    /// `dailyRecommendations:weather:` 之后的部分的前缀。
+    static let dailyWeatherPrefix = "weather:"
+
+    /// 每日推荐页的模拟天气（`dailyRecommendations:weather:<类别>[:<14 点起的类别>]`，白天）。
+    struct DailyWeatherDemo: Equatable {
+        /// 全天（有 `afternoonCategory` 时为 14 点前）的类别。
+        var category: WeatherCategory
+        /// 14 点起的类别（如上午小雨、下午阴 → “今天小雨转阴”）；nil 为全天同 `category`。
+        var afternoonCategory: WeatherCategory?
     }
 
     /// `weatherHome:<类别>[:night][:invite]` / `weatherHome:noLocation`（前缀之后的部分）；类别认不出、或多出认不出的段 → nil。
@@ -426,10 +448,26 @@ extension AppEnvironment {
     /// `-MMDemoScreen dailyRecommendations[:offline|notSubscribed]`：写入与 `guessYouLike` 相同的示例信号（理由覆盖收听、收藏、
     /// 搜索、识曲），按模式设好曲库取歌的模拟结果与订阅状态（在切到假数据之后设，免得被它的“已授权、已订阅”覆盖），
     /// 再删掉每日推荐缓存，让页面当场生成今天的推荐。
-    func prepareDailyRecommendationsDemo(_ mode: DailyRecommendationsDemoMode) async {
+    /// `weatherDemo`（`dailyRecommendations:weather:…`）：换成模拟天气（白天，类别按参数，第二个类别为 14 点起的；逐小时从今天 0 点起，
+    /// 任何时刻截图当天 8–20 点都完整），位置设为测试城市（上海）、打开“推荐参考天气”并强制刷新一次，页面生成时就有当天预报。
+    func prepareDailyRecommendationsDemo(
+        _ mode: DailyRecommendationsDemoMode, weather weatherDemo: AppDemoScreen.DailyWeatherDemo? = nil
+    ) async {
         await prepareGuessYouLikeDemo()
         (repository as? MockMusicRepository)?.catalogMode = mode.catalogMode
         if mode.simulatesNotSubscribed { auth.simulate(.authorizedNotSubscribed) }
+        if let weatherDemo {
+            useMockWeather = true
+            if let mock = weather.provider as? MockWeatherProvider {
+                mock.overrides.category = weatherDemo.category
+                mock.overrides.afternoonCategory = weatherDemo.afternoonCategory
+                mock.overrides.daylight = .day
+                mock.overrides.hourlyFromStartOfDay = true
+            }
+            weather.setRecommendationUsesWeather(true)
+            weather.setLocation(.manual(Self.demoWeatherCity))
+            await weather.refresh(force: true)
+        }
         try? store.remove(forKey: .dailyRecommendations)
     }
 }

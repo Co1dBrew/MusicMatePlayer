@@ -210,4 +210,27 @@ struct RecommendationWeatherTests {
         #expect(reasons["Catalog 102"] == "你搜索过「周杰伦」")
         #expect(reasons["Catalog 103"] == "适合雨天 · Apple Music 热门榜单")
     }
+
+    /// FR-WX-05：当天天气只在参考天气与当天天气是同一个情境时写进结果（页顶说明与条目的“适合雨天”一致），不影响挑歌。
+    @Test func outlookIsWrittenOnlyWithMatchingWeather() {
+        let local = F.local([(1, "Jazz", 100), (2, "Pop", 90)])
+        let outlook = DailyWeatherOutlook(
+            scene: .rainy, summary: "今天小雨转阴", firstHalf: .lightRain, secondHalf: .cloudy, hourCount: 12
+        )
+        func compose(_ weather: RecommendationWeather?, _ outlook: DailyWeatherOutlook?) -> DailyMix {
+            DailyMixComposer().compose(
+                day: F.day, local: local, catalog: [], profile: F.profile, previousDay: [], catalogAllowed: true,
+                note: nil, now: F.now, targetCount: 10, weather: weather, outlook: outlook
+            )
+        }
+        let mix = compose(rainy, outlook)
+        #expect(mix.weather == DailyMixWeather(scene: .rainy, summary: "今天小雨转阴"))
+        #expect(mix.weatherHeadline == "今天小雨转阴 · 多了些适合雨天的歌")
+        #expect(mix.items == compose(rainy, nil).items)
+        // 情境不同、关掉“推荐参考天气”、没有当天天气：都不写；关掉时与 1.3 完全相同。
+        #expect(compose(RecommendationWeather(scene: .sunny), outlook).weather == nil)
+        #expect(compose(nil, outlook) == compose(nil, nil))
+        #expect(compose(nil, outlook).weather == nil)
+        #expect(compose(rainy, nil).weather == nil)
+    }
 }

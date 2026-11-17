@@ -86,10 +86,10 @@ struct HomeView: View {
                 await environment.prepareLocalRecommendationsDemo()
                 demoDestination = .recommendations
             }
-        case let .dailyRecommendations(mode)?:
-            // 示例信号、曲库 / 订阅的模拟设好、旧缓存删掉后再推入，页面第一次 `load()` 就当场生成。
+        case let .dailyRecommendations(mode, weather)?:
+            // 示例信号、曲库 / 订阅（与模拟天气）的模拟设好、旧缓存删掉后再推入，页面第一次 `load()` 就当场生成。
             Task {
-                await environment.prepareDailyRecommendationsDemo(mode)
+                await environment.prepareDailyRecommendationsDemo(mode, weather: weather)
                 demoDestination = .dailyRecommendations
             }
         case .weatherMusic?:

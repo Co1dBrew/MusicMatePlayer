@@ -90,10 +90,14 @@ public struct DailyMixComposer: Sendable {
     ///   - now: 排除最近播放的基准时间，也是 ``DailyMix/generatedAt``。
     ///   - targetCount: 目标首数（小于 1 时按 1 处理）；候选不够时更少。
     ///   - weather: 推荐参考天气；nil（关掉“推荐参考天气”或没有天气）时与不传完全相同。
+    ///     有当天天气（`outlook`）时应按 `outlook.scene` 构造。
+    ///   - outlook: 当天天气（FR-WX-05，``DailyWeatherOutlook``）。只在 `weather` 也有、且两者情境相同时写入
+    ///     ``DailyMix/weather``（页顶说明），保证“多了些适合雨天的歌”与条目的“适合雨天”说的是同一个情境；
+    ///     否则不写（关掉“推荐参考天气”时与 1.3 相同）。不影响挑歌与顺序。
     public func compose(
         day: String, local: GuessYouLikeResult, catalog: [DailyMixCandidate], profile: PreferenceProfile,
         previousDay: [TrackRef], catalogAllowed: Bool, note: DailyMixNote?, now: Date, targetCount: Int = 30,
-        weather: RecommendationWeather? = nil
+        weather: RecommendationWeather? = nil, outlook: DailyWeatherOutlook? = nil
     ) -> DailyMix {
         let target = max(1, targetCount)
 
@@ -128,7 +132,8 @@ public struct DailyMixComposer: Sendable {
         let libraryOrder = jittered(libraryPicked, random: &random)
         let catalogOrder = jittered(catalogPicked, random: &random)
         let ordered = spreadArtists(Self.interleave(libraryOrder, catalogOrder))
-        return DailyMix(day: day, generatedAt: now, items: ordered.map(\.item), note: note)
+        let mixWeather = outlook.flatMap { outlook in weather?.scene == outlook.scene ? outlook.mixWeather : nil }
+        return DailyMix(day: day, generatedAt: now, items: ordered.map(\.item), note: note, weather: mixWeather)
     }
 }
 

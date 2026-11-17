@@ -295,22 +295,40 @@ private struct DailyRecommendationsContent: View {
         Task { await model.load() }
     }
 
-    /// “11月15日 · 每天更新”（这份推荐的日键；还没有内容时用现在的日键）+“共 N 首”。
+    /// “11月15日 · 每天更新”（这份推荐的日键；还没有内容时用现在的日键）+“共 N 首”；这份推荐参考了当天天气时，下面再加
+    /// 一行天气说明与 Apple 天气标识（`weatherLine(_:)`，FR-WX-05），没有时同 1.3。
     private var header: some View {
         let loaded = loadedSummary
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(verbatim: DailyRecommendationsPresentation.dateLine(dayKey: loaded?.day ?? model.currentDayKey))
-                .themedFont(.subheadline, weight: .medium)
-                .foregroundStyle(theme.colors.textPrimary)
-            Spacer(minLength: 8)
-            if let count = loaded?.count {
-                Text(verbatim: DailyRecommendationsPresentation.countLine(count))
-                    .themedFont(.footnote)
-                    .foregroundStyle(theme.colors.textSecondary)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: DailyRecommendationsPresentation.dateLine(dayKey: loaded?.day ?? model.currentDayKey))
+                    .themedFont(.subheadline, weight: .medium)
+                    .foregroundStyle(theme.colors.textPrimary)
+                Spacer(minLength: 8)
+                if let count = loaded?.count {
+                    Text(verbatim: DailyRecommendationsPresentation.countLine(count))
+                        .themedFont(.footnote)
+                        .foregroundStyle(theme.colors.textSecondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            if let headline = model.weatherHeadline {
+                weatherLine(headline)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
+    }
+
+    /// 当天天气说明（如“今天小雨转阴 · 多了些适合雨天的歌”，来自这份推荐，当天不变）+ Apple 天气标识与法律说明链接
+    /// （PRD：显示天气数据的地方都要附标识）。说明是一段文字，旁白整句读出；标识是单独可点的链接。
+    private func weatherLine(_ headline: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: headline)
+                .themedFont(.footnote)
+                .foregroundStyle(theme.colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            WeatherAttributionView()
+        }
     }
 
     private var loadedSummary: (day: String, count: Int)? {

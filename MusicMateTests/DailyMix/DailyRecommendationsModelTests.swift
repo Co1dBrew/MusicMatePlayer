@@ -178,6 +178,224 @@ extension DailyRecommendationsModelTests {
     }
 }
 
+// MARK: - 当天天气（FR-WX-05）
+
+/// 当天天气的假来源（App 里为 `WeatherStore` 的当前情境、快照的逐小时预报、状态与 `refresh()`）。
+/// 取天气要 `refreshDelay`，取完 `isPending` 变 false，情境 / 逐小时换成 `arrivingScene` / `arrivingHourly`。
+@MainActor
+private final class WeatherFixture {
+    var scene: WeatherScene?
+    var hourly: [WeatherHourlyForecast]?
+    var isPending = false
+    var refreshDelay: Duration = .zero
+    var arrivingScene: WeatherScene?
+    var arrivingHourly: [WeatherHourlyForecast]?
+    private(set) var refreshCount = 0
+    private(set) var refreshFinished = false
+
+    init(scene: WeatherScene?, hourly: [WeatherHourlyForecast]?) {
+        self.scene = scene
+        self.hourly = hourly
+    }
+
+    func refresh() async {
+        refreshCount += 1
+        try? await Task.sleep(for: refreshDelay)
+        scene = arrivingScene
+        hourly = arrivingHourly
+        isPending = false
+        refreshFinished = true
+    }
+
+    /// 2026-11-15（UTC）0–23 点的逐小时预报：14 点前 `morning`、14 点起 `afternoon`。
+    static func day(morning: WeatherConditionCode, afternoon: WeatherConditionCode) -> [WeatherHourlyForecast] {
+        let start = F.utc.startOfDay(for: F.day1)
+        return (0..<24).map { hour in
+            let condition = hour < 14 ? morning : afternoon
+            let wet = WeatherCategory(condition: condition) == .lightRain
+            return WeatherHourlyForecast(
+                date: start.addingTimeInterval(TimeInterval(hour) * 3_600), condition: condition,
+                isDaylight: (7..<17).contains(hour), temperature: 15, apparentTemperature: 14,
+                precipitationChance: wet ? 0.7 : 0.05, precipitationAmount: wet ? 1.2 : 0
+            )
+        }
+    }
+
+    /// 上午小雨、下午阴（当天情境为雨天）。
+    static let rainThenCloudy = day(morning: .rain, afternoon: .cloudy)
+}
+
+@MainActor
+extension Harness {
+    /// 同 `makeModel(weather:)`，另给当天天气的来源与等天气的上限。
+    func makeModel(weather fixture: WeatherFixture, waitTimeout: Duration = .seconds(3)) -> DailyRecommendationsModel {
+        DailyRecommendationsModel(
+            sources: DailyRecommendationsModel.Sources(
+                collect: {
+                    self.collectCount += 1
+                    return self.signals
+                },
+                repository: { self.mock },
+                isConfirmedNotSubscribed: { self.notSubscribed },
+                libraryItem: { self.substitutes[$0.libraryId ?? ""] ?? self.library[$0.preferredKey] },
+                libraryFailure: { nil },
+                playability: { self.playability(of: $0) },
+                recommendationScene: { fixture.scene },
+                recommendationHourly: { fixture.hourly },
+                isWeatherPending: { fixture.isPending },
+                refreshWeather: { await fixture.refresh() }
+            ),
+            store: store,
+            weatherWaitTimeout: waitTimeout,
+            now: { self.now },
+            currentCalendar: { self.calendar }
+        )
+    }
+}
+
+@MainActor
+extension DailyRecommendationsModelTests {
+    /// 有逐小时预报：情境用当天的（8–20 点，上午小雨、下午阴 → 雨天），不用生成时的当前情境（阴天）；当天天气写进缓存，
+    /// 页顶说明为“<当天说明> · 多了些适合雨天的歌”，与条目的“适合雨天”一致。
+    @Test func dayForecastDrivesSceneAndHeadline() async throws {
+        let harness = Harness()
+        let model = harness.makeModel(weather: WeatherFixture(scene: .overcast, hourly: WeatherFixture.rainThenCloudy))
+        await model.load()
+        let outlook = try #require(DailyWeatherOutlook.make(hourly: WeatherFixture.rainThenCloudy, day: F.day1, calendar: F.utc))
+        #expect(outlook.scene == .rainy)
+        #expect(model.generatedWeather?.scene == .rainy)
+        let mix = try #require(harness.cache?.current)
+        #expect(mix.weather == outlook.mixWeather)
+        #expect(model.entries.contains { $0.reason.hasPrefix("适合雨天") })
+        #expect(model.weatherHeadline == "\(outlook.summary) · 多了些适合雨天的歌")
+        #expect(model.weatherHeadline == mix.weatherHeadline)
+    }
+
+    /// 没有逐小时预报，或当天 8–20 点可用的不足 3 小时：退回生成时的当前情境，不写当天天气，页顶不显示说明。
+    @Test func withoutDayForecastFallsBackToCurrentSceneWithoutHeadline() async throws {
+        let sparse = Array(WeatherFixture.rainThenCloudy.prefix(10))
+        for hourly in [nil, sparse] as [[WeatherHourlyForecast]?] {
+            let harness = Harness()
+            let model = harness.makeModel(weather: WeatherFixture(scene: .overcast, hourly: hourly))
+            await model.load()
+            #expect(!model.entries.isEmpty)
+            #expect(model.generatedWeather?.scene == .overcast)
+            #expect(harness.cache?.current?.weather == nil)
+            #expect(model.weatherHeadline == nil)
+        }
+    }
+
+    /// 关掉“推荐参考天气”（当前情境为 nil）：有逐小时预报也不用，条目、缓存与请求数同 1.3，没有说明。
+    @Test func weatherOffIgnoresDayForecast() async throws {
+        let plainHarness = Harness()
+        let offHarness = Harness()
+        let plain = plainHarness.makeModel()
+        let off = offHarness.makeModel(weather: WeatherFixture(scene: nil, hourly: WeatherFixture.rainThenCloudy))
+        await plain.load()
+        await off.load()
+        #expect(!off.entries.isEmpty)
+        #expect(off.entries == plain.entries)
+        #expect(offHarness.cache?.current == plainHarness.cache?.current)
+        #expect(offHarness.mock.requestCount == plainHarness.mock.requestCount)
+        #expect(off.generatedWeather == nil)
+        #expect(off.weatherHeadline == nil)
+    }
+
+    /// 已设位置、天气还没取到：生成前先取天气并等它，取到后按当天预报生成；已有天气时不取、不等。
+    @Test func firstGenerationWaitsForPendingWeather() async throws {
+        let harness = Harness()
+        let fixture = WeatherFixture(scene: nil, hourly: nil)
+        fixture.isPending = true
+        fixture.refreshDelay = .milliseconds(200)
+        fixture.arrivingScene = .overcast
+        fixture.arrivingHourly = WeatherFixture.rainThenCloudy
+        let model = harness.makeModel(weather: fixture)
+        await model.load()
+        #expect(fixture.refreshCount == 1)
+        #expect(fixture.refreshFinished)
+        #expect(model.generatedWeather?.scene == .rainy)
+        #expect(harness.cache?.current?.weather != nil)
+        #expect(model.weatherHeadline != nil)
+
+        let ready = WeatherFixture(scene: .overcast, hourly: WeatherFixture.rainThenCloudy)
+        let readyHarness = Harness()
+        let readyModel = readyHarness.makeModel(weather: ready)
+        await readyModel.load()
+        #expect(ready.refreshCount == 0)
+        #expect(readyModel.weatherHeadline != nil)
+    }
+
+    /// 等天气超时（取天气比上限慢）：不再等，按没有天气生成（同 1.3、没有说明），取天气在后台照常进行。
+    @Test func weatherWaitTimesOut() async throws {
+        let harness = Harness()
+        let fixture = WeatherFixture(scene: nil, hourly: nil)
+        fixture.isPending = true
+        fixture.refreshDelay = .seconds(10)
+        fixture.arrivingScene = .overcast
+        fixture.arrivingHourly = WeatherFixture.rainThenCloudy
+        let model = harness.makeModel(weather: fixture, waitTimeout: .milliseconds(100))
+        await model.load()
+        #expect(fixture.refreshCount == 1)
+        #expect(!fixture.refreshFinished)
+        #expect(!model.entries.isEmpty)
+        #expect(model.generatedWeather == nil)
+        #expect(harness.cache?.current?.weather == nil)
+        #expect(model.weatherHeadline == nil)
+    }
+
+    /// 每天一次：当天已生成的推荐不因天气变化重新生成，页顶说明不变（同一实例再进入、冷启动的新实例都一样）。
+    @Test func sameDayKeepsHeadlineWhenWeatherChanges() async throws {
+        let harness = Harness()
+        let fixture = WeatherFixture(scene: .overcast, hourly: WeatherFixture.rainThenCloudy)
+        let model = harness.makeModel(weather: fixture)
+        await model.load()
+        let headline = try #require(model.weatherHeadline)
+        let mix = try #require(harness.cache?.current)
+
+        fixture.scene = .sunny
+        fixture.hourly = WeatherFixture.day(morning: .clear, afternoon: .clear)
+        harness.now = F.day1.addingTimeInterval(6 * 3_600)
+        await model.load()
+        #expect(model.weatherHeadline == headline)
+
+        let restored = harness.makeModel(weather: fixture)
+        await restored.load()
+        #expect(restored.weatherHeadline == headline)
+        #expect(restored.entries.map(\.id) == model.entries.map(\.id))
+        #expect(harness.collectCount == 1)
+        #expect(harness.cache?.current == mix)
+    }
+
+    /// App 里“天气还没取到”的判断：开着“推荐参考天气”、已设位置、idle / loading 才等；已有天气、取不到、没有位置、关掉都不等。
+    @Test func awaitsWeatherOnlyWhenLocatedAndNotYetFetched() {
+        let located = WeatherSettings(location: .currentLocation)
+        let snapshot = MockWeatherProvider().makeSnapshot(locationKey: "test", at: F.day1)
+        #expect(DailyRecommendationsModel.isAwaitingWeather(state: .idle, settings: located))
+        #expect(DailyRecommendationsModel.isAwaitingWeather(state: .loading, settings: located))
+        #expect(!DailyRecommendationsModel.isAwaitingWeather(state: .available(snapshot), settings: located))
+        #expect(!DailyRecommendationsModel.isAwaitingWeather(state: .unavailable(.noLocation), settings: located))
+        #expect(!DailyRecommendationsModel.isAwaitingWeather(state: .idle, settings: WeatherSettings()))
+        let off = WeatherSettings(location: .currentLocation, recommendationUsesWeather: false)
+        #expect(!DailyRecommendationsModel.isAwaitingWeather(state: .idle, settings: off))
+    }
+
+    /// 截图钩子的模拟天气：上午小雨、下午阴，逐小时从今天 0 点起 → 晚上也能归纳出“小雨转阴”（雨天）；此刻的天气跟下午的。
+    @Test func mockAfternoonCategoryMakesRainThenCloudyDay() throws {
+        let evening = F.day1.addingTimeInterval(14 * 3_600)
+        let mock = MockWeatherProvider(now: { evening }, calendar: F.utc)
+        mock.overrides.category = .lightRain
+        mock.overrides.afternoonCategory = .cloudy
+        mock.overrides.hourlyFromStartOfDay = true
+        let snapshot = mock.makeSnapshot(locationKey: "test", at: evening)
+        let outlook = try #require(DailyWeatherOutlook.make(hourly: snapshot.hourly, day: evening, calendar: F.utc))
+        #expect(outlook.scene == .rainy)
+        #expect(outlook.firstHalf == .lightRain)
+        #expect(outlook.secondHalf == .cloudy)
+        #expect(snapshot.current.category == .cloudy)
+        #expect(snapshot.hourly.last.map { $0.date > evening.addingTimeInterval(22 * 3_600) } == true)
+    }
+}
+
 @MainActor
 struct DailyRecommendationsModelTests {
     // MARK: 缓存与跨天

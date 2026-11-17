@@ -23,17 +23,21 @@ final class WeatherKitWeatherProvider: WeatherProviding {
         let now = Date()
         let hourStart = Calendar.current.dateInterval(of: .hour, for: now)?.start ?? now
         let hourEnd = hourStart.addingTimeInterval(Self.hourlyWindow)
+        // 从今天 0 点取起（仍是一次请求）：已过去的几个小时只给每日推荐归纳当天天气（FR-WX-05）。
+        let dayStart = Calendar.current.startOfDay(for: now)
         do {
             let (current, hourly, daily) = try await service.weather(
                 for: Self.location(coordinate),
-                including: .current, .hourly(startDate: hourStart, endDate: hourEnd), .daily
+                including: .current, .hourly(startDate: min(dayStart, hourStart), endDate: hourEnd), .daily
             )
+            let hours = Self.partition(hourly.forecast, date: \.date, dayStart: dayStart, hourStart: hourStart, hourEnd: hourEnd)
             return WeatherSnapshot(
                 locationKey: locationKey,
                 fetchedAt: Date(),
                 current: Self.current(current),
-                hourly: hourly.forecast.filter { $0.date >= hourStart && $0.date < hourEnd }.map(Self.hour),
-                daily: daily.forecast.prefix(Self.maximumDays).map(Self.day)
+                hourly: hours.upcoming.map(Self.hour),
+                daily: daily.forecast.prefix(Self.maximumDays).map(Self.day),
+                pastHourly: hours.past.map(Self.hour)
             )
         } catch {
             throw Self.classify(error)
@@ -64,6 +68,17 @@ final class WeatherKitWeatherProvider: WeatherProviding {
     }
 
     // MARK: 转换
+
+    /// 把一次取得的逐小时数据分成“今天已过去的”（`dayStart` ≤ 时间 < `hourStart`）与“从当前整点起的”
+    /// （`hourStart` ≤ 时间 < `hourEnd`），其余丢掉；保持原来的先后顺序。
+    nonisolated static func partition<Item>(
+        _ items: [Item], date: (Item) -> Date, dayStart: Date, hourStart: Date, hourEnd: Date
+    ) -> (past: [Item], upcoming: [Item]) {
+        (
+            items.filter { date($0) >= dayStart && date($0) < hourStart },
+            items.filter { date($0) >= hourStart && date($0) < hourEnd }
+        )
+    }
 
     nonisolated static func location(_ coordinate: WeatherCoordinate) -> CLLocation {
         CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)

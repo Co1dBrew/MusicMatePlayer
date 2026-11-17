@@ -154,6 +154,9 @@ public struct WeatherSnapshot: Codable, Equatable, Sendable {
     public var daily: [WeatherDailyForecast]
     /// 逐分钟降水；只在排降水提醒时取，没取或该地区没有时为 nil。
     public var minutes: [WeatherMinuteForecast]?
+    /// 今天 0 点到当前整点之前的逐小时数据（与 ``hourly`` 同一次请求取得），只给每日推荐归纳当天 8–20 点的天气用
+    /// （FR-WX-05：傍晚才第一次生成时上午的天气也算进去）；其余地方只看 ``hourly``。旧缓存没有这一项，为 nil。
+    public var pastHourly: [WeatherHourlyForecast]?
 
     public init(
         locationKey: String,
@@ -161,7 +164,8 @@ public struct WeatherSnapshot: Codable, Equatable, Sendable {
         current: WeatherCurrent,
         hourly: [WeatherHourlyForecast],
         daily: [WeatherDailyForecast],
-        minutes: [WeatherMinuteForecast]? = nil
+        minutes: [WeatherMinuteForecast]? = nil,
+        pastHourly: [WeatherHourlyForecast]? = nil
     ) {
         self.locationKey = locationKey
         self.fetchedAt = fetchedAt
@@ -169,5 +173,11 @@ public struct WeatherSnapshot: Codable, Equatable, Sendable {
         self.hourly = hourly
         self.daily = daily
         self.minutes = minutes
+        self.pastHourly = pastHourly
+    }
+
+    /// 今天已过去的几个小时 + 从当前整点起的逐小时预报，按时间先后（``DailyWeatherOutlook`` 用）。
+    public var hourlyIncludingEarlierToday: [WeatherHourlyForecast] {
+        (pastHourly ?? []) + hourly
     }
 }

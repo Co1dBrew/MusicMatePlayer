@@ -29,6 +29,12 @@ nonisolated struct MockWeatherOverrides: Sendable, Hashable {
     /// 从这一刻开始下雨（“N 分钟后开始下雨”按下时 = 当时 + N 分钟）：逐分钟、逐小时在那之后出现降水，
     /// 到时当前天气变成小雨。nil 为不模拟。
     var rainStartsAt: Date?
+    /// 每天 14 点起（到当天结束）的类别（当前天气与逐小时跟它），如上午小雨、下午阴（每日推荐页顶的“今天小雨转阴”）；
+    /// nil 为全天都是 `category`。
+    var afternoonCategory: WeatherCategory?
+    /// 逐小时从今天 0 点起（含今天已过去的小时），任何时刻截图每日推荐的当天天气（8–20 点）都完整；
+    /// 默认 false：从此刻所在的小时起（同 WeatherKit 来源）。
+    var hourlyFromStartOfDay = false
 }
 
 /// 模拟天气（模拟器上默认用它，`AppEnvironment.useMockWeather`）：按调试覆盖生成看起来合理的快照，不联网。
@@ -86,15 +92,18 @@ final class MockWeatherProvider: WeatherProviding {
         }
         let current = WeatherCurrent(
             date: date,
-            condition: code(base, raining: rainStarted(by: date)),
+            condition: code(baseCondition(at: date), raining: rainStarted(by: date)),
             isDaylight: currentIsDaylight,
             temperature: feelsLike + 1,
             apparentTemperature: feelsLike
         )
         let hourStart = calendar.dateInterval(of: .hour, for: date)?.start ?? date
-        let hourly = (0..<24).map { offset in
-            let start = hourStart.addingTimeInterval(TimeInterval(offset) * 3600)
-            let hourCode = code(base, raining: rainStarted(by: start.addingTimeInterval(3599)))
+        let firstHour = overrides.hourlyFromStartOfDay ? calendar.startOfDay(for: date) : hourStart
+        // 总是覆盖此刻起的 24 小时；从今天 0 点起时再加上今天已过去的小时。
+        let hourCount = 24 + max(0, Int(hourStart.timeIntervalSince(firstHour) / 3600))
+        let hourly = (0..<hourCount).map { offset in
+            let start = firstHour.addingTimeInterval(TimeInterval(offset) * 3600)
+            let hourCode = code(baseCondition(at: start), raining: rainStarted(by: start.addingTimeInterval(3599)))
             let swing = 3 * sin(Double(offset) / 24 * 2 * .pi)
             return WeatherHourlyForecast(
                 date: start,
@@ -128,7 +137,7 @@ final class MockWeatherProvider: WeatherProviding {
 
     func makeMinutes(at date: Date) -> [WeatherMinuteForecast] {
         let start = calendar.dateInterval(of: .minute, for: date)?.start ?? date
-        let alreadyWet = Self.isPrecipitating(Self.representativeCondition(for: overrides.category))
+        let alreadyWet = Self.isPrecipitating(baseCondition(at: date))
         return (0..<60).map { offset in
             let minute = start.addingTimeInterval(TimeInterval(offset) * 60)
             let wet = alreadyWet || rainStarted(by: minute)
@@ -159,6 +168,12 @@ final class MockWeatherProvider: WeatherProviding {
 
     private func simulateLatency() async {
         try? await Task.sleep(for: latency)
+    }
+
+    /// `date` 时的代表状况（还没算模拟的下雨）：14 点起有 `afternoonCategory` 时用它，否则用 `category`。
+    private func baseCondition(at date: Date) -> WeatherConditionCode {
+        let afternoon = overrides.afternoonCategory.flatMap { calendar.component(.hour, from: date) >= 14 ? $0 : nil }
+        return Self.representativeCondition(for: afternoon ?? overrides.category)
     }
 
     private func rainStarted(by date: Date) -> Bool {

@@ -49,14 +49,16 @@ nonisolated struct DailyMixPreparation: Sendable {
     }
 
     /// `weather`：推荐参考天气（候选分数按情境调整 ±20%、受影响较大的写“适合雨天”）；nil 时与 1.3 相同。
+    /// `outlook`：当天天气（FR-WX-05）；与 `weather` 同一情境时写进 `DailyMix.weather`（页顶说明 `weatherHeadline`），否则不写。
     @concurrent
     static func compose(
         _ prepared: DailyMixPreparation, day: String, catalog: [DailyMixCandidate], previousDay: [TrackRef],
-        catalogAllowed: Bool, note: DailyMixNote?, now: Date, targetCount: Int, weather: RecommendationWeather? = nil
+        catalogAllowed: Bool, note: DailyMixNote?, now: Date, targetCount: Int, weather: RecommendationWeather? = nil,
+        outlook: DailyWeatherOutlook? = nil
     ) async -> DailyMix {
         DailyMixComposer().compose(
             day: day, local: prepared.local, catalog: catalog, profile: prepared.profile, previousDay: previousDay,
-            catalogAllowed: catalogAllowed, note: note, now: now, targetCount: targetCount, weather: weather
+            catalogAllowed: catalogAllowed, note: note, now: now, targetCount: targetCount, weather: weather, outlook: outlook
         )
     }
 
@@ -108,10 +110,31 @@ final class DailyRecommendationsModel {
         /// 推荐参考天气（PRD FR-WX-02）：生成时的天气情境（App 里为 `WeatherStore.recommendationScene`：关掉“推荐参考天气”或
         /// 没有天气时为 nil，结果与 1.3 完全相同）。
         var recommendationScene: @MainActor () -> WeatherScene? = { nil }
+        /// 当天天气用的逐小时预报（PRD FR-WX-05，App 里为 `WeatherStore.snapshot?.hourlyIncludingEarlierToday`：含今天已过去的几个小时）；没有天气为 nil。
+        /// 只在 `recommendationScene` 不为 nil（开着“推荐参考天气”且有天气）时才读。
+        var recommendationHourly: @MainActor () -> [WeatherHourlyForecast]? = { nil }
+        /// 天气还没取到、值得等一会儿（App 里为 `isAwaitingWeather(state:settings:)`）：首次生成前最多等 `weatherWaitTimeout`。
+        var isWeatherPending: @MainActor () -> Bool = { false }
+        /// 取天气（App 里为 `WeatherStore.refresh()`：缓存新鲜时直接用、正在取时排在它后面）；等天气时调用。
+        var refreshWeather: @MainActor () async -> Void = {}
     }
 
     /// 最近一次生成用的推荐参考天气（情境 + 用户在这个情境下的习惯；没有参考天气为 nil）。测试用。
     @ObservationIgnored private(set) var generatedWeather: RecommendationWeather?
+
+    /// 首次生成前等天气的上限（FR-WX-05）：已设位置、天气还没取到时最多等这么久，超时按没有天气生成
+    /// （天气回来后当天也不重新生成，仍是“每天一次”）。
+    nonisolated static let weatherWaitTimeout: Duration = .seconds(3)
+
+    /// 生成前要不要等天气：开着“推荐参考天气”、已设位置，天气还没取到（还没取过 idle 或正在取 loading）。
+    /// 已有快照（含从磁盘缓存读出的）、没有位置、取不到（unavailable）都不等。
+    static func isAwaitingWeather(state: WeatherState, settings: WeatherSettings) -> Bool {
+        guard settings.recommendationUsesWeather, settings.location != .none else { return false }
+        switch state {
+        case .idle, .loading: return true
+        case .available, .unavailable: return false
+        }
+    }
 
     /// 曲库查询清单：有天气时在规划好的查询后加 1 个天气搜索词（按日键选这个情境的哪一个，同一天总是同一个；用户自己搜过
     /// 同一个词时不加，见 `RecommendationWeather.searchQuery(forDay:excluding:)`）；没有天气时原样返回。
@@ -130,11 +153,21 @@ final class DailyRecommendationsModel {
     private(set) var phase: DailyRecommendationsPhase = .idle
     /// 正在生成或解析：已显示当天的内容时 phase 不变，界面可据此显示小的进度。
     private(set) var isWorking = false
+    /// 正在显示的那份推荐的页顶天气说明（`DailyMix.weatherHeadline`）。
+    private var shownWeatherHeadline: String?
+
+    /// 页顶的天气说明（FR-WX-05），如“今天小雨转阴 · 多了些适合雨天的歌”：只在显示着当天推荐、且这份推荐参考了当天天气时有，
+    /// 否则为 nil（不显示这一行，同 1.3）。来自缓存里的这份推荐，当天不随天气变化。
+    var weatherHeadline: String? {
+        guard case .loaded = phase else { return nil }
+        return shownWeatherHeadline
+    }
 
     @ObservationIgnored private let sources: Sources
     @ObservationIgnored private let store: JSONFileStore
     @ObservationIgnored private let log: AppLog?
     @ObservationIgnored private let queryTimeout: Duration
+    @ObservationIgnored private let weatherWaitTimeout: Duration
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let currentCalendar: @MainActor () -> Calendar
     @ObservationIgnored private var generation = 0
@@ -156,19 +189,23 @@ final class DailyRecommendationsModel {
         var day: String
         var itemIDs: [String]
         var note: DailyMixNote?
+        var weather: DailyMixWeather?
         var isComplete: Bool
 
         func represents(_ mix: DailyMix) -> Bool {
-            day == mix.day && note == mix.note && itemIDs == mix.items.map(\.id)
+            day == mix.day && note == mix.note && weather == mix.weather && itemIDs == mix.items.map(\.id)
         }
     }
 
-    /// - Parameter currentCalendar: 用户当前的日历（只取时区；日键总是公历，见 `dayKey(for:currentCalendar:)`）。
+    /// - Parameters:
+    ///   - currentCalendar: 用户当前的日历（只取时区；日键总是公历，见 `dayKey(for:currentCalendar:)`）。
+    ///   - weatherWaitTimeout: 首次生成前等天气的上限（默认 `weatherWaitTimeout`，单测缩短）。
     init(
         sources: Sources,
         store: JSONFileStore,
         log: AppLog? = nil,
         queryTimeout: Duration = DailyMixQueryRunner.defaultTimeout,
+        weatherWaitTimeout: Duration = DailyRecommendationsModel.weatherWaitTimeout,
         now: @escaping @MainActor () -> Date = { .now },
         currentCalendar: @escaping @MainActor () -> Calendar = { .autoupdatingCurrent }
     ) {
@@ -176,6 +213,7 @@ final class DailyRecommendationsModel {
         self.store = store
         self.log = log
         self.queryTimeout = queryTimeout
+        self.weatherWaitTimeout = weatherWaitTimeout
         self.now = now
         self.currentCalendar = currentCalendar
     }
@@ -185,6 +223,7 @@ final class DailyRecommendationsModel {
         let collector = environment.signalsCollector
         let snapshots = environment.librarySnapshot
         let auth = environment.auth
+        let weather = environment.weather
         self.init(
             sources: Sources(
                 collect: { await collector.collect() },
@@ -193,7 +232,12 @@ final class DailyRecommendationsModel {
                 libraryItem: { snapshots.snapshot?.libraryItem(for: $0) },
                 libraryFailure: { snapshots.failure?.errorDescription },
                 playability: { environment.player.playability(of: $0) },
-                recommendationScene: { environment.weather.recommendationScene }
+                recommendationScene: { weather.recommendationScene },
+                recommendationHourly: { weather.snapshot?.hourlyIncludingEarlierToday },
+                isWeatherPending: {
+                    DailyRecommendationsModel.isAwaitingWeather(state: weather.state, settings: weather.settings)
+                },
+                refreshWeather: { await weather.refresh() }
             ),
             store: environment.store,
             log: environment.log
@@ -219,9 +263,14 @@ final class DailyRecommendationsModel {
 
     /// 日键总用公历、时区取 `currentCalendar` 的：用户把系统日历设成佛历 / 和历时 `Calendar.current` 的年份不同。
     nonisolated static func dayKey(for date: Date, currentCalendar: Calendar) -> String {
+        DailyMixDay.key(for: date, calendar: dayCalendar(currentCalendar: currentCalendar))
+    }
+
+    /// 日键与当天天气（FR-WX-05，“当天”与几点）共用的日历：公历，时区取 `currentCalendar` 的。
+    nonisolated static func dayCalendar(currentCalendar: Calendar) -> Calendar {
         var gregorian = Calendar(identifier: .gregorian)
         gregorian.timeZone = currentCalendar.timeZone
-        return DailyMixDay.key(for: date, calendar: gregorian)
+        return gregorian
     }
 
     nonisolated static var loadingMessage: String {
@@ -288,6 +337,9 @@ final class DailyRecommendationsModel {
     }
 
     private func generate(day: String, now date: Date, cache: DailyRecommendationsCache, generation current: Int) async {
+        // 已设位置但天气还没取到（还没取过或正在取）：与收集信号、建画像同时等天气，最多 `weatherWaitTimeout`（FR-WX-05），
+        // 免得首次生成“抢跑”成没有天气的；已有快照（含磁盘缓存）不等。超时按没有天气生成。
+        let weatherWait: Task<Void, Never>? = sources.isWeatherPending() ? Task { await self.waitForWeather() } : nil
         let signals = await sources.collect()
         guard current == generation else { return }
         if signals.library.isEmpty, let failure = sources.libraryFailure() {
@@ -308,12 +360,20 @@ final class DailyRecommendationsModel {
             signals: signals, candidates: playableLibrary, now: date, libraryLimit: Self.libraryCandidateLimit
         )
         guard current == generation else { return }
+        await weatherWait?.value
+        guard current == generation else { return }
 
-        // 推荐参考天气（FR-WX-02）：生成时读一次当前情境（关掉“推荐参考天气”或没有天气为 nil，查询与合并都与 1.3 完全相同）；
+        // 推荐参考天气（FR-WX-02 / FR-WX-05）：生成时读一次（关掉“推荐参考天气”或没有天气为 nil，查询与合并都与 1.3 完全相同）。
+        // 有逐小时预报时按当天 8–20 点归纳当天天气（`DailyWeatherOutlook`，“当天”用与日键相同的日历），情境用当天的，并把它交给
+        // composer 写进这份推荐（页顶说明）；没有逐小时预报（或当天可用的不足 3 小时）时退回生成时的当前情境，不写说明。
         // 有天气时只多 1 个天气搜索词，资料库与曲库候选在 composer 里按情境调分（±20%）。当天已生成的不因天气变化重新生成。
-        // 情境从哪来（这里是生成时的当前情境）与按情境建习惯（`DailyMixPreparation.weather`：画像同一份收听记录与资料库）分开。
+        // 情境从哪来与按情境建习惯（`DailyMixPreparation.weather`：画像同一份收听记录与资料库）分开。
+        let currentScene = sources.recommendationScene()
+        let outlook = currentScene == nil ? nil : sources.recommendationHourly().flatMap { hourly in
+            DailyWeatherOutlook.make(hourly: hourly, day: date, calendar: Self.dayCalendar(currentCalendar: currentCalendar()))
+        }
         var weather: RecommendationWeather?
-        if let scene = sources.recommendationScene() {
+        if let scene = outlook?.scene ?? currentScene {
             weather = await DailyMixPreparation.weather(for: scene, signals: signals)
             guard current == generation else { return }
         }
@@ -333,13 +393,14 @@ final class DailyRecommendationsModel {
         let mix = await DailyMixPreparation.compose(
             prepared, day: day, catalog: catalog, previousDay: cache.previousDayTracks(for: day),
             catalogAllowed: !notSubscribed && fetched.succeededCount > 0, note: note, now: date, targetCount: Self.targetCount,
-            weather: weather
+            weather: weather, outlook: outlook
         )
         guard current == generation else { return }
 
         log?.info(
             .music,
             "dailyMix generated items=\(mix.items.count) queries=\(queries.count) weather=\(weather?.scene.rawValue ?? "none") "
+                + "outlook=\(outlook == nil ? "none" : "day") headline=\(mix.weather != nil) "
                 + "ok=\(fetched.succeededCount) "
                 + "network=\(fetched.networkFailureCount) other=\(fetched.otherFailureCount) note=\(note?.rawValue ?? "none")"
         )
@@ -407,11 +468,33 @@ final class DailyRecommendationsModel {
         knownTracks = Dictionary(entries.map { ($0.id, $0.track) }, uniquingKeysWith: { first, _ in first })
         if entries.isEmpty {
             shown = nil
+            shownWeatherHeadline = nil
             phase = .unavailable(Self.emptyMessage)
         } else {
-            shown = Shown(day: mix.day, itemIDs: mix.items.map(\.id), note: mix.note, isComplete: !resolved.resolveFailed)
+            shown = Shown(
+                day: mix.day, itemIDs: mix.items.map(\.id), note: mix.note, weather: mix.weather, isComplete: !resolved.resolveFailed
+            )
+            shownWeatherHeadline = mix.weatherHeadline
             phase = .loaded(entries: entries, day: mix.day, note: mix.note)
         }
+    }
+
+    /// 等天气（FR-WX-05）：`sources.refreshWeather()` 完成或过了 `weatherWaitTimeout` 就返回，先到为准。
+    /// 超时不取消刷新（天气回来照常更新 `WeatherStore`），只是这次生成不再等它。
+    private func waitForWeather() async {
+        let first = FirstOutcome()
+        Task {
+            await self.sources.refreshWeather()
+            first.settle(true)
+        }
+        let timeout = weatherWaitTimeout
+        let timer = Task {
+            try? await Task.sleep(for: timeout)
+            first.settle(false)
+        }
+        let arrived = await first.value()
+        timer.cancel()
+        log?.info(.music, "dailyMix weather wait \(arrived ? "done" : "timeout")")
     }
 
     /// 冷启动后能显示的少于 `minimumShownCount` 首（有条目换不到或不可播放）时当天重新生成一次（同一进程同一天只一次）。
@@ -470,5 +553,24 @@ final class DailyRecommendationsModel {
         } catch {
             log?.error(.music, "dailyMix save failed")
         }
+    }
+}
+
+/// 两件事谁先到（`waitForWeather()`：天气取完 / 超时）：第一个 `settle(_:)` 的值为结果，之后的忽略。
+@MainActor
+private final class FirstOutcome {
+    private var outcome: Bool?
+    private var continuation: CheckedContinuation<Bool, Never>?
+
+    func settle(_ value: Bool) {
+        guard outcome == nil else { return }
+        outcome = value
+        continuation?.resume(returning: value)
+        continuation = nil
+    }
+
+    func value() async -> Bool {
+        if let outcome { return outcome }
+        return await withCheckedContinuation { continuation = $0 }
     }
 }

@@ -40,6 +40,31 @@ struct WeatherKitConversionTests {
         // Foundation 的 km/h 系数取了 6 位（0.277778），只按相对误差比较。
         #expect(abs(WeatherKitWeatherProvider.millimetersPerHour(Measurement(value: 1, unit: .kilometersPerHour)) / 1_000_000 - 1) < 1e-5)
     }
+
+    /// 从今天 0 点取起的逐小时数据：当前整点之前的归 `pastHourly`（只给每日推荐用），之后的照旧是 `hourly`。
+    @Test func hourlyIsSplitAtTheCurrentHour() {
+        let dayStart = Date(timeIntervalSinceReferenceDate: 0)
+        let hours = (-2...30).map { dayStart.addingTimeInterval(Double($0) * 3600) }
+        let hourStart = dayStart.addingTimeInterval(15 * 3600)
+        let split = WeatherKitWeatherProvider.partition(
+            hours, date: { $0 }, dayStart: dayStart, hourStart: hourStart, hourEnd: hourStart.addingTimeInterval(12 * 3600)
+        )
+        #expect(split.past == (0..<15).map { dayStart.addingTimeInterval(Double($0) * 3600) })
+        #expect(split.upcoming == (15..<27).map { dayStart.addingTimeInterval(Double($0) * 3600) })
+    }
+
+    /// 1.4 之前缓存的快照没有 `pastHourly`，读出为 nil，`hourlyIncludingEarlierToday` 就是 `hourly`。
+    @Test func snapshotWithoutPastHourlyStillDecodes() throws {
+        let current = WeatherCurrent(
+            date: Date(timeIntervalSinceReferenceDate: 0), condition: .rain, isDaylight: true, temperature: 14, apparentTemperature: 13
+        )
+        let snapshot = WeatherSnapshot(locationKey: "31.23,121.47", fetchedAt: current.date, current: current, hourly: [], daily: [])
+        let data = try JSONEncoder().encode(snapshot)
+        #expect(!String(decoding: data, as: UTF8.self).contains("pastHourly"))
+        let decoded = try JSONDecoder().decode(WeatherSnapshot.self, from: data)
+        #expect(decoded.pastHourly == nil)
+        #expect(decoded.hourlyIncludingEarlierToday == decoded.hourly)
+    }
 }
 
 #if DEBUG_PANEL

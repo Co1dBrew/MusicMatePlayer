@@ -203,6 +203,19 @@ public struct DailyMixItem: Sendable, Hashable, Codable, Identifiable {
     public var reasonMessage: String { weatherReason ?? source.message }
 }
 
+/// 每日推荐的当天天气（FR-WX-05，来自 ``DailyWeatherOutlook``），页顶说明 ``DailyMix/weatherHeadline`` 用。
+public struct DailyMixWeather: Sendable, Hashable, Codable {
+    /// 当天情境，也是这天推荐参考的情境（与条目的“适合雨天”一致）。
+    public var scene: WeatherScene
+    /// 当天天气的说明，如“今天小雨转阴”（``DailyWeatherOutlook/summary``）。
+    public var summary: String
+
+    public init(scene: WeatherScene, summary: String) {
+        self.scene = scene
+        self.summary = summary
+    }
+}
+
 /// 一天的每日推荐（可持久化；App 用 ``isCurrent(day:)`` 判断要不要重新生成）。
 public struct DailyMix: Sendable, Hashable, Codable {
     /// 日键（``DailyMixDay/key(for:calendar:)``）。
@@ -210,16 +223,45 @@ public struct DailyMix: Sendable, Hashable, Codable {
     public var generatedAt: Date
     public var items: [DailyMixItem]
     public var note: DailyMixNote?
+    /// 当天天气（FR-WX-05，``DailyMixComposer`` 写入）；没有参考天气时为 nil（不写进缓存，旧缓存读出为 nil，格式与 1.3 相同）。
+    /// 生成后不随天气变化而更新（仍是“每天一次”）。
+    public var weather: DailyMixWeather?
 
-    public init(day: String, generatedAt: Date, items: [DailyMixItem], note: DailyMixNote? = nil) {
+    public init(
+        day: String, generatedAt: Date, items: [DailyMixItem], note: DailyMixNote? = nil, weather: DailyMixWeather? = nil
+    ) {
         self.day = day
         self.generatedAt = generatedAt
         self.items = items
         self.note = note
+        self.weather = weather
     }
 
     /// 是否就是 `day` 这天的推荐。
     public func isCurrent(day: String) -> Bool {
         self.day == day
+    }
+
+    /// 页顶的天气说明（App 在旁边附 Apple 天气标识）：这天至少有一首带天气理由（``DailyMixItem/weatherReason``）时为
+    /// “今天小雨转阴 · 多了些适合雨天的歌”（情境用 ``WeatherScene/phraseName``），否则只有“今天小雨转阴”；
+    /// 没有 ``weather`` 时为 nil（不显示这一行）。
+    public var weatherHeadline: String? {
+        guard let weather else { return nil }
+        guard items.contains(where: { $0.weatherReason != nil }) else { return weather.summary }
+        return "\(weather.summary) · 多了些适合\(weather.scene.phraseName)的歌"
+    }
+}
+
+extension DailyMix {
+    /// `weather` 解不开（例如以后新版本写的、这一版不认识的情境）时只当没有天气，不让当天的整份缓存失效。
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            day: try container.decode(String.self, forKey: .day),
+            generatedAt: try container.decode(Date.self, forKey: .generatedAt),
+            items: try container.decode([DailyMixItem].self, forKey: .items),
+            note: try container.decodeIfPresent(DailyMixNote.self, forKey: .note),
+            weather: (try? container.decodeIfPresent(DailyMixWeather.self, forKey: .weather)) ?? nil
+        )
     }
 }

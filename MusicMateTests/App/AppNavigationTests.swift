@@ -340,6 +340,17 @@ struct AppDemoScreenTests {
         #expect(AppDemoScreen.parse("dailyRecommendations:offline") == .dailyRecommendations(.offline))
         #expect(AppDemoScreen.parse("dailyRecommendations:notSubscribed") == .dailyRecommendations(.notSubscribed))
         #expect(
+            AppDemoScreen.parse("dailyRecommendations:weather:light-rain:cloudy")
+                == .dailyRecommendations(.normal, weather: .init(category: .lightRain, afternoonCategory: .cloudy))
+        )
+        #expect(
+            AppDemoScreen.parse("dailyRecommendations:weather:light-rain")
+                == .dailyRecommendations(.normal, weather: .init(category: .lightRain, afternoonCategory: nil))
+        )
+        #expect(AppDemoScreen.parse("dailyRecommendations:weather:") == nil)
+        #expect(AppDemoScreen.parse("dailyRecommendations:weather:rainy") == nil)
+        #expect(AppDemoScreen.parse("dailyRecommendations:weather:light-rain:cloudy:clear") == nil)
+        #expect(
             AppDemoScreen.fromLaunchArguments(["MusicMate", "-MMDemoScreen", "dailyRecommendations:offline"])
                 == .dailyRecommendations(.offline)
         )
