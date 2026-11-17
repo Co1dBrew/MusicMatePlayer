@@ -62,6 +62,11 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
         scene == nil ? nil : String(localized: "\(title)会根据天气情境和你的喜好实时挑选下一首")
     }
 
+    /// 队列页标题上方的小字：情境连续播放如实写“根据天气”（PRD 9A），“猜你喜欢”用默认的“个性化推荐”（nil）。
+    var queueCaption: String? {
+        scene == nil ? nil : String(localized: "根据天气")
+    }
+
     private let sources: Sources
     private let config: PersonalStreamConfig
     private let log: AppLog?

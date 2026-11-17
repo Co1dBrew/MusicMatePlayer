@@ -192,10 +192,12 @@ struct QueueView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// 个性化流时的标题：小字“个性化推荐”+ 流的名称（如“猜你喜欢”）。没有电台的直播标记。
+    /// 个性化流时的标题：小字（`queueCaption`，默认“个性化推荐”；天气情境流是“根据天气”）+ 流的名称（如“猜你喜欢”“雨天”）。
+    /// 没有电台的直播标记。
     private func streamTitle(_ stream: PlaybackStreamInfo) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("个性化推荐")
+        let caption = stream.queueCaption ?? String(localized: "个性化推荐")
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: caption)
                 .themedFont(.caption, weight: .semibold)
                 .foregroundStyle(theme.colors.textSecondary)
             Text(verbatim: stream.title)
@@ -205,7 +207,7 @@ struct QueueView: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("个性化推荐：\(stream.title)"))
+        .accessibilityLabel(Text(verbatim: "\(caption)：\(stream.title)"))
         .accessibilityAddTraits(.isHeader)
     }
 

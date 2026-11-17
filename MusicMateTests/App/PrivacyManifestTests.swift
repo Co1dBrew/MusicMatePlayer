@@ -39,7 +39,7 @@ struct PrivacyManifestTests {
         let ids = Set(PrivacyStatementItem.all.map(\.id))
         #expect(ids.isSuperset(of: [
             "access", "local", "ads", "diagnostics", "listeningLog", "searchAndRecognitionHistory", "recommendations",
-            "naturalSelection", "themes", "recognition", "localPlaylists",
+            "naturalSelection", "themes", "recognition", "localPlaylists", "weatherAndLocation", "weatherReminders",
         ]))
         let recognition = PrivacyStatementItem.all.first { $0.id == "recognition" }
         #expect(recognition?.detail.contains("麦克风") == true)
@@ -52,8 +52,14 @@ struct PrivacyManifestTests {
         #expect(signals?.detail.contains("默认关闭") == true)
         #expect(signals?.detail.contains("只保存在本机") == true)
         let recommendations = PrivacyStatementItem.all.first { $0.id == "recommendations" }
-        #expect(recommendations?.detail.contains("不申请通知权限") == true)
         #expect(recommendations?.detail.contains("不会离开这台设备") == true)
+        // 1.4：位置经 WeatherKit 发给 Apple 天气服务、不用于追踪；天气提醒默认关闭，先说明再请求通知权限。
+        let weather = PrivacyStatementItem.all.first { $0.id == "weatherAndLocation" }
+        #expect(weather?.detail.contains("WeatherKit") == true)
+        #expect(weather?.detail.contains("不用于追踪") == true)
+        let reminders = PrivacyStatementItem.all.first { $0.id == "weatherReminders" }
+        #expect(reminders?.detail.contains("默认全部关闭") == true)
+        #expect(reminders?.detail.contains("确认后才请求系统通知权限") == true)
         let naturalSelection = PrivacyStatementItem.all.first { $0.id == "naturalSelection" }
         #expect(naturalSelection?.detail.contains("端上模型") == true)
         #expect(naturalSelection?.detail.contains("不会上传") == true)

@@ -34,8 +34,10 @@ struct WeatherCardFrame<Content: View, Backdrop: View>: View {
 }
 
 /// 天气插图（静态图）：铺满给定区域（`scaledToFill`），裁掉多出的部分；装饰图，不参与无障碍。
+/// 深色模式下压暗一层：9A.2 规定浅色 / 深色共用一张图，雪、晴这类浅色插图在深色页面上会太亮，由 App 叠色协调。
 struct WeatherArtworkView: View {
     let imageName: String
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Color.clear
@@ -44,6 +46,7 @@ struct WeatherArtworkView: View {
                     .resizable()
                     .scaledToFill()
             }
+            .overlay(Color.black.opacity(colorScheme == .dark ? 0.35 : 0))
             .clipped()
             .accessibilityHidden(true)
     }

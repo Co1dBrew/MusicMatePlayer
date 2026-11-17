@@ -1543,7 +1543,8 @@ final class PlayerCoordinator {
     private func engageStream(_ session: StreamSession) {
         session.isEngaged = true
         currentStream = PlaybackStreamInfo(
-            title: session.provider.title, isFetchingNext: false, queueNote: session.provider.queueNote
+            title: session.provider.title, isFetchingNext: false, queueNote: session.provider.queueNote,
+            queueCaption: session.provider.queueCaption
         )
         log.info(.player, "stream engaged (#\(session.serial))")
         if engine.state.shuffle { engine.setShuffle(false) }

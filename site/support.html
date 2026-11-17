@@ -74,7 +74,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>在“设置 &gt; 收听日志与隐私 &gt; 收听日志”中打开“记录收听日志”和“记录搜索与识曲记录”（首次启动时的“开启个性化推荐”里选“开启”，也会同时打开这两项）。</li>
 <li>多用 {{APP_NAME}} 听歌和搜索，用播放器里的星标收藏喜欢的歌，或把歌加入歌单。记录越多，推荐越贴近你的口味。</li>
 </ul>
-<p>推荐只在 App 里显示，{{APP_NAME}} 不会发送通知。</p>
+<p>“推荐参考天气”打开时（在“设置 &gt; 天气与通知”中，可以随时关闭），取得天气后两者还会参考当前天气稍微调整。每次点开“猜你喜欢”，开头的歌都会尽量和前几次不同。推荐本身只在 App 里显示，不会发送通知；{{APP_NAME}} 发送的通知只有你自己打开的天气提醒，见<a href="#zh-weather-reminders">下文</a>。</p>
 
 <h3 id="zh-history">怎样查看或清除收听日志、搜索记录和识曲记录？</h3>
 <p>都在 App 内“设置 &gt; 收听日志与隐私 &gt; 收听日志”：</p>
@@ -85,6 +85,31 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>清除任一类记录时，会一并删除由这些记录生成的“每日推荐”，下次打开时重新生成。</li>
 </ul>
 <p>这些记录都只保存在本机，不会进入 iCloud 或电脑备份，超出上限时自动删除最早的：收听日志保留最近 365 天、最多 5 万条；搜索记录保留最近 180 天、最多 200 条；识曲记录保留最近 365 天、最多 200 条。删除 {{APP_NAME}} 也会一并删除。</p>
+
+<h3 id="zh-weather-location">怎样设置天气的城市，或改用当前位置？</h3>
+<p>打开 App 内“设置 &gt; 天气与通知 &gt; 位置”：可以手选城市（默认，不需要定位权限）；想让天气跟着你所在的地方变，选“使用当前位置”，并在系统弹出的请求中允许 {{APP_NAME}} 在使用 App 期间使用位置。还没设置位置时，首页天气卡片上也有“选择城市”和“使用当前位置”两个按钮。</p>
+<p>使用当前位置时，App 只取粗略位置，每次取天气时定位一次，不在后台持续定位；没有定位权限时改用手选城市。之前拒绝过、想重新允许，请打开 iPhone 或 iPad 的“设置 &gt; 隐私与安全性 &gt; 定位服务”，找到 {{APP_NAME}}，选择“使用 App 期间”。为了取得天气，位置会经 Apple 的 WeatherKit 发给 Apple 天气服务；{{APP_NAME}} 只把位置保存在你的设备上，不会发给我们，也不用于追踪，详见<a href="privacy.html">隐私政策</a>。</p>
+
+<h3 id="zh-weather-card">为什么首页没有天气卡片？</h3>
+<p>天气卡片在首页“猜你喜欢”“每日推荐”两张卡片的上方。暂时取不到天气时（例如没有网络，或 Apple 天气服务暂时不可用），整张卡片不显示，取到天气后会自动出现；检查网络后回到首页稍等再看。</p>
+<p>还没有设置位置时，卡片上不显示天气，只有“选择城市”和“使用当前位置”两个按钮，选一个即可。选了“使用当前位置”却没有定位权限时，App 会改用手选城市；还没选过城市的话，请先选一个，或在系统设置中允许 {{APP_NAME}} 使用位置。</p>
+
+<h3 id="zh-weather-reminders">天气提醒为什么没有准时？</h3>
+<p>天气提醒默认全部关闭，共四类：降水、天气变化、日落和早晨问候。打开任一类时，App 会先说明会发哪些提醒、每天最多几条，你确认后才请求通知权限。</p>
+<p>提醒在你的设备上按天气预报提前排好，靠系统的后台刷新和你每次打开 App 时更新。后台刷新的时机由系统决定，预报也会变化，所以提醒可能提前、推迟或不准确。另外，每天合计最多发你设定的条数（1 到 3 条，默认 2 条）；免打扰时段（默认 22:00 到次日 8:00）内不发，早晨问候按你选的时间发；同一类 6 小时内不重复。想让提醒更及时，可以：</p>
+<ul>
+<li>在 iPhone 或 iPad 的“设置 &gt; 通用 &gt; 后台 App 刷新”中允许 {{APP_NAME}}；低电量模式下系统会暂停后台刷新。</li>
+<li>经常打开 {{APP_NAME}}，每次打开都会按最新的预报重新排提醒。</li>
+<li>完全收不到时，检查“设置 &gt; 通知 &gt; {{APP_NAME}}”是否允许通知。</li>
+</ul>
+<p>{{APP_NAME}} 不做服务器推送，也不转发气象预警或灾害预警；天气提醒不能代替官方发布的预警。</p>
+
+<h3 id="zh-weather-off">怎样关闭天气提醒或天气背景效果？</h3>
+<ul>
+<li>天气提醒：在 App 内“设置 &gt; 天气与通知”里关掉对应的类别；也可以在 iPhone 或 iPad 的“设置 &gt; 通知 &gt; {{APP_NAME}}”中关闭全部通知。</li>
+<li>天气背景效果：在“设置 &gt; 外观 &gt; 天气背景效果”中关闭（默认是关闭的）。</li>
+<li>不想让推荐参考天气：在“设置 &gt; 天气与通知”中关闭“推荐参考天气”，推荐就和不参考天气时一样。</li>
+</ul>
 
 <h3 id="zh-subscription">为什么曲库里的歌曲显示“需订阅”？</h3>
 <p>Apple Music 曲库中的歌曲需要有效的 Apple Music 订阅才能播放。没有订阅时，你仍然可以播放资料库中已购买或已同步到设备的歌曲；轻点“需订阅”会打开 Apple 官方的订阅页面。</p>
@@ -152,7 +177,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>Turn on “Record Listening Log” and “Record Search &amp; Recognition History” in Settings &gt; Listening Log &amp; Privacy &gt; Listening Log. (Choosing “Turn On” in the “Turn On Personalized Recommendations” prompt on first launch turns on both.)</li>
 <li>Listen and search with {{APP_NAME}}, favorite songs you like with the star button in the player, or add them to playlists. The more history there is, the closer the picks get to your taste.</li>
 </ul>
-<p>Recommendations appear only in the App; {{APP_NAME}} never sends notifications.</p>
+<p>While “Use Weather in Recommendations” is on (in Settings &gt; Weather &amp; Notifications; you can turn it off at any time) and weather is available, both also take the current weather into account and adjust slightly. Each time you open You Might Like, it tries to start with different songs from the last few times. Recommendations themselves appear only in the App and never trigger notifications; the only notifications {{APP_NAME}} sends are weather reminders you turn on yourself—see <a href="#en-weather-reminders">below</a>.</p>
 
 <h3 id="en-history">How do I view or clear my Listening Log, search history, and recognition history?</h3>
 <p>Everything is in the App’s Settings &gt; Listening Log &amp; Privacy &gt; Listening Log:</p>
@@ -163,6 +188,31 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>Clearing any of these records also deletes the Daily Picks generated from them; new picks are generated the next time you open Daily Picks.</li>
 </ul>
 <p>All of these records are stored only on your device and are excluded from iCloud and computer backups, and the oldest are deleted automatically beyond these limits: the Listening Log keeps the most recent 365 days and at most 50,000 records; search history, the last 180 days and at most 200 entries; recognition history, the last 365 days and at most 200 entries. Deleting {{APP_NAME}} deletes them too.</p>
+
+<h3 id="en-weather-location">How do I set the city for the weather, or use my current location?</h3>
+<p>Open the App’s Settings &gt; Weather &amp; Notifications &gt; Location. You can pick a city (the default, which needs no location permission), or, to have the weather follow where you are, choose “Use Current Location” and, when the system asks, allow {{APP_NAME}} to use your location while you’re using the App. If no location is set yet, the weather card on the Home screen also offers “Choose City” and “Use Current Location” buttons.</p>
+<p>With Use Current Location, the App gets only your approximate location, locates you once each time it fetches the weather, and never keeps tracking your location in the background. Without location access, it uses the city you picked. If you declined earlier and want to allow it now, open Settings &gt; Privacy &amp; Security &gt; Location Services on your iPhone or iPad, tap {{APP_NAME}}, and choose “While Using the App”. To get the weather, the location is sent to the Apple Weather service through Apple’s WeatherKit framework. {{APP_NAME}} stores the location only on your device, never sends it to us, and never uses it for tracking—see the <a href="privacy.html">Privacy Policy</a>.</p>
+
+<h3 id="en-weather-card">Why don’t I see the weather card on the Home screen?</h3>
+<p>The weather card sits above the You Might Like and Daily Picks cards on the Home screen. When the weather can’t be fetched for now (for example, with no network connection, or if the Apple Weather service is temporarily unavailable), the whole card is hidden; it comes back once the weather is available. Check your network connection, then return to the Home screen and wait a moment.</p>
+<p>If no location is set yet, the card shows no weather—only the “Choose City” and “Use Current Location” buttons; pick either one. If you chose Use Current Location but location access is off, the App uses the city you picked; if you haven’t picked one yet, pick a city or allow {{APP_NAME}} to use your location in the system Settings.</p>
+
+<h3 id="en-weather-reminders">Why didn’t a weather reminder arrive on time?</h3>
+<p>Weather reminders are all off by default. There are four kinds: precipitation, weather changes, sunset, and a morning greeting. When you turn on any kind, the App first explains which reminders it will send and how many per day at most, and asks for notification permission only after you confirm.</p>
+<p>Reminders are scheduled on your device in advance from the weather forecast and are updated through the system’s background refresh and each time you open the App. The system decides when background refresh runs, and forecasts change, so reminders may arrive early or late, or be inaccurate. Also, the App sends at most the number of reminders you set per day (1 to 3, 2 by default), sends none during quiet hours (10:00 p.m. to 8:00 a.m. by default; the morning greeting is sent at the time you choose), and sends no more than one reminder of the same kind within 6 hours. To get reminders closer to time:</p>
+<ul>
+<li>Allow {{APP_NAME}} in Settings &gt; General &gt; Background App Refresh on your iPhone or iPad. Low Power Mode pauses background refresh.</li>
+<li>Open {{APP_NAME}} regularly; each time you open it, reminders are rescheduled from the latest forecast.</li>
+<li>If no reminders arrive at all, check that notifications are allowed in Settings &gt; Notifications &gt; {{APP_NAME}}.</li>
+</ul>
+<p>{{APP_NAME}} does not use server push notifications and does not forward weather or emergency alerts. Weather reminders are not a substitute for official warnings.</p>
+
+<h3 id="en-weather-off">How do I turn off weather reminders or weather background effects?</h3>
+<ul>
+<li>Weather reminders: turn off each kind in the App’s Settings &gt; Weather &amp; Notifications, or turn off all of its notifications in Settings &gt; Notifications &gt; {{APP_NAME}} on your iPhone or iPad.</li>
+<li>Weather background effects: turn them off in Settings &gt; Appearance &gt; Weather Background Effects (they are off by default).</li>
+<li>To stop recommendations from using the weather, turn off “Use Weather in Recommendations” in Settings &gt; Weather &amp; Notifications; recommendations then work as if the weather were not considered.</li>
+</ul>
 
 <h3 id="en-subscription">Why do catalog songs say “Subscription Required”?</h3>
 <p>Songs from the Apple Music catalog can be played only with an active Apple Music subscription. Without one, you can still play songs in your library that you’ve purchased or synced to your device. Tapping the label opens Apple’s official subscription page.</p>

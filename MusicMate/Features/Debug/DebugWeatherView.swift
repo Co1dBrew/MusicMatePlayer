@@ -109,7 +109,7 @@ private struct DebugWeatherActionsSection: View {
     let reminders: WeatherReminderScheduler
     @State var testNotificationResult: String? = nil
 
-    /// 设置页的位置选择做好之前用的测试位置。
+    /// 快速切换的测试位置（不用在设置页搜索城市）。
     private static let locations = [
         WeatherLocation(displayName: "上海", latitude: 31.2304, longitude: 121.4737),
         WeatherLocation(displayName: "北京", latitude: 39.9042, longitude: 116.4074),
@@ -157,7 +157,7 @@ private struct DebugWeatherActionsSection: View {
         } header: {
             Text("操作")
         } footer: {
-            DebugWeatherFooter("测试位置在设置页的位置选择做好之前用（城市名只显示在界面上，不写日志）。立即刷新忽略 30 分钟缓存，计一次请求。“立即发一条测试通知”5 秒后发出，不受每日上限与免打扰限制，用当前情境；还没决定过通知权限时先申请。")
+            DebugWeatherFooter("测试位置用来快速切换城市，不用去设置页搜索（城市名只显示在界面上，不写日志）。立即刷新忽略 30 分钟缓存，计一次请求。“立即发一条测试通知”5 秒后发出，不受每日上限与免打扰限制，用当前情境；还没决定过通知权限时先申请。")
         }
     }
 
@@ -167,7 +167,7 @@ private struct DebugWeatherActionsSection: View {
     }
 }
 
-/// 天气提醒（FR-WX-08）：通知权限、已排未发的提醒（时间 + 类型）、立即重排；提醒设置页做好之前用“降水提醒”调试开关。
+/// 天气提醒（FR-WX-08）：通知权限、已排未发的提醒（时间 + 类型）、立即重排；“降水提醒”调试开关跳过说明页，只在调试时用。
 private struct DebugWeatherRemindersSection: View {
     let reminders: WeatherReminderScheduler
     let weather: WeatherStore
@@ -210,7 +210,7 @@ private struct DebugWeatherRemindersSection: View {
         } header: {
             Text("天气提醒")
         } footer: {
-            DebugWeatherFooter("列出本 App 加进通知中心、还没到时间的天气提醒（时间 + 类型）。提醒设置页做好之前，用“降水提醒（调试开关）”打开降水提醒（第一次会申请通知权限），再用“N 分钟后开始下雨”排一条。")
+            DebugWeatherFooter("列出本 App 加进通知中心、还没到时间的天气提醒（时间 + 类型）。正式入口在 设置 > 天气与通知 > 天气提醒（先说明再请求权限）；这里的“降水提醒（调试开关）”跳过说明页，第一次会直接申请通知权限，再用“N 分钟后开始下雨”排一条。")
         }
         .task { await reminders.refreshAuthorizationStatus() }
     }

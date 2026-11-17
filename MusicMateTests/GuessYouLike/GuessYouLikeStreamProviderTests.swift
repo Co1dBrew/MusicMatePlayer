@@ -521,11 +521,13 @@ struct GuessYouLikeStreamProviderTests {
         #expect(guess.title == "猜你喜欢")
         #expect(guess.exhaustedError == .streamExhausted)
         #expect(guess.queueNote == nil)
+        #expect(guess.queueCaption == nil)
 
         let rainy = fixture.makeProvider(scene: .rainy)
         #expect(rainy.title == "雨天")
         #expect(rainy.exhaustedError == .sceneStreamExhausted)
         #expect(rainy.queueNote == "雨天会根据天气情境和你的喜好实时挑选下一首")
+        #expect(rainy.queueCaption == "根据天气")
         #expect(PlayerErrorMessage(error: .sceneStreamExhausted).title == "暂时没有更多适合这个情境的歌")
         #expect(PlayerErrorMessage(error: .streamExhausted).title == "暂时没有更多可推荐的歌")
     }

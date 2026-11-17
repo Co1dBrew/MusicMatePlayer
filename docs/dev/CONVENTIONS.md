@@ -99,8 +99,9 @@ docs/                       文档；docs/dev/ 为开发内部文档
 
 - 日志统一走 `AppLog`；不记录歌曲名、艺人名、歌单名、资料库内容、听歌记录；只记事件类型、状态与错误码。
 - 收听日志是用户开启后才写入的独立本地存储（`ListeningLogStore`），不经过 `AppLog`；`AppLog` 里与收听日志相关的只记事件类型与错误码。
+- 不记坐标、城市名：天气与定位相关的日志只记事件类型、状态与错误码；位置只用来向 WeatherKit 取天气，城市名只显示在界面上。
 - 不引入第三方统计 SDK；Apple Music 用户数据不上传。
-- App 自己的隐私清单在 `MusicMate/Resources/PrivacyInfo.xcprivacy`（不追踪、不收集数据）：新用到需声明理由的 API（UserDefaults、文件时间戳、开机时间、磁盘空间等）时同步声明理由码；`PrivacyManifestTests` 检查清单打进了 App 包、声明与当前一致。
+- App 自己的隐私清单在 `MusicMate/Resources/PrivacyInfo.xcprivacy`：不追踪；只声明粗略位置（天气，不关联身份、只用于 App 功能）。新用到需声明理由的 API（UserDefaults、文件时间戳、开机时间、磁盘空间等）时同步声明理由码；`PrivacyManifestTests` 检查清单打进了 App 包、声明与当前一致。
 
 ## 测试
 

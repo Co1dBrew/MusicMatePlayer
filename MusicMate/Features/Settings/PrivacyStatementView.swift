@@ -74,7 +74,7 @@ nonisolated struct PrivacyStatementItem: Identifiable, Hashable, Sendable {
         PrivacyStatementItem(
             id: "diagnostics",
             title: String(localized: "诊断日志"),
-            detail: String(localized: "只有在你于“设置 > 帮助 > 诊断信息”中轻点“导出诊断日志”时才会生成，导出后由你决定发给谁。日志只记录 App 的运行情况（事件类型、状态与错误码），不含资料库内容和听歌记录。")
+            detail: String(localized: "只有在你于“设置 > 帮助 > 诊断信息”中轻点“导出诊断日志”时才会生成，导出后由你决定发给谁。日志只记录 App 的运行情况（事件类型、状态与错误码），不含资料库内容、听歌记录和位置（坐标与城市名）。")
         ),
         PrivacyStatementItem(
             id: "listeningLog",
@@ -89,7 +89,17 @@ nonisolated struct PrivacyStatementItem: Identifiable, Hashable, Sendable {
         PrivacyStatementItem(
             id: "recommendations",
             title: String(localized: "推荐与通知"),
-            detail: String(localized: "“猜你喜欢”和“每日推荐”只在 App 里显示；MusicMate 不发送通知，也不申请通知权限。两者会用你偏好的艺人名、相似艺人和最近的搜索词向 Apple Music 曲库查询歌曲，“猜你喜欢”连续播放时还会用你偏好的流派名和这次播放过的歌的艺人名（都经 Apple 的 MusicKit，与你自己搜索相同）；收听日志、搜索记录和识曲记录本身不会离开这台设备。")
+            detail: String(localized: "“猜你喜欢”和“每日推荐”在本机计算，只在 App 里显示；推荐本身不发通知、不申请通知权限，通知只有你自己打开的天气提醒（见“天气提醒”）。两者会用你偏好的艺人名、相似艺人和最近的搜索词向 Apple Music 曲库查询歌曲，“猜你喜欢”连续播放时还会用你偏好的流派名和这次播放过的歌的艺人名；“推荐参考天气”打开时（可在“设置 > 天气与通知”里关闭），还会参考当前天气稍微调整，并多用一个天气搜索词，如“雨天”（都经 Apple 的 MusicKit，与你自己搜索相同）。收听日志、搜索记录和识曲记录本身不会离开这台设备。为了每次点开都不一样，“猜你喜欢”会在本机记下最近几次开头的歌和已经放过的歌（最多 200 首），不论是否开启收听日志都会记；这份记录不进入 iCloud 或电脑备份，清除收听日志时一并清除。")
+        ),
+        PrivacyStatementItem(
+            id: "weatherAndLocation",
+            title: String(localized: "天气与位置"),
+            detail: String(localized: "首页天气、推荐参考天气和天气提醒要用到位置。在“设置 > 天气与通知 > 位置”里可以手选城市（默认，不需要定位权限），也可以使用当前位置：只申请“使用 App 期间”的定位权限、只取粗略位置，每次取天气时定位一次，不在后台持续定位；不允许定位时改用手选城市。为了取得天气，城市的坐标或粗略位置会经 Apple 的 WeatherKit 发给 Apple 天气服务，适用 Apple 的隐私政策；收听数据不会随之发送，位置也不用于追踪。本 App 没有服务器，我们接触不到你的位置。位置只保存在本机：手选的城市，以及最近一次在 App 里取得的粗略位置（供后台更新天气提醒，不进入 iCloud 或电脑备份，改位置时删除）；天气结果也只缓存在本机，不进入备份。App 里显示天气的地方都附有 Apple 天气标识和法律说明链接。")
+        ),
+        PrivacyStatementItem(
+            id: "weatherReminders",
+            title: String(localized: "天气提醒"),
+            detail: String(localized: "天气提醒是本地通知，降水、天气变化、日落和早晨问候四类默认全部关闭。打开任一类时，App 会先说明会发哪些提醒、每天最多几条，你确认后才请求系统通知权限。提醒在这台设备上按天气预报提前排好，借助系统后台刷新和每次打开 App 时更新，可能提前、推迟或不准确；每天最多 2 条（可改为 1 到 3 条），默认 22:00 到次日 8:00 不发（早晨问候按你选的时间发），同一类 6 小时内不重复。本 App 不做服务器推送，也不转发气象预警。你可以随时在“设置 > 天气与通知”里关闭，或在系统设置里关闭本 App 的通知。")
         ),
         PrivacyStatementItem(
             id: "naturalSelection",

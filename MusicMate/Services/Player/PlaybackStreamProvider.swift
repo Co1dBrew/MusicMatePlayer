@@ -26,11 +26,14 @@ protocol PlaybackStreamProvider: AnyObject {
     var exhaustedError: PlayerError { get }
     /// 队列页的说明（经 `PlaybackStreamInfo.queueNote`）；默认 nil，即“<名称>会根据你的喜好实时挑选下一首”。
     var queueNote: String? { get }
+    /// 队列页标题上方的小字（经 `PlaybackStreamInfo.queueCaption`）；默认 nil，即“个性化推荐”。
+    var queueCaption: String? { get }
 }
 
 extension PlaybackStreamProvider {
     var exhaustedError: PlayerError { .streamExhausted }
     var queueNote: String? { nil }
+    var queueCaption: String? { nil }
 }
 
 /// 正在播放的个性化流（`PlayerCoordinator.currentStream`，界面用）。
@@ -41,4 +44,6 @@ nonisolated struct PlaybackStreamInfo: Hashable, Sendable {
     var isFetchingNext: Bool
     /// 队列页的说明（`PlaybackStreamProvider.queueNote`）；nil 时用“<名称>会根据你的喜好实时挑选下一首”。
     var queueNote: String? = nil
+    /// 队列页标题上方的小字（`PlaybackStreamProvider.queueCaption`）；nil 时用“个性化推荐”。
+    var queueCaption: String? = nil
 }
