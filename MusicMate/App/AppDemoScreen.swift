@@ -50,6 +50,9 @@ import MusicMateCore
 /// - `widgetPreview[:<类别>[:night]]`（类别同 `weatherHome`，省略为 `light-rain`）/ `widgetPreview:noLocation`：模拟天气（同 `weatherHome`，不准备队列），
 ///   App 照常发布给小组件后盖上小组件预览页（`WeatherWidgetPreviewScreen`：四种尺寸按真实大小排开，读 App Group 里刚写的文件）
 /// - `weatherMusic`：同 `weatherHome:light-rain`，再推入“天气与音乐”页（`HomeView` 读取）
+/// - `weatherRecap[:insufficient]`：假数据 + 模拟天气（同 `weatherMusic`，不准备队列），清空收听日志后写入天气回顾的示例记录
+///   （`WeatherRecapSampleGenerator`：本月 8 天、5 种情境；`insufficient` 只写 3 天，显示“还差 2 天”），HomeView 推入“天气与音乐”，
+///   该页再推入“天气回顾”（`WeatherMusicView` 读取）
 /// - `weatherSettings`：模拟天气（白天小雨、上海），切到设置标签并推入“天气与通知”（`router.openSettings(.weather)`）
 /// - `weatherReminderConsent`：同 `weatherSettings`，推入后再弹出打开降水提醒前的说明 sheet（`WeatherReminderConsentModel.presentExplanationForDemo(_:)`）
 /// - `dailyRecommendations[:offline|notSubscribed]`：假数据，写入与 `guessYouLike` 相同的示例信号，删掉每日推荐缓存后推入
@@ -105,6 +108,8 @@ enum AppDemoScreen: Equatable {
     case weatherEffect(WeatherDemoCondition)
     /// `weatherMusic`：“天气与音乐”页。
     case weatherMusic
+    /// `weatherRecap[:insufficient]`：“天气与音乐” > “天气回顾”（示例记录够 / 不够 5 天）。
+    case weatherRecap(insufficient: Bool)
     /// `widgetPreview[:<类别>[:night]]`；nil 为 `widgetPreview:noLocation`。
     case widgetPreview(WeatherDemoCondition?)
     /// `weatherSettings`：设置 > 天气与通知。
@@ -232,6 +237,8 @@ enum AppDemoScreen: Equatable {
         case "addToPlaylist": return .addToPlaylist
         case "duplicates": return .duplicates
         case "weatherMusic": return .weatherMusic
+        case "weatherRecap": return .weatherRecap(insufficient: false)
+        case "weatherRecap:insufficient": return .weatherRecap(insufficient: true)
         case "weatherSettings": return .weatherSettings
         case "weatherReminderConsent": return .weatherReminderConsent
         case "guessYouLike": return .guessYouLike

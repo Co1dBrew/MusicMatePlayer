@@ -92,8 +92,9 @@ struct HomeView: View {
                 await environment.prepareDailyRecommendationsDemo(mode, weather: weather)
                 demoDestination = .dailyRecommendations
             }
-        case .weatherMusic?:
-            // 模拟天气由 RootView 设好（`prepareWeatherDemo(_:)`）；页面随天气取到而更新，这里直接推入。
+        case .weatherMusic?, .weatherRecap?:
+            // 模拟天气由 RootView 设好（`prepareWeatherDemo(_:)`）；页面随天气取到而更新，这里直接推入
+            // （`weatherRecap` 时再由“天气与音乐”页推入“天气回顾”）。
             demoDestination = .weatherMusic
         default:
             break

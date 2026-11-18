@@ -6,7 +6,7 @@ import SwiftUI
 /// - 未来 12 小时（``WeatherHourlyStrip``，横向）：时间、天气图标（按类别与昼夜）、温度；没有天气时不显示；
 /// - 按情境播放：全部 11 个 `WeatherScene`，不管当前天气都能手选，点了 `startWeatherSceneStream(scene)`；当前情境描边并标“现在的天气”；
 /// - 天气设置：`router.openSettings(.weather)`（切到设置标签推入“天气与通知”）。
-/// 天气回顾入口（FR-WX-12）后续加在情境与天气设置之间。
+/// - 天气回顾（FR-WX-12）：情境与天气设置之间的一行，推入 ``WeatherRecapView``（本月各情境下有收听的天数、最常听的歌与艺人、亮点条目）。
 struct WeatherMusicView: View {
     @Environment(WeatherStore.self) private var weather
     @Environment(AppEnvironment.self) private var environment
@@ -15,6 +15,11 @@ struct WeatherMusicView: View {
     @State private var starter = GuessYouLikeStarter()
     /// 正在开播的情境（显示小进度）。
     @State private var startingScene: WeatherScene?
+    #if DEBUG_PANEL
+    /// `-MMDemoScreen weatherRecap[:insufficient]`：本页第一次出现时再推入“天气回顾”。
+    @State private var showsDemoRecap = false
+    @State private var didApplyDemoScreen = false
+    #endif
 
     var body: some View {
         ScrollView {
@@ -28,8 +33,11 @@ struct WeatherMusicView: View {
                     }
                 }
                 scenesSection
-                settingsEntry
-                    .padding(.horizontal)
+                VStack(spacing: 12) {
+                    recapEntry
+                    settingsEntry
+                }
+                .padding(.horizontal)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 12)
@@ -37,6 +45,17 @@ struct WeatherMusicView: View {
         }
         .themedBackground()
         .navigationTitle(Text("天气与音乐"))
+        #if DEBUG_PANEL
+        .navigationDestination(isPresented: $showsDemoRecap) {
+            WeatherRecapView(environment: environment)
+                .extendsToDockedPlayer()
+        }
+        .onAppear {
+            guard !didApplyDemoScreen else { return }
+            didApplyDemoScreen = true
+            if case .weatherRecap? = AppDemoScreen.fromLaunchArguments() { showsDemoRecap = true }
+        }
+        #endif
     }
 
     // MARK: 顶部
@@ -194,6 +213,38 @@ struct WeatherMusicView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: isCurrent ? String(localized: "\(scene.displayName)，现在的天气") : scene.displayName))
         .accessibilityHint(Text("按这个情境连续播放"))
+    }
+
+    // MARK: 天气回顾
+
+    private var recapEntry: some View {
+        NavigationLink {
+            WeatherRecapView(environment: environment)
+                .extendsToDockedPlayer()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "calendar")
+                    .foregroundStyle(theme.colors.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("天气回顾")
+                        .foregroundStyle(theme.colors.textPrimary)
+                    Text("这个月各种天气里你都听了什么")
+                        .themedFont(.footnote)
+                        .foregroundStyle(theme.colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .themedFont(.footnote, weight: .semibold)
+                    .foregroundStyle(theme.colors.textSecondary)
+            }
+            .themedFont(.body)
+            .frame(maxWidth: .infinity, minHeight: ThemeMetrics.minimumHitSize, alignment: .leading)
+            .themedCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text("查看本月在各种天气里的收听回顾"))
     }
 
     // MARK: 天气设置

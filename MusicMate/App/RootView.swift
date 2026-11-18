@@ -165,6 +165,12 @@ struct RootView: View {
             router.selectedTab = .home
             await environment.loadDemoQueue()
             await environment.prepareWeatherDemo(.demoDefault)
+        case let .weatherRecap(insufficient)?:
+            // 假数据 + 模拟天气（同 `weatherMusic`，不准备队列），清空后写入天气回顾的示例记录（会开启记录）。“天气与音乐”页由
+            // HomeView 推入、“天气回顾”再由该页推入（都读取启动参数）；先推入也不要紧，记录写完后回顾页随记录器的 changeToken 重新统计。
+            router.forcedRootScreen = .main
+            router.selectedTab = .home
+            await environment.prepareWeatherRecapDemo(insufficient: insufficient)
         case .weatherSettings?:
             // 模拟天气（白天小雨、测试城市），切到设置标签并推入“天气与通知”（设置根视图的 `.pendingSettingsRoute()` 推入）。
             router.forcedRootScreen = .main
