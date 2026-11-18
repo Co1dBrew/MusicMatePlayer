@@ -55,6 +55,9 @@ import MusicMateCore
 ///   该页再推入“天气回顾”（`WeatherMusicView` 读取）
 /// - `weatherSettings`：模拟天气（白天小雨、上海），切到设置标签并推入“天气与通知”（`router.openSettings(.weather)`）
 /// - `weatherReminderConsent`：同 `weatherSettings`，推入后再弹出打开降水提醒前的说明 sheet（`WeatherReminderConsentModel.presentExplanationForDemo(_:)`）
+/// - `icloudSync[:on|:unavailable]`：切到设置标签并推入“iCloud 同步”（`router.openSettings(.iCloudSync)`）。只在模拟器调试包有效
+///   （改的是假同步传输，`AppEnvironment.prepareICloudSyncDemo(_:)`）：默认关闭同步、账户可用；`on` 打开并同步完（状态行
+///   “上次同步：今天 …”）；`unavailable` 关闭并模拟未登录 iCloud（页面出现时查账户，开关禁用、显示原因）
 /// - `dailyRecommendations[:offline|notSubscribed]`：假数据，写入与 `guessYouLike` 相同的示例信号，删掉每日推荐缓存后推入
 ///   每日推荐页（`AppEnvironment.prepareDailyRecommendationsDemo(_:)`，`HomeView` 做完再推入，页面当场生成今天的推荐）；
 ///   `offline` 让曲库取歌都按网络错误失败（`MockMusicRepository.catalogMode`）→ 只推资料库 + 离线说明；
@@ -116,11 +119,20 @@ enum AppDemoScreen: Equatable {
     case weatherSettings
     /// `weatherReminderConsent`：天气与通知 + 打开提醒前的说明。
     case weatherReminderConsent
+    /// `icloudSync[:on|:unavailable]`：设置 > iCloud 同步（关闭 / 已同步 / 未登录 iCloud）。
+    case iCloudSync(ICloudSyncDemoState)
     /// 自然语言选曲面板；`review` 为 true 时自动生成并停在审核页；`weather` 为 true 时先换成模拟天气、预填说当前天气的描述（也自动生成）。
     case naturalSelection(review: Bool, weather: Bool = false)
     /// “开启个性化推荐”邀请（值同 `PersonalizationInvitePolicy.LaunchOverride.demoScreenValue`）。
     case personalizationInvite
     case theme(ThemeDemoScreen)
+
+    /// `icloudSync` 截图钩子的同步状态：关闭（账户可用）/ 打开并已同步 / 关闭且未登录 iCloud。
+    enum ICloudSyncDemoState: Equatable {
+        case off
+        case on
+        case unavailable
+    }
 
     static let searchPrefix = "search:"
     static let libraryPrefix = "library:"
@@ -241,6 +253,9 @@ enum AppDemoScreen: Equatable {
         case "weatherRecap:insufficient": return .weatherRecap(insufficient: true)
         case "weatherSettings": return .weatherSettings
         case "weatherReminderConsent": return .weatherReminderConsent
+        case "icloudSync": return .iCloudSync(.off)
+        case "icloudSync:on": return .iCloudSync(.on)
+        case "icloudSync:unavailable": return .iCloudSync(.unavailable)
         case "guessYouLike": return .guessYouLike
         case "guessYouLikeStream": return .guessYouLikeStream()
         case "guessYouLikeStream:" + nowPlayingQueueSuffix: return .guessYouLikeStream(showsQueue: true)
@@ -514,6 +529,23 @@ extension AppEnvironment {
             await weather.refresh(force: true)
         }
         try? store.remove(forKey: .dailyRecommendations)
+    }
+
+    /// `-MMDemoScreen icloudSync[:on|:unavailable]`：先关闭同步，再按状态设好假同步传输的账户（`off` 可用；`on` 可用并打开同步，
+    /// 同步完后状态行显示刚才的时间；`unavailable` 未登录 iCloud，页面出现时查账户后开关禁用）。真机构建没有假传输，什么也不改。
+    func prepareICloudSyncDemo(_ state: AppDemoScreen.ICloudSyncDemoState) async {
+        guard let mock = mockSyncTransport else { return }
+        sync.disable()
+        mock.isOffline = false
+        switch state {
+        case .off:
+            mock.accountStatus = .available
+        case .on:
+            mock.accountStatus = .available
+            await sync.enable()
+        case .unavailable:
+            mock.accountStatus = .unavailable(.noAccount)
+        }
     }
 }
 #endif

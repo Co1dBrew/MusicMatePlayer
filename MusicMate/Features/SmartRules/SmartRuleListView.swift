@@ -69,7 +69,7 @@ struct SmartRuleListView: View {
                 Button("删除", role: .destructive) { _ = model?.delete(rule) }
                 Button("取消", role: .cancel) {}
             } message: { _ in
-                Text("规则只保存在本机，删除后它的同步记录一并清除。已同步的 Apple Music 歌单会留在资料库，如需删除请在“音乐”App 中操作。")
+                Text("规则保存在本机（开启 iCloud 同步时存到你自己的 iCloud），删除后它的同步记录一并清除。已同步的 Apple Music 歌单会留在资料库，如需删除请在“音乐”App 中操作。")
             }
             .alert(
                 Text("无法删除"),

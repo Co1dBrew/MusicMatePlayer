@@ -3,7 +3,7 @@ import SwiftUI
 
 /// “设置”标签的根视图（外层 NavigationStack 由 `MainTabView` 提供）。不需要音乐权限，未授权也能用。
 /// 分组：Apple Music（授权与订阅）、外观（主题、App 图标、外观模式、天气背景效果）、Pro（状态、购买、恢复购买）、
-/// 收听日志与隐私（收听日志，行尾显示已开启 / 已关闭）、存储与缓存、帮助（使用帮助、诊断信息）、关于（版本、隐私说明）。
+/// iCloud（iCloud 同步，行尾显示关闭 / 已开启 / 同步中 / 不可用）、收听日志与隐私（收听日志，行尾显示已开启 / 已关闭）、存储与缓存、帮助（使用帮助、诊断信息）、关于（版本、隐私说明）。
 /// Pro 状态只影响 Pro 分组自身的显示，播放相关功能不受影响。
 /// DEBUG_PANEL 构建里版本号行 3 秒内连点 7 次进入调试面板；Release 构建里没有任何点按处理（编译期排除）。
 struct SettingsView: View {
@@ -35,6 +35,7 @@ struct SettingsView: View {
             proSection
             favoritesSection
             weatherSection
+            iCloudSection
             listeningLogSection
             storageSection
             helpSection
@@ -256,6 +257,27 @@ struct SettingsView: View {
         }
     }
 
+    /// iCloud（FR-SYNC-01）：“iCloud 同步”经路由推入（`.pendingSettingsRoute()`，截图钩子 `icloudSync` 也经这里），
+    /// 行尾显示关闭 / 已开启 / 同步中 / 不可用（`ICloudSyncText.summary`）。
+    private var iCloudSection: some View {
+        Section {
+            Button {
+                router.openSettings(.iCloudSync)
+            } label: {
+                SettingsNavigationLabel(
+                    "iCloud 同步",
+                    systemImage: "icloud",
+                    detail: ICloudSyncText.summary(environment.sync.status),
+                    showsChevron: true
+                )
+            }
+            .accessibilityHint(Text("打开 iCloud 同步设置"))
+            .themedListRowBackground()
+        } header: {
+            Text("iCloud")
+        }
+    }
+
     private var listeningLogSection: some View {
         Section {
             NavigationLink {
@@ -272,7 +294,7 @@ struct SettingsView: View {
         } header: {
             Text("收听日志与隐私")
         } footer: {
-            sectionFooter("收听日志默认关闭；开启后只保存在本机，不会上传，可随时关闭或清除。")
+            sectionFooter("收听日志默认关闭；开启后保存在本机（开启 iCloud 同步时存到你自己的 iCloud），不会上传给开发者，可随时关闭或清除。")
         }
     }
 
@@ -340,7 +362,7 @@ struct SettingsView: View {
         Section {
             versionRow
             Label {
-                Text("资料库与听歌数据只在本机处理，不会上传或出售。")
+                Text("资料库与听歌数据在本机处理（开启 iCloud 同步时存到你自己的 iCloud），不会上传给开发者或出售。")
             } icon: {
                 Image(systemName: "lock.shield")
             }

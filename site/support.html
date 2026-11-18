@@ -68,7 +68,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 
 <h3 id="zh-picks">“猜你喜欢”和“每日推荐”是怎么来的？为什么推荐得不准？</h3>
 <p>两者都在你的设备上计算，参考的是你的收藏和 MusicMate 歌单、资料库里的播放次数和最近加入的内容，以及（开启时的）收听日志和搜索、识曲记录。首页“最近播放”上方和“为你推荐”页顶部都有“猜你喜欢”“每日推荐”两张卡片。轻点“猜你喜欢”会直接连续播放，不列出歌单：下一首在播放中按你的喜好现场挑选（订阅 Apple Music 时也会从曲库补充），很快跳过的艺人这次会少推。</p>
-<p>“每日推荐”每天（按设备上的日期）生成一次，约 30 首，只含能直接播放的歌，每首都附一句推荐理由；当天再打开还是这一份，第二天打开时换成新的。其中约四成来自你的资料库，其余来自 Apple Music 曲库：App 会用你偏好的艺人、相似艺人、最近的搜索词和识曲识别出的艺人去曲库找热门歌，并展开 Apple Music 为你推荐的专辑和歌单，还没有这些记录时参考排行榜。这些查询经 Apple 的 MusicKit 发给 Apple，和你自己搜索一样；收听日志、搜索记录和识曲记录本身不会离开设备，详见<a href="privacy.html">隐私政策</a>。未订阅 Apple Music 或没有网络时，只从资料库里挑歌，页面上会说明。</p>
+<p>“每日推荐”每天（按设备上的日期）生成一次，约 30 首，只含能直接播放的歌，每首都附一句推荐理由；当天再打开还是这一份，第二天打开时换成新的。其中约四成来自你的资料库，其余来自 Apple Music 曲库：App 会用你偏好的艺人、相似艺人、最近的搜索词和识曲识别出的艺人去曲库找热门歌，并展开 Apple Music 为你推荐的专辑和歌单，还没有这些记录时参考排行榜。这些查询经 Apple 的 MusicKit 发给 Apple，和你自己搜索一样；收听日志、搜索记录和识曲记录本身不会发给 Apple Music 或我们（打开“iCloud 同步”时只同步到你自己的 iCloud），详见<a href="privacy.html">隐私政策</a>。未订阅 Apple Music 或没有网络时，只从资料库里挑歌，页面上会说明。</p>
 <p>推荐不准，通常是因为记录还少。可以：</p>
 <ul>
 <li>在“设置 &gt; 收听日志与隐私 &gt; 收听日志”中打开“记录收听日志”和“记录搜索与识曲记录”（首次启动时的“开启个性化推荐”里选“开启”，也会同时打开这两项）。</li>
@@ -84,7 +84,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>关闭“记录收听日志”或“记录搜索与识曲记录”只会停止记录，已有记录会保留，需要时请另外清除。</li>
 <li>清除任一类记录时，会一并删除由这些记录生成的“每日推荐”，下次打开时重新生成。</li>
 </ul>
-<p>这些记录都只保存在本机，不会进入 iCloud 或电脑备份，超出上限时自动删除最早的：收听日志保留最近 365 天、最多 5 万条；搜索记录保留最近 180 天、最多 200 条；识曲记录保留最近 365 天、最多 200 条。删除 {{APP_NAME}} 也会一并删除。</p>
+<p>这些记录都保存在本机，不会进入 iCloud 或电脑备份（打开“iCloud 同步”时会同步到你自己的 iCloud，这时清除对所有设备生效），超出上限时自动删除最早的：收听日志保留最近 365 天、最多 5 万条；搜索记录保留最近 180 天、最多 200 条；识曲记录保留最近 365 天、最多 200 条。删除 {{APP_NAME}} 会一并删除本机的记录，iCloud 中的数据可以在“设置 &gt; iCloud 同步”中删除。</p>
 
 <h3 id="zh-weather-location">怎样设置天气的城市，或改用当前位置？</h3>
 <p>打开 App 内“设置 &gt; 天气与通知 &gt; 位置”：可以手选城市（默认，不需要定位权限）；想让天气跟着你所在的地方变，选“使用当前位置”，并在系统弹出的请求中允许 {{APP_NAME}} 在使用 App 期间使用位置。还没设置位置时，首页天气卡片上也有“选择城市”和“使用当前位置”两个按钮。</p>
@@ -162,6 +162,17 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>换了设备或重新安装后，打开“设置 &gt; Pro”，轻点“恢复购买”（Pro 页面里也有这个按钮）。请确认 App Store 登录的是当初购买 Pro 时使用的 Apple 账户。</p>
 <p>恢复失败时，请检查网络和 App Store 的登录状态后重试；仍有问题请联系我们。购买和退款都由 Apple 处理，如需退款，请前往 Apple 的 <a href="https://reportaproblem.apple.com/">reportaproblem.apple.com</a> 申请。</p>
 
+<h3 id="zh-icloud-sync">怎样在设备之间同步歌单和收听记录？</h3>
+<p>在每台设备上打开 App 内“设置 &gt; iCloud 同步”，打开“iCloud 同步”（默认关闭，打开前会先说明）。这些设备要登录同一个 Apple 账户并登录 iCloud；没有登录 iCloud、iCloud 储存空间不足或 iCloud 受限时，开关不可用，页面会说明原因。</p>
+<p>会同步：MusicMate 歌单（含快速收藏歌单的选择）、智能歌单规则及同步到 Apple Music 的记录、收听日志（含天气）、搜索与识曲记录、设置（个性化开关、天气位置与提醒、外观），以及“猜你喜欢”的记忆。后打开同步的设备会改用 iCloud 里已有的设置。不会同步：播放队列与进度、每日推荐（每台设备各自生成）、导入的主题包（只同步当前主题的名字，另一台没有这个主题时保持原主题）；Pro 购买请用“恢复购买”通过 App Store 恢复。</p>
+<p>两台设备上同一首歌对不上时，歌单里的这一条会保留，显示“不可播放”。</p>
+
+<h3 id="zh-icloud-sync-off">关闭 iCloud 同步会删除数据吗？</h3>
+<p>不会。关闭只停止同步，这台设备上的数据和 iCloud 中已有的数据都保留，之后再打开会接着同步。想删除 iCloud 里的数据，在“设置 &gt; iCloud 同步”中轻点“删除 iCloud 中的数据”：它会删除 {{APP_NAME}} 存在 iCloud 里的全部数据，所有设备都会关闭同步，各设备上的数据不受影响。另外，开着同步时清除收听日志、搜索记录或识曲记录，会在所有设备上一起清除。</p>
+
+<h3 id="zh-icloud-privacy">开发者能看到我同步的数据吗？</h3>
+<p>看不到。同步的数据存在你自己的 iCloud 私有数据库里（Apple 的 CloudKit），只有登录你的 Apple 账户的设备上的 {{APP_NAME}} 能读取；开发者无法读取，{{APP_NAME}} 也没有自己的服务器。这些数据占用你的 iCloud 储存空间。导出的诊断日志只记录同步的错误码和数量，不含同步的内容。详见<a href="privacy.html">隐私政策</a>第 7 节。</p>
+
 <h2 id="zh-contact">联系我们</h2>
 <div class="contact">
 <p>邮箱：<a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>（{{DEVELOPER_NAME}}）</p>
@@ -201,7 +212,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 
 <h3 id="en-picks">Where do You Might Like and Daily Picks come from, and why don’t they match my taste?</h3>
 <p>Both are computed on your device from your favorites and MusicMate playlists, play counts and recently added items in your library, and—when turned on—your Listening Log and search and recognition history. You Might Like and Daily Picks each have a card on the Home screen and at the top of the For You page. Tapping You Might Like starts continuous playback right away, without a list: each next song is picked while you listen, based on your taste (with an Apple Music subscription, catalog songs are added too), and artists you skip quickly come up less for the rest of that session.</p>
-<p>Daily Picks is generated once a day (by your device’s date) with about 30 songs, all of which can be played directly, each with a one-line reason; you’ll see the same picks for the rest of that day, and new ones when you open it the next day. About 40% come from your library and the rest from the Apple Music catalog: the App looks up popular songs by artists you favor, similar artists, your recent search terms, and artists identified by music recognition, and expands albums and playlists from Apple Music’s recommendations for you; with no history yet, it uses the charts. These queries go to Apple through MusicKit, just like a search you type; your Listening Log, search history, and recognition history themselves never leave your device—see the <a href="privacy.html">Privacy Policy</a>. Without an Apple Music subscription or a network connection, Daily Picks uses only your library and tells you so.</p>
+<p>Daily Picks is generated once a day (by your device’s date) with about 30 songs, all of which can be played directly, each with a one-line reason; you’ll see the same picks for the rest of that day, and new ones when you open it the next day. About 40% come from your library and the rest from the Apple Music catalog: the App looks up popular songs by artists you favor, similar artists, your recent search terms, and artists identified by music recognition, and expands albums and playlists from Apple Music’s recommendations for you; with no history yet, it uses the charts. These queries go to Apple through MusicKit, just like a search you type; your Listening Log, search history, and recognition history themselves are never sent to Apple Music or to us (with iCloud Sync on, they sync only to your own iCloud)—see the <a href="privacy.html">Privacy Policy</a>. Without an Apple Music subscription or a network connection, Daily Picks uses only your library and tells you so.</p>
 <p>If the picks don’t feel right, there usually isn’t enough history yet. You can:</p>
 <ul>
 <li>Turn on “Record Listening Log” and “Record Search &amp; Recognition History” in Settings &gt; Listening Log &amp; Privacy &gt; Listening Log. (Choosing “Turn On” in the “Turn On Personalized Recommendations” prompt on first launch turns on both.)</li>
@@ -217,7 +228,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>Turning off “Record Listening Log” or “Record Search &amp; Recognition History” only stops recording. Existing records are kept until you clear them.</li>
 <li>Clearing any of these records also deletes the Daily Picks generated from them; new picks are generated the next time you open Daily Picks.</li>
 </ul>
-<p>All of these records are stored only on your device and are excluded from iCloud and computer backups, and the oldest are deleted automatically beyond these limits: the Listening Log keeps the most recent 365 days and at most 50,000 records; search history, the last 180 days and at most 200 entries; recognition history, the last 365 days and at most 200 entries. Deleting {{APP_NAME}} deletes them too.</p>
+<p>All of these records are stored on your device and are excluded from iCloud and computer backups (with iCloud Sync on, they also sync to your own iCloud, and clearing takes effect on all your devices), and the oldest are deleted automatically beyond these limits: the Listening Log keeps the most recent 365 days and at most 50,000 records; search history, the last 180 days and at most 200 entries; recognition history, the last 365 days and at most 200 entries. Deleting {{APP_NAME}} deletes them from your device; data already in iCloud can be deleted in Settings &gt; iCloud Sync.</p>
 
 <h3 id="en-weather-location">How do I set the city for the weather, or use my current location?</h3>
 <p>Open the App’s Settings &gt; Weather &amp; Notifications &gt; Location. You can pick a city (the default, which needs no location permission), or, to have the weather follow where you are, choose “Use Current Location” and, when the system asks, allow {{APP_NAME}} to use your location while you’re using the App. If no location is set yet, the weather card on the Home screen also offers “Choose City” and “Use Current Location” buttons.</p>
@@ -294,6 +305,17 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <h3 id="en-restore">How do I restore my purchase?</h3>
 <p>After switching devices or reinstalling, open Settings &gt; Pro and tap “Restore Purchases” (the button is also on the Pro screen). Make sure the App Store is signed in with the same Apple Account you used to buy Pro.</p>
 <p>If restoring fails, check your network connection and App Store sign-in, then try again; if it still fails, contact us. Purchases and refunds are handled by Apple—to request a refund, visit <a href="https://reportaproblem.apple.com/">reportaproblem.apple.com</a>.</p>
+
+<h3 id="en-icloud-sync">How do I sync playlists and listening history between devices?</h3>
+<p>On each device, open Settings &gt; iCloud Sync in the App and turn on “iCloud Sync” (iCloud 同步; off by default, and the App explains it before turning it on). The devices must be signed in to iCloud with the same Apple Account. If a device is not signed in to iCloud, its iCloud storage is full, or iCloud is restricted, the switch is unavailable and the screen explains why.</p>
+<p>Synced: MusicMate playlists (including which playlist quick favorites go to), Smart Playlist rules and their records of syncing to Apple Music, the Listening Log (including weather), search and recognition history, settings (personalization switches, weather location and reminders, appearance), and what You Might Like remembers. A device that turns on sync later switches to the settings already in iCloud. Not synced: the playback queue and position, Daily Picks (each device generates its own), and imported theme packages (only the name of the current theme syncs; a device without that theme keeps its current one). Restore Pro purchases through the App Store with “Restore Purchases”.</p>
+<p>If the same song cannot be matched on both devices, the playlist entry is kept and shown as “Not Playable” (不可播放).</p>
+
+<h3 id="en-icloud-sync-off">Does turning off iCloud Sync delete my data?</h3>
+<p>No. Turning it off only stops syncing; the data on this device and the data already in iCloud are both kept, and syncing picks up again when you turn it back on. To delete the data in iCloud, tap “Delete Data from iCloud” (删除 iCloud 中的数据) in Settings &gt; iCloud Sync: it deletes everything {{APP_NAME}} has stored in iCloud and turns off syncing on all your devices; the data on each device is not affected. While sync is on, clearing your Listening Log, search history, or recognition history clears it on all your devices.</p>
+
+<h3 id="en-icloud-privacy">Can the developer see my synced data?</h3>
+<p>No. Synced data is stored in your own iCloud private database (Apple’s CloudKit), which only {{APP_NAME}} on devices signed in to your Apple Account can read; the developer cannot read it, and {{APP_NAME}} has no server of its own. The data uses your iCloud storage. Exported diagnostic logs record only sync error codes and counts, never the synced content. See section 7 of the <a href="privacy.html">Privacy Policy</a>.</p>
 
 <h2 id="en-contact">Contact us</h2>
 <div class="contact">

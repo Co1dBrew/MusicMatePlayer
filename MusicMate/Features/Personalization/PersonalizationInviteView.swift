@@ -53,7 +53,7 @@ struct PersonalizationInviteView: View {
             }
             .multilineTextAlignment(.center)
             VStack(alignment: .leading, spacing: 18) {
-                point(systemImage: "lock.shield", text: "记录只保存在本机，不会上传或出售")
+                point(systemImage: "lock.shield", text: "记录保存在本机，开启 iCloud 同步时存到你自己的 iCloud，开发者看不到，也不会出售")
                 point(systemImage: "bell.slash", text: "推荐只在 App 里显示，不会发送通知")
                 point(systemImage: "gearshape", text: "随时可以在 设置 > 收听日志与隐私 中关闭或清除")
             }

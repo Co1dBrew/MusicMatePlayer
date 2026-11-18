@@ -15,6 +15,7 @@ struct PrivacyManifestTests {
         #expect((plist["NSPrivacyTrackingDomains"] as? [Any])?.isEmpty == true)
 
         let collected = try #require(plist["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+        // 1.4 iCloud 同步只存进用户自己的 iCloud 私有数据库、开发者读不到，不算“收集”，不加数据类型。
         #expect(collected.count == 1)
         let location = try #require(collected.first)
         #expect(location["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataTypeCoarseLocation")
@@ -34,12 +35,13 @@ struct PrivacyManifestTests {
         ])
     }
 
-    /// 隐私说明页覆盖约定的几项（访问的数据、本机处理、无广告与统计、诊断日志、收听日志、自然语言选曲、导入主题），且不含任何网址。
+    /// 隐私说明页覆盖约定的几项（访问的数据、本机处理、无广告与统计、诊断日志、收听日志、自然语言选曲、导入主题、iCloud 同步），且不含任何网址。
     @Test func privacyStatementCoversRequiredTopicsWithoutURLs() {
         let ids = Set(PrivacyStatementItem.all.map(\.id))
         #expect(ids.isSuperset(of: [
             "access", "local", "ads", "diagnostics", "listeningLog", "searchAndRecognitionHistory", "recommendations",
             "naturalSelection", "themes", "recognition", "localPlaylists", "weatherAndLocation", "weatherReminders",
+            "iCloudSync",
         ]))
         let recognition = PrivacyStatementItem.all.first { $0.id == "recognition" }
         #expect(recognition?.detail.contains("麦克风") == true)
@@ -53,9 +55,9 @@ struct PrivacyManifestTests {
         #expect(listeningLog?.detail.contains("不包括收听记录") == true)
         let signals = PrivacyStatementItem.all.first { $0.id == "searchAndRecognitionHistory" }
         #expect(signals?.detail.contains("默认关闭") == true)
-        #expect(signals?.detail.contains("只保存在本机") == true)
+        #expect(signals?.detail.contains("保存在本机") == true)
         let recommendations = PrivacyStatementItem.all.first { $0.id == "recommendations" }
-        #expect(recommendations?.detail.contains("不会离开这台设备") == true)
+        #expect(recommendations?.detail.contains("不会发给 Apple Music 或我们") == true)
         // 1.4：位置经 WeatherKit 发给 Apple 天气服务、不用于追踪；天气提醒默认关闭，先说明再请求通知权限。
         let weather = PrivacyStatementItem.all.first { $0.id == "weatherAndLocation" }
         #expect(weather?.detail.contains("WeatherKit") == true)
@@ -73,6 +75,20 @@ struct PrivacyManifestTests {
         #expect(widgets?.detail.contains("不含位置坐标或城市名") == true)
         #expect(widgets?.detail.contains("不联网、不定位") == true)
         #expect(widgets?.detail.contains("只收到你选的操作和情境") == true)
+        // 1.4 iCloud 同步：默认关闭、存在用户自己的 iCloud、开发者读不到；关闭只停止同步，可删除 iCloud 中的数据。
+        // 原来写“只保存在本机 / 不会离开这台设备”的条目都补了“打开 iCloud 同步时……”（导入的主题包不同步，仍只在本机）。
+        let sync = PrivacyStatementItem.all.first { $0.id == "iCloudSync" }
+        #expect(sync?.detail.contains("默认关闭") == true)
+        #expect(sync?.detail.contains("设置 > iCloud 同步") == true)
+        #expect(sync?.detail.contains("开发者无法读取") == true)
+        #expect(sync?.detail.contains("本机数据和 iCloud 中已有的数据都保留") == true)
+        #expect(sync?.detail.contains("删除 iCloud 中的数据") == true)
+        #expect(sync?.detail.contains("不含同步的内容") == true)
+        for id in ["local", "listeningLog", "searchAndRecognitionHistory", "recommendations", "weatherAndLocation", "localPlaylists", "themes"] {
+            let detail = PrivacyStatementItem.all.first { $0.id == id }?.detail ?? ""
+            #expect(detail.contains("iCloud 同步"), "\(id)")
+            #expect(!detail.contains("不会离开这台设备") && !detail.contains("不会上传、同步"), "\(id)")
+        }
         for item in PrivacyStatementItem.all {
             #expect(!item.title.isEmpty && !item.detail.isEmpty, "\(item.id)")
             #expect(!item.detail.contains("http") && !item.detail.contains("www."), "\(item.id)")

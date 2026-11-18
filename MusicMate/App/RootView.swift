@@ -183,6 +183,11 @@ struct RootView: View {
             router.openSettings(.weather)
             try? await Task.sleep(for: .milliseconds(800))
             environment.weatherReminderConsent.presentExplanationForDemo(.precipitation)
+        case .iCloudSync(let state)?:
+            // 设好假同步传输的状态，切到设置标签并推入“iCloud 同步”（页面出现时关着的会查一次账户）。
+            router.forcedRootScreen = .main
+            await environment.prepareICloudSyncDemo(state)
+            router.openSettings(.iCloudSync)
         case .dailyRecommendations?:
             // 假数据；示例信号、曲库取歌 / 订阅状态的模拟与删缓存由 HomeView 做完（`prepareDailyRecommendationsDemo(_:)`）
             // 再推入每日推荐页，页面第一次 `load()` 就按它们生成。

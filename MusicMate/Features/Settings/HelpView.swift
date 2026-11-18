@@ -131,7 +131,22 @@ nonisolated struct HelpTopic: Identifiable, Hashable, Sendable {
         HelpTopic(
             id: "history",
             question: String(localized: "怎样查看或清除收听日志、搜索记录和识曲记录？"),
-            answer: String(localized: "在“设置 > 收听日志与隐私 > 收听日志”：轻点“查看记录”按天查看收听日志；轻点“清除全部收听记录”“清除搜索记录”或“清除识曲记录”并确认即可删除，搜索页“最近搜索”旁的“清除”也能删除搜索记录。清除时会一并删除由这些记录生成的每日推荐，下次打开时重新生成。关闭记录开关只会停止记录，已有记录会保留。这些记录只保存在本机，不随 iCloud 或电脑备份，删除 App 也会一并删除。")
+            answer: String(localized: "在“设置 > 收听日志与隐私 > 收听日志”：轻点“查看记录”按天查看收听日志；轻点“清除全部收听记录”“清除搜索记录”或“清除识曲记录”并确认即可删除，搜索页“最近搜索”旁的“清除”也能删除搜索记录。清除时会一并删除由这些记录生成的每日推荐，下次打开时重新生成。关闭记录开关只会停止记录，已有记录会保留。这些记录保存在本机，不随 iCloud 或电脑备份，删除 App 会一并删除本机的记录；打开“iCloud 同步”时它们还会同步到你自己的 iCloud，这时清除会在所有设备上生效，iCloud 中的数据可在“设置 > iCloud 同步”里删除。")
+        ),
+        HelpTopic(
+            id: "iCloudSync",
+            question: String(localized: "怎样在设备之间同步歌单和收听记录？"),
+            answer: String(localized: "在每台设备的“设置 > iCloud 同步”里打开“iCloud 同步”（默认关闭），这些设备要登录同一个 Apple 账户并登录 iCloud。会同步的有：MusicMate 歌单（含快速收藏歌单的选择）、智能歌单规则及同步到 Apple Music 的记录、收听日志（含天气）、搜索与识曲记录、设置（个性化开关、天气位置与提醒、外观），以及“猜你喜欢”的记忆；后打开同步的设备会改用 iCloud 里已有的设置。不会同步的有：播放队列与进度、每日推荐（每台设备各自生成）、导入的主题包（只同步当前主题的名字，另一台没有这个主题时保持原主题）；Pro 购买请用“恢复购买”通过 App Store 恢复。两台设备上同一首歌对不上时，歌单里的这一条会保留，显示“不可播放”。没有登录 iCloud、iCloud 空间不足或受限时，开关不可用，页面会说明原因。")
+        ),
+        HelpTopic(
+            id: "iCloudSyncOff",
+            question: String(localized: "关闭 iCloud 同步会删除数据吗？"),
+            answer: String(localized: "不会。关闭只停止同步，这台设备上的数据和 iCloud 中已有的数据都保留，之后再打开会接着同步。想删除 iCloud 里的数据，在“设置 > iCloud 同步”轻点“删除 iCloud 中的数据”：它会删除 MusicMate 存在 iCloud 里的全部数据，所有设备都会关闭同步，每台设备上的数据不受影响。另外，开着同步时清除收听日志、搜索记录或识曲记录，会在所有设备上一起清除。")
+        ),
+        HelpTopic(
+            id: "iCloudSyncPrivacy",
+            question: String(localized: "开发者能看到我同步的数据吗？"),
+            answer: String(localized: "看不到。同步的数据存在你自己的 iCloud 私有数据库里（Apple 的 CloudKit），只有登录你的 Apple 账户的设备上的 MusicMate 能读取；开发者无法读取，MusicMate 也没有自己的服务器。这些数据占用你的 iCloud 空间。导出的诊断日志只记录同步的错误码和数量，不含同步的内容。")
         ),
         HelpTopic(
             id: "diagnostics",

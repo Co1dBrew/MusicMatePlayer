@@ -299,6 +299,37 @@ struct SyncCoordinatorTests {
         #expect(device.coordinator.status == .unavailable(.restricted))
     }
 
+    @Test("只查账户不开启：关着时给出原因或回到关闭，不开始传输；开着时什么也不做")
+    func refreshAvailabilityOnlyChecks() async {
+        let cloud = MockCloud()
+        let device = SyncTestDevice(cloud: cloud, clock: SyncTestClock(), rules: ["r0": "rock"])
+        device.transport.accountStatus = .unavailable(.noAccount)
+        await device.coordinator.refreshAvailability()
+        #expect(device.coordinator.status == .unavailable(.noAccount))
+        #expect(!device.coordinator.isEnabled)
+        #expect(!device.transport.isStarted)
+        #expect(device.coordinator.metadata.isEmpty)
+        #expect(device.transport.fetchCount == 0)
+
+        device.transport.accountStatus = .unavailable(.restricted)
+        await device.coordinator.refreshAvailability()
+        #expect(device.coordinator.status == .unavailable(.restricted))
+
+        device.transport.accountStatus = .available
+        await device.coordinator.refreshAvailability()
+        #expect(device.coordinator.status == .off)
+        #expect(!device.transport.isStarted)
+        #expect(cloud.records.isEmpty)
+
+        #expect(await device.coordinator.enable())
+        expectSynced(device)
+        let fetches = device.transport.fetchCount
+        await device.coordinator.refreshAvailability()
+        expectSynced(device)
+        #expect(device.coordinator.isEnabled)
+        #expect(device.transport.fetchCount == fetches)
+    }
+
     @Test("设备标识只在第一次生成，之后沿用；本机同步设置不随备份")
     func originIsGeneratedOnce() throws {
         let fileStore = SyncTestDevice.temporaryStore()

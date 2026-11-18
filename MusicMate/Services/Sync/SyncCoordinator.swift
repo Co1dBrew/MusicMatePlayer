@@ -161,6 +161,23 @@ final class SyncCoordinator {
         await syncNow()
     }
 
+    /// 只查账户、不开启（关着时设置页进入、回到前台时调用）：不可用时 `status` 给出原因（未登录、空间不足、受限时设置页禁用开关），
+    /// 可用时回到 `.off`。已开启、或 `enable()` 正在查账户（状态为同步中）时什么也不做。
+    func refreshAvailability() async {
+        guard !isEnabled, status != .syncing else { return }
+        let account = await transport.checkAccountStatus()
+        guard !isEnabled, status != .syncing else { return }
+        switch account {
+        case .available:
+            status = .off
+        case .unavailable(let reason):
+            if status != .unavailable(reason) {
+                log.info(.sync, "availability: \(reason.rawValue)")
+            }
+            status = .unavailable(reason)
+        }
+    }
+
     /// 删除 iCloud 中的数据：传输删掉云端全部数据 → 清元数据 → 关闭同步。本机数据不动。失败时什么也不改，抛出原因。
     func deleteCloudData() async throws(SyncTransportError) {
         cancelScheduledSync()

@@ -19,12 +19,13 @@ MusicMate/                  App target
     Theme/                  ThemeStore、内置主题加载、主题包导入流程（ThemeImportCoordinator）
     Store/                  EntitlementStore（StoreKit 2）、ProFeature（Pro 门控项）
     Icons/                  AppIconManager
-    Listening/              ListeningRecorder（收听日志采集，默认关闭；写入 Core 的 ListeningLogStore，只存本机）
+    Listening/              ListeningRecorder（收听日志采集，默认关闭；写入 Core 的 ListeningLogStore，存本机，开启 iCloud 同步时同步）
     Library/                资料库写入唯一入口 PlaylistWriteGateway（含 Mock）、App 创建的歌单记录、智能歌单同步与分支策略；本机歌单 LocalPlaylistStore
     NaturalLanguage/        自然语言选曲服务：输入校验、可用性、提示词、端上模型生成（含 Mock）
     Recognition/            听歌识曲 MusicRecognitionService（ShazamKit，含 Mock）
-    Personalization/        搜索 / 识曲记录、“记录搜索与识曲记录”开关、偏好信号汇总 PreferenceSignalsCollector（都只存本机）
+    Personalization/        搜索 / 识曲记录、“记录搜索与识曲记录”开关、偏好信号汇总 PreferenceSignalsCollector（存本机，开启 iCloud 同步时同步）
     Weather/                天气：WeatherStore（位置设置、缓存、请求计数、当前情境）、WeatherProviding 与 WeatherKit / Mock 实现、本地天气提醒排程 WeatherReminderScheduler（通知、后台刷新）
+    Sync/                   iCloud 同步（FR-SYNC-01，默认关闭）：SyncCoordinator（开关、差分、合并、写回、去抖推送）、SyncTransport 与 CloudKit（CKSyncEngine）/ Mock 实现、各类数据的适配器（歌单、规则与同步记录、收听日志、搜索 / 识曲记录、设置字段表、猜你喜欢记忆）
     Logging/                AppLog
   DesignSystem/             Token → SwiftUI 桥接、通用组件（ArtworkView、主题背景等）
   Features/                 页面，一个目录一块功能：
@@ -43,7 +44,7 @@ MusicMate/                  App target
     ListeningLog/           收听日志设置页（含“搜索与识曲记录”分组）、邀请卡、记录列表
     Recommendations/        “为你推荐”整页、“猜你喜欢 / 每日推荐”两张卡片（页顶与首页共用）、本地规则卡片（整页最下方）
     NaturalSelection/       自然语言选曲：搜索页入口、输入、生成、审核
-    LocalPlaylists/         MusicMate 歌单（只存本机）：资料库里的行、详情、“添加到…”、收藏组合
+    LocalPlaylists/         MusicMate 歌单（存本机，开启 iCloud 同步时同步）：资料库里的行、详情、“添加到…”、收藏组合
     Recognition/            听歌识曲按钮（iOS 27 的 iPhone 是标签栏右端的圆钮；竖条内按钮 / 侧边气泡）、入口位置规则与全局唯一的识别面板
     GuessYouLike/           猜你喜欢无限流提供者
     DailyMix/               每日推荐：按天缓存、曲库查询、状态与页面（含添加到歌单、多选）

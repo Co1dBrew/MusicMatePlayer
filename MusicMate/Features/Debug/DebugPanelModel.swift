@@ -14,9 +14,12 @@ final class DebugPanelModel {
     private(set) var isWritingSampleListeningLog = false
     /// 正在重新生成今天的每日推荐。
     private(set) var isRegeneratingDailyRecommendations = false
+    /// “模拟 iCloud 账户”的选择（存一份，Picker 才会刷新；假同步传输本身不是 Observable）。
+    private var syncAccountSelection: DebugSyncAccountSimulation
 
     init(environment: AppEnvironment) {
         self.environment = environment
+        syncAccountSelection = DebugSyncAccountSimulation(environment.mockSyncTransport?.accountStatus)
     }
 
     // MARK: 开关
@@ -68,6 +71,19 @@ final class DebugPanelModel {
     var syncBranchOverride: PlaylistSyncMode? {
         get { environment.smartSync.branchPolicy.debugOverride }
         set { environment.smartSync.branchPolicy.debugOverride = newValue }
+    }
+
+    /// 能否模拟 iCloud 账户：只有模拟器调试包用假同步传输（真机构建用 CloudKit，不显示这一项）。
+    var canSimulateSyncAccount: Bool { environment.mockSyncTransport != nil }
+
+    /// 模拟 iCloud 账户（可用 / 未登录 / 空间不足）：改假同步传输的账户状态。开着同步时随即通知协调器；
+    /// 关着时 iCloud 同步页下次查账户（进入页面、回到前台）时生效。
+    var syncAccountSimulation: DebugSyncAccountSimulation {
+        get { syncAccountSelection }
+        set {
+            syncAccountSelection = newValue
+            environment.mockSyncTransport?.accountStatus = newValue.accountStatus
+        }
     }
 
     func forceDefaultTheme() {
@@ -173,6 +189,38 @@ final class DebugPanelModel {
         let device = "真机"
         #endif
         return "MusicMate \(AppVersionInfo.current.displayText) · \(BuildFlavor.configurationName) · \(ProcessInfo.processInfo.operatingSystemVersionString) · \(device)"
+    }
+}
+
+/// 调试面板“模拟 iCloud 账户”的选项（假同步传输的账户状态）。
+nonisolated enum DebugSyncAccountSimulation: String, CaseIterable, Hashable, Sendable {
+    case available
+    case noAccount
+    case quotaExceeded
+
+    /// 由假传输当前的账户状态得出（面板没有的状态算“可用”）。
+    init(_ status: SyncAccountStatus?) {
+        switch status {
+        case .unavailable(.noAccount)?: self = .noAccount
+        case .unavailable(.quotaExceeded)?: self = .quotaExceeded
+        default: self = .available
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .available: "可用"
+        case .noAccount: "未登录"
+        case .quotaExceeded: "空间不足"
+        }
+    }
+
+    var accountStatus: SyncAccountStatus {
+        switch self {
+        case .available: .available
+        case .noAccount: .unavailable(.noAccount)
+        case .quotaExceeded: .unavailable(.quotaExceeded)
+        }
     }
 }
 

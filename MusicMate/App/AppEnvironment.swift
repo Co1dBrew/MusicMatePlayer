@@ -37,7 +37,7 @@ final class AppEnvironment {
     let playlistGateway: PlaylistWriteGateway
     /// 规则歌单同步（准备 → 二次确认 → 执行），经 `playlistGateway` 写入；同步分支见 `smartSync.branchPolicy`。整个进程只有这一个。
     let smartSync: SmartPlaylistSyncService
-    /// 智能歌单规则（Core `SmartRuleStore`，只存本机；规则界面在 `Features/SmartRules/`）。
+    /// 智能歌单规则（Core `SmartRuleStore`，存本机，开启 iCloud 同步时同步；规则界面在 `Features/SmartRules/`）。
     let smartRules: SmartRuleStore
     /// 规则求值用的资料库快照（分页拉取全部歌曲、内存缓存）。整个进程只有这一个。
     let librarySnapshot: LibrarySnapshotProvider
@@ -60,21 +60,25 @@ final class AppEnvironment {
     )
     /// musicmate:// 深链（小组件点按，`App/DeepLinkHandler.swift`）：`start()` 读完授权后才处理，之前收到的先存着。
     let deepLinks = DeepLinkHandler()
-    /// 本机歌单与快速收藏（只存本机，不写入 Apple Music 资料库）。整个进程只有这一个。
+    /// 本机歌单与快速收藏（存本机，开启 iCloud 同步时同步；不写入 Apple Music 资料库）。整个进程只有这一个。
     let localPlaylists: LocalPlaylistStore
     /// 听歌识曲（ShazamKit，用麦克风识别周围在放的音乐）。整个进程只有这一个。
     let recognition: MusicRecognitionService
     /// “猜你喜欢 / 每日推荐”的本机信号设置（“记录搜索与识曲记录”，默认关闭）。整个进程只有这一个。
     let personalization: PersonalizationSettings
-    /// 搜索记录（只在 `personalization.recommendationSignalsEnabled` 开启时写入，只存本机）。整个进程只有这一个。
+    /// 搜索记录（只在 `personalization.recommendationSignalsEnabled` 开启时写入，存本机，开启 iCloud 同步时同步）。整个进程只有这一个。
     let searchHistory: SearchHistoryStore
     /// 识曲记录（同上）。整个进程只有这一个。
     let recognitionHistory: RecognitionHistoryStore
     /// 听歌识曲侧边气泡的位置（贴哪一边 + 竖直比例，只存本机 JSON）。整个进程只有这一个。
     let recognitionBubble: MusicRecognitionBubbleSettings
-    /// iCloud 同步（FR-SYNC-01，默认关闭）。各 store 的适配器在接入时登记；传输在 DEBUG_PANEL 下是内存里的 Mock，
-    /// 正式包暂时是“不可用”的占位（接入 CloudKit 前开不了同步）。
+    /// iCloud 同步（FR-SYNC-01，默认关闭）。各 store 的适配器在这里登记；传输在真机上是 CloudKit（`CloudKitSyncTransport`），
+    /// 模拟器调试包是内存里的 Mock，其余模拟器构建是“不可用”的占位（模拟器构建不签名，没有 iCloud entitlement）。
     let sync: SyncCoordinator
+    #if DEBUG_PANEL
+    /// 模拟器调试包里的假同步传输（调试面板“模拟 iCloud 账户”、截图钩子 `icloudSync` 改它的账户状态）；真机构建为 nil。
+    @ObservationIgnored private(set) var mockSyncTransport: MockSyncTransport?
+    #endif
     /// 汇总收听日志、本机歌单、搜索 / 识曲记录与资料库快照（`collect()`；变化看 `changeToken`），按两个开关取舍。
     /// 第一次用到时创建：资料库来源要读当时的授权与数据仓库（切换假数据后跟着换）。整个进程只有这一个。
     @ObservationIgnored private(set) lazy var signalsCollector: PreferenceSignalsCollector = PreferenceSignalsCollector(
@@ -142,7 +146,9 @@ final class AppEnvironment {
         // 真机 Info.plist 配了容器标识（MMCloudKitContainerIdentifier）就用 CloudKit。
         #if targetEnvironment(simulator)
         #if DEBUG_PANEL
-        let syncTransport: any SyncTransport = MockSyncTransport(cloud: MockCloud())
+        let mockSyncTransport = MockSyncTransport(cloud: MockCloud())
+        self.mockSyncTransport = mockSyncTransport
+        let syncTransport: any SyncTransport = mockSyncTransport
         #else
         let syncTransport: any SyncTransport = UnavailableSyncTransport()
         #endif

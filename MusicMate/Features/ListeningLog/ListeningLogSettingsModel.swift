@@ -101,7 +101,7 @@ nonisolated enum ListeningLogText {
         String(localized: "清除失败（错误码：\(code)），请稍后再试。")
     }
 
-    /// 说明区：记录什么、只存本机、用途、保留期限、关闭与清除。期限与上限对应 `ListeningLogStore` 的默认值（单测核对）。
+    /// 说明区：记录什么、存本机（开启 iCloud 同步时同步）、用途、保留期限、关闭与清除。期限与上限对应 `ListeningLogStore` 的默认值（单测核对）。
     static let facts: [ListeningLogFact] = [
         ListeningLogFact(
             id: "content",
@@ -112,8 +112,8 @@ nonisolated enum ListeningLogText {
         ListeningLogFact(
             id: "local",
             systemImage: "lock.shield",
-            title: String(localized: "只保存在本机"),
-            detail: String(localized: "收听日志不会进入 iCloud 或电脑备份；不会上传，不会在设备之间同步，也不会用于广告。导出的诊断日志不含收听日志。")
+            title: String(localized: "保存在本机"),
+            detail: String(localized: "收听日志不会进入 iCloud 或电脑备份，不会上传给开发者，也不会用于广告；只有打开“设置 > iCloud 同步”后，才会同步到你自己的 iCloud，在登录同一 Apple 账户的设备之间同步。导出的诊断日志不含收听日志。")
         ),
         ListeningLogFact(
             id: "purpose",
@@ -131,7 +131,7 @@ nonisolated enum ListeningLogText {
             id: "control",
             systemImage: "hand.raised",
             title: String(localized: "关闭与清除"),
-            detail: String(localized: "关闭“记录收听日志”只会停止记录，已有记录仍保留在本机，直到你轻点“清除全部收听记录”并确认。删除本 App 也会删除全部收听记录。")
+            detail: String(localized: "关闭“记录收听日志”只会停止记录，已有记录仍保留在本机，直到你轻点“清除全部收听记录”并确认。删除本 App 会删除本机的全部收听记录；开着 iCloud 同步时，清除对所有设备生效，iCloud 中的数据可在“设置 > iCloud 同步”里删除。")
         ),
     ]
 }

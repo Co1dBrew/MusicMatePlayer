@@ -77,7 +77,7 @@ struct ListeningLogSettingsView: View {
             .themedListRowBackground()
         } footer: {
             if model.isAvailable {
-                footer("默认关闭。开启后只记录在本 App 内播放的歌曲，记录只保存在本机，不会上传。")
+                footer("默认关闭。开启后只记录在本 App 内播放的歌曲，记录保存在本机（开启 iCloud 同步时存到你自己的 iCloud），不会上传给开发者。")
             } else {
                 footer("收听日志暂不可用：无法在本机创建日志存储，请稍后再试或重新打开 App。")
             }
@@ -223,7 +223,7 @@ private struct RecommendationSignalsSettingsSections: View {
         } header: {
             Text("搜索与识曲记录")
         } footer: {
-            Text("开启后，MusicMate 会在本机记录你的搜索词、从搜索结果打开的内容和听歌识曲的结果，用于“猜你喜欢”和“每日推荐”。这些记录只保存在这台设备上，不会上传。关闭只停止记录，已保存的记录可以在下面清除。")
+            Text("开启后，MusicMate 会在本机记录你的搜索词、从搜索结果打开的内容和听歌识曲的结果，用于“猜你喜欢”和“每日推荐”。这些记录保存在这台设备上（开启 iCloud 同步时存到你自己的 iCloud），不会上传给开发者。关闭只停止记录，已保存的记录可以在下面清除。")
                 .themedFont(.footnote)
                 .foregroundStyle(theme.colors.textSecondary)
         }

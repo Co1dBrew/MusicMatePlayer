@@ -171,6 +171,16 @@ private struct DebugPanelContent: View {
                 Text("同步分支").themedFont(.body)
             }
             .themedListRowBackground()
+            if model.canSimulateSyncAccount {
+                Picker(selection: $model.syncAccountSimulation) {
+                    ForEach(DebugSyncAccountSimulation.allCases, id: \.self) { option in
+                        Text(verbatim: option.title).tag(option)
+                    }
+                } label: {
+                    Text("模拟 iCloud 账户").themedFont(.body)
+                }
+                .themedListRowBackground()
+            }
             Toggle(isOn: $model.showsCreaseOverlay) {
                 Text("折痕与安全区叠加层").themedFont(.body)
             }
@@ -184,7 +194,7 @@ private struct DebugPanelContent: View {
         } header: {
             Text("开关")
         } footer: {
-            footer("Mock 切换经 AppEnvironment 换数据仓库与播放引擎（player.replaceEngine，PlayerCoordinator 实例不变，队列清空）；打开 Mock 时同时模拟“已授权 · 已订阅”。同步分支覆盖智能歌单的同步方式，保存在本地、优先于能力探测报告；“自动”= 报告判定 edit 为替换时走 A，否则发布默认 B。自然语言选曲的模拟模型按关键词给确定的草稿（模拟器默认打开）；状态里的“端上模型”始终是真实模型的可用性。")
+            footer("Mock 切换经 AppEnvironment 换数据仓库与播放引擎（player.replaceEngine，PlayerCoordinator 实例不变，队列清空）；打开 Mock 时同时模拟“已授权 · 已订阅”。同步分支覆盖智能歌单的同步方式，保存在本地、优先于能力探测报告；“自动”= 报告判定 edit 为替换时走 A，否则发布默认 B。自然语言选曲的模拟模型按关键词给确定的草稿（模拟器默认打开）；状态里的“端上模型”始终是真实模型的可用性。模拟 iCloud 账户只在模拟器调试包有，改的是内存里的假同步传输的账户状态（未登录、空间不足时 iCloud 同步页的开关禁用）。")
         }
     }
 

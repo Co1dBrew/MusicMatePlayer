@@ -1,6 +1,6 @@
 # App 架构（开发内部，权威定义）
 
-对应 PRD 12.1：视图层只经四个模块访问播放、数据和外观（PlayerCoordinator、MusicRepository、ThemeStore、EntitlementStore），共用一个本地存储（Core 的 JSONFileStore）；收听日志例外：用户开启后才写，单独存在 Core 的 ListeningLogStore（只存本机，见第 1 节 listening）。本文规定类型名、职责与边界；具体签名由实现者按 SDK 定，但改动公共形状要同步更新本文。
+对应 PRD 12.1：视图层只经四个模块访问播放、数据和外观（PlayerCoordinator、MusicRepository、ThemeStore、EntitlementStore），共用一个本地存储（Core 的 JSONFileStore）；收听日志例外：用户开启后才写，单独存在 Core 的 ListeningLogStore（存本机，开启 iCloud 同步时同步到用户自己的 iCloud，见第 1 节 listening）。本文规定类型名、职责与边界；具体签名由实现者按 SDK 定，但改动公共形状要同步更新本文。
 
 ## 1. 装配：AppEnvironment（`MusicMate/App/AppEnvironment.swift`）
 
@@ -14,7 +14,7 @@
 | repository | `any MusicRepository` | 实时实现 `MusicKitRepository`；`#if DEBUG_PANEL` 下可切 `MockMusicRepository` |
 | itemResolver | `any MusicKitItemResolving` | TrackItem → MusicKit `Song`（播放器用），始终是 `MusicKitRepository` |
 | player | `PlayerCoordinator` | 唯一播放状态源 |
-| listening | `ListeningRecorder` | 收听日志采集（FR-REC-01，`Services/Listening/`）：默认关闭；接 `player.onPlaybackActivity`，用 Core `ListeningSessionTracker` 折算会话，写入 Core `ListeningLogStore`（默认目录，只存本机）；目录不可用时 `isAvailable == false`，不记录 |
+| listening | `ListeningRecorder` | 收听日志采集（FR-REC-01，`Services/Listening/`）：默认关闭；接 `player.onPlaybackActivity`，用 Core `ListeningSessionTracker` 折算会话，写入 Core `ListeningLogStore`（默认目录，存本机；开启 iCloud 同步时经 `ListeningSyncAdapter` 同步）；目录不可用时 `isAvailable == false`，不记录 |
 | themes | `ThemeStore` | 外观 |
 | entitlements | `EntitlementStore` | Pro 状态 |
 | icons | `AppIconManager` | 备用图标 |
@@ -23,7 +23,7 @@
 | router | `AppRouter` | 导航状态：根界面（引导页 / 主界面）、选中标签、完整播放器、听歌识曲面板、订阅页、全局提示、待打开的详情（`App/AppRouter.swift`，见第 6 节） |
 | playlistGateway | `PlaylistWriteGateway` | 资料库写入唯一入口（1.1，见第 2 节"资料库写入"）；`#if DEBUG_PANEL` 下随 `useMockData` 换成 `MockLibraryWriteClient` |
 | smartSync | `SmartPlaylistSyncService` | 规则歌单同步（准备 → 二次确认 → 执行）；同步分支 `smartSync.branchPolicy`（`SyncBranchPolicy`） |
-| smartRules | `SmartRuleStore` | 智能歌单规则（Core，只存本机；界面见第 6 节“智能歌单”） |
+| smartRules | `SmartRuleStore` | 智能歌单规则（Core，存本机，开启 iCloud 同步时经 `Services/Sync/` 同步；界面见第 6 节“智能歌单”） |
 | librarySnapshot | `LibrarySnapshotProvider` | 规则求值用的资料库快照（`Features/SmartRules/`） |
 | naturalSelection | `NaturalSelectionService` | 自然语言选曲服务层（1.2 FR-REC-04，`Services/NaturalLanguage/`，见第 2 节）：实时为端上模型 `FoundationModelsSelectionGenerator`；`#if DEBUG_PANEL` 下随 `useMockNaturalSelection` 换成 `MockSelectionGenerator`（模拟器默认开） |
 | localPlaylists | `LocalPlaylistStore` | MusicMate 歌单与快速收藏目标（1.3，`Services/Library/`，见第 2 节“本机歌单与听歌识曲”）；`changeToken` 计入 `signalsCollector` |
@@ -124,7 +124,7 @@
 
 ### 个性化推荐：猜你喜欢与每日推荐（1.3）
 
-- 信号与开关（全部只存本机、不上传；日志只记事件类型与错误码，不记搜索词与歌名）：
+- 信号与开关（全部存本机、不上传给开发者，开启 iCloud 同步时经 `Services/Sync/` 同步到用户自己的 iCloud；日志只记事件类型与错误码，不记搜索词与歌名）：
   - 收听日志：`env.listening`，开关“记录收听日志”（见第 1 节）。
   - 收藏与 MusicMate 歌单：`env.localPlaylists`（快速收藏歌单里的算收藏，其余本机歌单里的算已保存），不受开关影响；资料库统计来自 `env.librarySnapshot`。推荐里的资料库条目（每日推荐、猜你喜欢流）一律经 `LibrarySnapshot.libraryItem(for:)`（`Features/SmartRules/LibrarySnapshotProvider.swift`）取：ref 带 libraryId 时只按 libraryId 精确取（其他 ID 过期也能取到，也不会按 catalogId / ISRC 换成别的歌：iTunes Match 匹配上的上传歌曲可能带着另一首曲库歌的 catalogId），没有 libraryId 时同 `item(for:)`。
   - 搜索记录 `env.searchHistory`（`SearchHistoryStore`，`StoreKey.searchHistory`）：`SearchModel.submit()` 记搜索词（去首尾空白、不区分大小写，同一个词只留一条并移到最前）；从结果播放（`didPlay`）或打开专辑 / 艺人 / 歌单（`didOpen`）挂到当前词上，结果货架的卡片是 `MusicDetailButton`，在它的 `onOpen` 里记一笔再推入（原 `SearchResultLinkStyle` 已删除，见第 6 节“搜索”）。最多 200 条、180 天。搜索页空查询时的“最近搜索”读它（点一个词立即搜索，不等防抖）。
@@ -357,11 +357,11 @@ FR-WX-01 的服务层；Core 的天气模型、归类、情境与缓存规则在
   - 页顶一次性邀请：`ListeningLogInvite`（偏好 `showsListeningLogInvite`；`isVisible` = 还没邀请过 && 未开启 && 日志可用；`accept()` 开启并记为已邀请、`decline()` / `markHandled()` 只记为已邀请，load-modify-save 保留其他偏好）+ 可复用的 `ListeningLogInviteCard(message:onEnable:onDecline:)`（用途说明 +“开启”/“暂不”，自带 `.themedCard()`；放进 List 时行加 `.listRowInsets(EdgeInsets())` 与 `.listRowBackground(Color.clear)`）。1.2“为你推荐”照此复用：持一个 `ListeningLogInvite(recorder: env.listening, store: env.store, log: env.log)`，`isVisible` 时放卡片，回调接 `accept` / `decline`。
   - 开关“记录收听日志”（拨动 = `recorder.setEnabled` + `invite.markHandled()`，也算已邀请）；`isAvailable == false` 时禁用并说明“收听日志暂不可用”，邀请卡也不显示。
   - “已保存的记录”（在说明区之前，免得入口要滚动才看得到）：“共 N 条记录” / “还没有记录”（`eventCount()`，每次进入页面刷新）；“查看记录”（N = 0 时禁用，推入记录列表 `ListeningLogListView`，见下）；“清除全部收听记录”（destructive，确认对话框 → `clearAll()`，成功后刷新条数并 `router.showNotice`，失败在按钮下显示错误码 `clearFailureCode`）。
-  - 说明区“关于收听日志”（`ListeningLogText.facts`：记录哪些内容、只保存在本机、用途、保留期限 365 天 / 5 万条、关闭与清除；与隐私政策第 7 节一致，单测核对上限与 `ListeningLogStore` 默认值一致）。
+  - 说明区“关于收听日志”（`ListeningLogText.facts`：记录哪些内容、保存在本机（开启 iCloud 同步时同步到自己的 iCloud）、用途、保留期限 365 天 / 5 万条、关闭与清除；与隐私政策第 7 节一致，单测核对上限与 `ListeningLogStore` 默认值一致）。
   - 记录列表 `ListeningLogListView`（页标题“收听记录”，只读，Core 没有单条删除接口）：状态在 `ListeningLogListModel(recorder:repository:)`（@Observable，可单测；测试用 `init(loadEvents:resolveTracks:calendar:now:)` 注入）。`load()`（进入页面、下拉刷新）读 `events(since: now − 365 天)` → 纯函数 `ListeningLogListBuilder`：按开始时间倒序、最多 `displayLimit` 500 条（超过时最后一组页脚“共 N 条记录，只显示最近 500 条。”），按本地日历日分组（“今天”“昨天”，其余系统格式的月日与星期，跨年带年份），组内倒序。每行：歌名 + “艺人 · 听了 X”（`ListeningLogText.duration`：45 秒 / 3 分 12 秒 / 1 小时 2 分）、时刻 HH:mm（24 小时制）、结束方式标签（播完 / 跳过 / 切歌 / 中断，播完用强调色）。歌名分两步：读到事件即显示列表（未解析的行“正在识别…”），再把去重后的引用交给当前数据仓库 `resolveTracks` 一次批量尽力解析；解析不到或失败显示“无法识别的歌曲”（不显示 ID），列表照常显示；解析结果在本页缓存。状态：读取中（“正在读取记录…”）/ 空（“还没有记录”）/ 列表。
   - 调试（DEBUG_PANEL）：调试面板 > 工具 >“写入示例收听日志”（`DebugPanelModel.writeSampleListeningLog` → `AppEnvironment.writeSampleListeningLog(now:seed:)`：取当前数据仓库资料库按标题的前 100 首，纯函数 `ListeningLogSampleGenerator.events(library: [TrackItem], now:, seed:, count: 40)` 生成 30–500 条最近 30 天的事件；未开启记录时先 `setEnabled(true)`，再经 `ListeningRecorder.appendSampleEvents(_:)`（DEBUG_PANEL，排在已排队的写入之后、之后的写入也排在它后面）写入，提示条显示条数）。分布按 `LocalRecommender` 默认门槛设计：主打艺人约一半（七成播完）→「最近常听的艺人」「完成率较高的流派」，其余艺人每位最多 2 条 →「探索」；单测保证 Mock 资料库至少出 2 张卡片。截图钩子 `-MMDemoScreen listeningLogList`（假数据：清空 → 写入示例 → 切到设置 → 推入收听日志页 → 推入记录列表）。
   - 隐私说明页（`PrivacyStatementItem.all`）有对应的“收听日志”一条；1.3 另加“搜索与识曲记录”一条，以及说明猜你喜欢 / 每日推荐只在 App 内显示、不发通知、每日推荐经 MusicKit 用艺人名与搜索词查曲库的一条。
-  - “搜索与识曲记录”分组（1.3，在页面最后，`RecommendationSignalsSettingsSections`，读写 `env.personalization`、`env.searchHistory`、`env.recognitionHistory`）：开关“记录搜索与识曲记录”+ 页脚说明（只存本机、用于猜你喜欢与每日推荐、关闭只停止记录）；下一分区“搜索记录 N 条”“识曲记录 N 条”与“清除搜索记录”“清除识曲记录”（各有确认框，开关保持不变）。整页顺序：（一次性邀请）→ 开关 → 已保存的记录 → 关于收听日志 → 搜索与识曲记录。
+  - “搜索与识曲记录”分组（1.3，在页面最后，`RecommendationSignalsSettingsSections`，读写 `env.personalization`、`env.searchHistory`、`env.recognitionHistory`）：开关“记录搜索与识曲记录”+ 页脚说明（存本机、开启 iCloud 同步时存到自己的 iCloud、不上传给开发者，用于猜你喜欢与每日推荐，关闭只停止记录）；下一分区“搜索记录 N 条”“识曲记录 N 条”与“清除搜索记录”“清除识曲记录”（各有确认框，开关保持不变）。整页顺序：（一次性邀请）→ 开关 → 已保存的记录 → 关于收听日志 → 搜索与识曲记录。
 - 截图钩子（`App/AppDemoScreen.swift`，整个文件在 `#if DEBUG_PANEL` 里）：`-MMDemoScreen main`（跳过首启、假数据、暂停的示例队列，迷你播放条可见）、`home`（同 main，停在首页）、`onboarding`（强制引导页）、`search:<关键词>`（假数据，切到搜索标签并预填关键词立即搜索）、`library:<songs|albums|artists|playlists>`（假数据，切到资料库标签的对应种类）、`nowPlaying:<classic|vinyl>:<compact|wide|halfFold>[:queue]`（假数据示例队列并打开正在播放页，halfFold 注入模拟折痕；末段 `queue` 一打开就是“队列已打开”，命令行不能点按，截图用）、`settings`（跳过首启，切到设置标签）、`diagnostics`（同 settings，再推入诊断信息页）、`debugPanel`（同 settings，再推入调试面板）、`listeningLog`（同 settings，再推入收听日志设置页）、`listeningLogList`（假数据，清空并写入示例收听日志后推入收听日志页与记录列表）、`recommendations[:empty|failed|local]`（假数据，切到首页并推入“为你推荐”整页；`empty` / `failed` 为空 / 网络错误的模拟结果，`local` 同 empty 并先写入示例收听日志）、`stationNowPlaying`（假数据，`AppEnvironment.playDemoStation()` 播放假数据推荐里的直播电台——Mock 引擎不出声——并打开正在播放页）、`naturalSelection[:review]`（假数据 + 模拟模型，搜索标签上打开自然语言选曲面板；`review` 自动生成并停在审核页）；其余值交给 `ThemeDemoScreen`（1.3 起都在设置标签里推入，经 `AppRouter.openSettings(_:)`，由 `RootView` 处理：`themeCenter` → 主题中心，`themePreview:<ID>` → 主题中心 + 该主题的预览，`importReview:<路径>` → 主题中心 + 导入面板，`iconPicker` → 直达 设置 > App 图标；原 `ThemeDemoRootView` 已删除）。1.3 新增：`guessYouLike` 与 `guessYouLikeStream`（两者相同，原猜你喜欢列表页已删除；`AppEnvironment.prepareGuessYouLikeDemo()`：打开收听日志与“记录搜索与识曲记录”，清空后写入示例收听日志、示例搜索词与识曲记录并收藏 3 首 Mock 歌，再 `startGuessYouLikeStream()` 开播无限流——Mock 引擎不出声——后由 `RootView` 打开正在播放页）、`guessYouLikeStream:queue`（同上，一打开就是“队列已打开”，用来确认流模式下没有“接下来”）、`searchRecents`（写入 5 个示例搜索词 `sampleSearchQueries`，停在搜索标签的空查询状态）、`personalizationInvite`（`PersonalizationInvitePolicy.LaunchOverride` 强制弹出邀请，不看也不改 `hasShownPersonalizationInvite`；其他钩子值一律不弹）、`dailyRecommendations`、`dailyRecommendations:offline`、`dailyRecommendations:notSubscribed`（`AppEnvironment.prepareDailyRecommendationsDemo(_:)`：写入与 `guessYouLike` 相同的示例信号、删掉每日推荐缓存，`HomeView` 做完再推入每日推荐页当场生成；`DailyRecommendationsDemoMode`：正常 / `offline` = `catalogMode` 为 `.failing(.network)` 的离线兜底 / `notSubscribed` = 已授权、确认未订阅，不发曲库请求）；`recommendations:local` 推入“为你推荐”整页，最下方“根据你的收听”显示本地规则卡片。用法：`xcrun simctl launch <UDID> <bundle id> -MMDemoScreen <值>`。
 - 按**可用宽度**（不是机型）决定是否显示常驻"正在播放 / 队列"栏；正在播放的形态：compact / wide / halfFold。halfFold 判定：iOS 27.1+ 存在激活的 `ReservedRegion(kind: .division)`（`ArrangementView(.split)` 布局）；调试面板可模拟折痕。铰链 `onHingeChange` 只用于细节反馈。
 - 布局模板：`classic`、`vinyl`（主题 `layoutId` 选择，只作用于正在播放页），每个模板实现 compact / wide / halfFold 三种形态。

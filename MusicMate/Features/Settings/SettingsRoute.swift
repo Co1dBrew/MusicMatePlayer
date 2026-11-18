@@ -10,6 +10,8 @@ enum SettingsRoute: Hashable {
     case appIcon
     /// 设置 > 天气与通知（1.4；设置页“天气与通知”行与“天气与音乐”页的“天气设置”都经这里推入）。
     case weather
+    /// 设置 > iCloud 同步（FR-SYNC-01；设置页“iCloud 同步”行与截图钩子 `icloudSync` 经这里推入）。
+    case iCloudSync
 }
 
 extension View {
@@ -56,6 +58,9 @@ private struct PendingSettingsRouteHost: ViewModifier {
                 .extendsToDockedPlayer()
         case .weather:
             WeatherSettingsView()
+                .extendsToDockedPlayer()
+        case .iCloudSync:
+            ICloudSyncSettingsView()
                 .extendsToDockedPlayer()
         }
     }
