@@ -57,8 +57,8 @@ MusicMateWidgets/           小组件扩展 target（1.4）：天气小组件、
                             PrivacyInfo.xcprivacy。与 App 只经 App Group 共享数据：App 侧由 Services/Weather/WeatherWidgetPublisher
                             写入，组标识用 Core 的 AppGroup 从 Info.plist 读；模拟器构建不签名、没有 App Group 容器，读写容器
                             文件的路径用单测里的临时目录验证，其余真机验（M0 WX15）
-MusicMateShared/            App 与小组件扩展共用的源文件（一个同步文件夹同时属于两个 target）：小组件视图。代码要在两边都能编译，
-                            不用 UIApplication.shared 这类扩展里不可用的 API
+MusicMateShared/            App 与小组件扩展共用的源文件（一个同步文件夹同时属于两个 target）：小组件视图、实时活动视图（锁屏与灵动岛）。
+                            代码要在两边都能编译，不用 UIApplication.shared 这类扩展里不可用的 API
 Packages/MusicMateCore/     纯逻辑包：只依赖 Foundation / ImageIO / CryptoKit / ZIPFoundation（App 与小组件扩展都链接它）
                             禁止 import SwiftUI、UIKit、MusicKit、StoreKit
   Sources/MusicMateCore/<领域>/…   Tests/MusicMateCoreTests/…
