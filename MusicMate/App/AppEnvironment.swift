@@ -72,6 +72,9 @@ final class AppEnvironment {
     let recognitionHistory: RecognitionHistoryStore
     /// 听歌识曲侧边气泡的位置（贴哪一边 + 竖直比例，只存本机 JSON）。整个进程只有这一个。
     let recognitionBubble: MusicRecognitionBubbleSettings
+    /// iCloud 同步（FR-SYNC-01，默认关闭）。各 store 的适配器在接入时登记；传输在 DEBUG_PANEL 下是内存里的 Mock，
+    /// 正式包暂时是“不可用”的占位（接入 CloudKit 前开不了同步）。
+    let sync: SyncCoordinator
     /// 汇总收听日志、本机歌单、搜索 / 识曲记录与资料库快照（`collect()`；变化看 `changeToken`），按两个开关取舍。
     /// 第一次用到时创建：资料库来源要读当时的授权与数据仓库（切换假数据后跟着换）。整个进程只有这一个。
     @ObservationIgnored private(set) lazy var signalsCollector: PreferenceSignalsCollector = PreferenceSignalsCollector(
@@ -130,7 +133,14 @@ final class AppEnvironment {
             log: log
         )
         self.smartRules = SmartRuleStore(fileStore: store)
-        self.localPlaylists = LocalPlaylistStore(store: store, log: log)
+        let localPlaylists = LocalPlaylistStore(store: store, log: log)
+        self.localPlaylists = localPlaylists
+        #if DEBUG_PANEL
+        let sync = SyncCoordinator(store: store, transport: MockSyncTransport(cloud: MockCloud()), log: log)
+        #else
+        let sync = SyncCoordinator(store: store, transport: UnavailableSyncTransport(), log: log)
+        #endif
+        self.sync = sync
         let personalization = PersonalizationSettings(store: store, log: log)
         self.personalization = personalization
         let recordsSignals: @MainActor () -> Bool = { [weak personalization] in
@@ -146,6 +156,12 @@ final class AppEnvironment {
         }
         let librarySnapshot = LibrarySnapshotProvider()
         self.librarySnapshot = librarySnapshot
+        // 本机歌单接入 iCloud 同步：别的设备来的条目按本机资料库快照对应（R16），只用已有的缓存；
+        // 还没读过资料库或读得不全（超过上限被截断）时先当作都能播放。
+        sync.register(LocalPlaylistSyncAdapter(store: localPlaylists, libraryRefs: { [weak librarySnapshot] in
+            guard let snapshot = librarySnapshot?.snapshot, !snapshot.isTruncated else { return nil }
+            return snapshot.items.map(\.ref)
+        }))
         let liveSelectionGenerator = FoundationModelsSelectionGenerator()
         self.liveSelectionGenerator = liveSelectionGenerator
         let liveWeatherProvider = WeatherKitWeatherProvider()
@@ -283,6 +299,9 @@ final class AppEnvironment {
         async let entitlementCheck: Void = entitlements.start()
         let weather = self.weather
         async let weatherRefresh: Void = weather.refresh()
+        // iCloud 同步（FR-SYNC-01）：开过同步的设备继续（查账户、拉取并推送）；没开时什么也不做。不等它。
+        let sync = self.sync
+        async let syncResume: Void = sync.resume()
         await auth.refresh()
         // 冷启动时点了天气通知：恢复队列、读完授权之后再处理（开始情境播放 / 打开首页）。
         AppNotificationDelegate.shared.attach(weatherReminders)
@@ -294,10 +313,11 @@ final class AppEnvironment {
         // 小组件：天气没变也发布一次，补齐 App Group 里的文件（内容没变时不刷新小组件）。
         weatherDidChange()
         await entitlementCheck
+        await syncResume
     }
 
     /// 回到前台时调用：同步播放器状态（期间锁屏、控制中心可能改过），重新读取授权与订阅状态（用户可能在系统设置里改了授权），
-    /// 并刷新天气（与读取授权并行；缓存新鲜时不请求）。
+    /// 并刷新天气（与读取授权并行；缓存新鲜时不请求）；开着 iCloud 同步时同时拉取并推送。
     func sceneDidBecomeActive() async {
         // 先清后台标记，同步引擎状态时发出的活动按前台处理。
         listening.sceneDidBecomeActive()
@@ -305,9 +325,17 @@ final class AppEnvironment {
         player.syncWithEngine()
         let weather = self.weather
         async let weatherRefresh: Void = weather.refresh()
+        async let syncRefresh: Void = syncOnForeground()
         await auth.refresh()
         await weatherRefresh
         await weatherReminders.reschedule()
+        await syncRefresh
+    }
+
+    /// 回到前台的 iCloud 同步：开着时拉取并推送（没开时 `syncNow` 什么也不做）；启动时的恢复或别的同步还在进行就不重复。
+    private func syncOnForeground() async {
+        guard sync.status != .syncing else { return }
+        await sync.syncNow()
     }
 
     /// 天气提醒的后台刷新任务（`MusicMateApp` 的 `.backgroundTask(.appRefresh)`）：不定位刷新天气、重排，再约下一次；之后发布给小组件。

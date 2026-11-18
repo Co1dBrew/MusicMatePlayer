@@ -13,7 +13,7 @@ import Synchronization
 nonisolated final class AppLog: Sendable {
     /// 日志分类，对应 `os.Logger` 的 category。
     nonisolated enum Category: String, CaseIterable, Hashable, Sendable {
-        case app, auth, music, player, listening, theme, store, icons, weather, debug
+        case app, auth, music, player, listening, theme, store, icons, weather, sync, debug
     }
 
     /// 日志级别。
