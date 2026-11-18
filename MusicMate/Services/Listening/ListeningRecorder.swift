@@ -41,6 +41,8 @@ final class ListeningRecorder {
     /// iCloud 同步（FR-SYNC-01，`ListeningSyncAdapter` 设置）：本机新记下的事件（写入成功后）与本机清除（`clearAll()` 成功后，
     /// 附清除时间），在主线程上调用。写回别的设备的记录（`applySynced` / `applySyncedClear`）不通知。
     @ObservationIgnored var onSyncChange: (@MainActor (ListeningLogChange) -> Void)?
+    /// 开关（`isEnabled`）变了时调用（含同步写回）。由 `SettingsSyncAdapter` 设置（FR-SYNC-01）。
+    @ObservationIgnored var onEnabledChange: (@MainActor () -> Void)?
 
     /// - Parameter weatherAt: 写入前按记录的开始时间取天气（情境、昼夜、温度带），附加到记录上；默认不附加。
     init(
@@ -75,6 +77,7 @@ final class ListeningRecorder {
         changeToken &+= 1
         if !enabled { tracker = ListeningSessionTracker() }
         log.info(.listening, enabled ? "enabled" : "disabled")
+        onEnabledChange?()
     }
 
     // MARK: 播放活动

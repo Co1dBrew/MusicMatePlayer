@@ -254,6 +254,15 @@ final class AppEnvironment {
         self.themes = themes
         self.entitlements = entitlements
         self.icons = icons
+        // 设置（一条记录，按字段 LWW）：个性化两个开关、外观、快速收藏歌单。首次开启时云端已有的设置胜出；
+        // 写回走设置页的同一路径，本机没有或锁定的主题保持原主题。
+        sync.register(SettingsSyncAdapter(
+            fields: SettingsSyncField.personalization(listening: listening, personalization: personalization)
+                + SettingsSyncField.appearance(themes: themes, icons: icons) { [weak entitlements] in entitlements?.isPro ?? false }
+                + [SettingsSyncField.favoritesPlaylist(localPlaylists)],
+            store: store,
+            log: log
+        ))
         self.themeLibrary = themeLibrary
         self.themeImport = ThemeImportCoordinator(library: themeLibrary, themes: themes, log: log) { [weak entitlements] in
             entitlements?.isUnlocked(.importThemes) ?? false

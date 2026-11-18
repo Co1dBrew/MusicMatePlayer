@@ -92,7 +92,7 @@ nonisolated enum LocalPlaylistError: Error, Hashable, Sendable, LocalizedError {
 /// - 同一首歌在一个歌单里只有一份（`TrackRef.match` 判断）。
 /// - 快速收藏：`toggleFavorite(_:)` 把曲目加入 / 移出 `favoritesPlaylist`；还没选目标时自动新建“我的收藏”。
 /// - iCloud 同步（FR-SYNC-01）：歌单变了经 `onPlaylistsChange` 通知 `LocalPlaylistSyncAdapter`；别的设备来的修改经
-///   `applySynced(_:)` / `removeSynced(id:)` 写回。快速收藏的选择不在歌单记录里同步。
+///   `applySynced(_:)` / `removeSynced(id:)` 写回。快速收藏的选择不在歌单记录里，在设置记录里同步（`onAnyChange`）。
 @MainActor
 @Observable
 final class LocalPlaylistStore {
@@ -108,6 +108,9 @@ final class LocalPlaylistStore {
     /// 歌单变了（新建、改名、删除、增删条目、排序，含同步写回）时调用，参数是变了的歌单。
     /// 只改快速收藏的选择时不调用。由 `LocalPlaylistSyncAdapter` 设置。
     @ObservationIgnored var onPlaylistsChange: (@MainActor (_ ids: Set<UUID>) -> Void)?
+    /// 每次保存后调用（歌单或快速收藏的选择变了，含同步写回），与 `changeToken` 同步。由 `SettingsSyncAdapter` 设置：
+    /// 快速收藏的选择在设置里同步，歌单比设置晚到时等歌单到了再写回选择。
+    @ObservationIgnored var onAnyChange: (@MainActor () -> Void)?
 
     @ObservationIgnored private let store: JSONFileStore
     @ObservationIgnored private let log: AppLog
@@ -339,6 +342,7 @@ final class LocalPlaylistStore {
         if !ids.isEmpty {
             onPlaylistsChange?(ids)
         }
+        onAnyChange?()
     }
 
     private nonisolated static func entry(for track: TrackItem, at date: Date) -> LocalPlaylist.Entry {

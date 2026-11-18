@@ -17,6 +17,9 @@ final class PersonalizationSettings {
     /// 开关变了就加 1。
     private(set) var changeToken = 0
 
+    /// 开关变了时调用（含同步写回）。由 `SettingsSyncAdapter` 设置（FR-SYNC-01）。
+    @ObservationIgnored var onEnabledChange: (@MainActor () -> Void)?
+
     @ObservationIgnored private let store: JSONFileStore
     @ObservationIgnored private let log: AppLog
 
@@ -40,5 +43,6 @@ final class PersonalizationSettings {
         recommendationSignalsEnabled = enabled
         changeToken &+= 1
         log.info(.store, enabled ? "recommendation signals enabled" : "recommendation signals disabled")
+        onEnabledChange?()
     }
 }

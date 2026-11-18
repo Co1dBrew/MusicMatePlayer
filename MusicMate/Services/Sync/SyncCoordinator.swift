@@ -20,6 +20,8 @@ extension StoreKey {
 ///   关闭同步后仍跟踪（只是不推送），免得再开启时把本机删掉的东西从云端带回来；从没开启过时不跟踪。
 /// - 远端记录（拉取或冲突时的服务器版本）：先补上 store 里还没跟踪到的本机改动，再合并 → 存元数据 → 写回 store；
 ///   合并结果比远端多时重新推送。写回引起的通知差分不出变化，不会回声。
+/// - 首次开启：一般的记录开启时就用本机数据建初始状态，再与云端合并；以云端为准的（`prefersCloudOnFirstSync`，设置）
+///   等拉取成功后才建，云端已有的原样采用。
 /// - 日志只记记录类型、数量、状态与错误码，不记内容。
 @MainActor
 @Observable
@@ -106,7 +108,8 @@ final class SyncCoordinator {
     // MARK: 开关
 
     /// 打开同步：先查账户；可用时为本机数据建初始状态、全部加入待发送，先拉后推。返回是否已开启。
-    /// 账户不可用时开关保持关闭，`status` 给出原因。
+    /// 以云端为准的记录（设置）不在这里建初始状态：拉取成功后，云端已有的原样采用，没有的才用本机的值（`syncNow()`）；
+    /// 拉取失败（离线）时等之后哪次拉取成功再建。账户不可用时开关保持关闭，`status` 给出原因。
     @discardableResult
     func enable() async -> Bool {
         if isEnabled {
@@ -174,12 +177,13 @@ final class SyncCoordinator {
 
     // MARK: 同步
 
-    /// 立即拉取并推送（已开启时）。
+    /// 立即拉取并推送（已开启时）。拉取成功后给以云端为准、云端还没有的记录建初始状态。
     func syncNow() async {
         guard isEnabled else { return }
         cancelScheduledSync()
         await perform("sync") {
             try await self.transport.fetchChanges()
+            self.seedCloudFirstRecords()
             try await self.sendPendingRounds()
         }
     }
@@ -205,17 +209,45 @@ final class SyncCoordinator {
         scheduleSync(fetch: false)
     }
 
-    /// 开启时：已跟踪的记录与 store 比较补上改动，没跟踪过的用适配器给的初始状态。返回这种类型的全部记录。
+    /// 开启时：已跟踪的记录与 store 比较补上改动，没跟踪过的用适配器给的初始状态（以云端为准的适配器除外：
+    /// 拉取成功后才建，见 `seedCloudFirstRecords()`）。返回这种类型已跟踪的全部记录。
     private func prepareRecords<Adapter: SyncAdapter>(_ adapter: Adapter) -> Set<SyncRecordID> {
         let type = adapter.recordType
         let tracked = metadata.ids(of: type)
         for id in tracked.sorted() {
             refresh(adapter, id)
         }
-        for (id, state) in adapter.initialPayloads(origin: origin) where id.type == type && !tracked.contains(id) {
-            saveState(state, for: id)
+        if !adapter.prefersCloudOnFirstSync {
+            for (id, state) in adapter.initialPayloads(origin: origin) where id.type == type && !tracked.contains(id) {
+                saveState(state, for: id)
+            }
         }
         return metadata.ids(of: type)
+    }
+
+    /// 以云端为准的适配器（`prefersCloudOnFirstSync`）：拉取成功、云端已有的记录都已原样采用之后，给本机有、
+    /// 仍没跟踪的记录（云端没有）建初始状态并加入待发送。先后开启的两台设备，后开的总是采用先开的值。
+    private func seedCloudFirstRecords() {
+        guard isEnabled else { return }
+        var seeded: [SyncRecordID] = []
+        for adapter in adapters.values where adapter.prefersCloudOnFirstSync {
+            seeded += seedUntracked(adapter)
+        }
+        guard !seeded.isEmpty else { return }
+        transport.enqueue(seeded)
+        log.info(.sync, "seeded after fetch: records=\(seeded.count)")
+    }
+
+    private func seedUntracked<Adapter: SyncAdapter>(_ adapter: Adapter) -> [SyncRecordID] {
+        let type = adapter.recordType
+        let tracked = metadata.ids(of: type)
+        guard !adapter.currentRecordIDs().isSubset(of: tracked) else { return [] }
+        var seeded: [SyncRecordID] = []
+        for (id, state) in adapter.initialPayloads(origin: origin).sorted(by: { $0.key < $1.key })
+        where id.type == type && !tracked.contains(id) && saveState(state, for: id) {
+            seeded.append(id)
+        }
+        return seeded
     }
 
     private func refreshRecords<Adapter: SyncAdapter>(_ adapter: Adapter, ids: Set<SyncRecordID>?) -> [SyncRecordID] {
@@ -234,6 +266,8 @@ final class SyncCoordinator {
     @discardableResult
     private func refresh<Adapter: SyncAdapter>(_ adapter: Adapter, _ id: SyncRecordID) -> Bool {
         let previous = loadState(Adapter.State.self, for: id)
+        // 以云端为准的记录在拉取后建初始状态之前不跟踪（建初始状态时读本机当时的值；拉到云端的版本时原样采用）。
+        if previous == nil, adapter.prefersCloudOnFirstSync { return false }
         guard let updated = adapter.updatedPayload(previous: previous, for: id, now: now(), origin: origin),
               updated != previous else { return false }
         return saveState(updated, for: id)

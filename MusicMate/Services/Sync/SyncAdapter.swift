@@ -16,6 +16,12 @@ protocol SyncAdapter: AnyObject {
     /// 负责的记录类型。
     var recordType: SyncRecordType { get }
 
+    /// 首次开启同步时云端已有同一条记录怎么办。`false`（默认）：本机已有的数据（`initialPayloads`）开启时就建初始状态，
+    /// 与云端合并（歌单、规则、记录）。`true`：以云端为准（设置：新设备上的值不能盖掉别的设备已有的设置，结果也不能取决于
+    /// 设备标识的大小）——开启后第一次拉取成功、知道云端有没有之后才建初始状态：云端已有的原样采用并写回，云端没有的才用
+    /// `initialPayloads`；在那之前这种记录不跟踪本机改动。
+    var prefersCloudOnFirstSync: Bool { get }
+
     /// 本机数据变了时由适配器调用（协调器登记时设置）。参数是变了的记录；`nil` 表示说不清哪几条，全部重新比较。
     /// 写回（`apply`）引起的通知照常发。
     var onChange: (@MainActor (_ ids: Set<SyncRecordID>?) -> Void)? { get set }
@@ -36,4 +42,8 @@ protocol SyncAdapter: AnyObject {
 
     /// 把合并后的状态写回 store（含墓碑：已删除的从 store 里删掉）。
     func apply(_ state: State, for id: SyncRecordID)
+}
+
+extension SyncAdapter {
+    var prefersCloudOnFirstSync: Bool { false }
 }

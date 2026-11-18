@@ -38,6 +38,9 @@ final class ThemeStore {
     /// 当前渲染的主题。
     private(set) var activeTheme: ThemeDefinition
     var activeThemeID: String { activeTheme.id }
+    /// 用户选的主题（已保存的 `ActiveAppearance.themeId`）：通常等于 `activeThemeID`，选中的导入主题尚未注册时不同。
+    /// iCloud 同步读它，免得启动时还没注册的导入主题被当成换成了默认主题。
+    var selectedThemeID: String { settings.themeId }
 
     /// 外观策略：跟随系统 / 浅色 / 深色（`setAppearanceMode(_:)` 修改）。
     var appearanceMode: AppearanceMode { settings.appearanceMode }
@@ -83,6 +86,10 @@ final class ThemeStore {
     /// `apply(themeID:)` 成功后调用（用户主动应用主题；回退默认、强制默认、注册导入主题都不调用）。
     /// AppIconManager 创建时接管，用于“图标跟随主题”；主题应用不等待、也不依赖图标切换的结果。
     @ObservationIgnored var onThemeApplied: (@MainActor (ThemeDefinition) -> Void)?
+
+    /// 外观设置（`ActiveAppearance`：主题选择、图标方式、天气背景效果等）每次保存后调用，含回退默认主题与同步写回。
+    /// 由 `SettingsSyncAdapter` 设置（FR-SYNC-01）。
+    @ObservationIgnored var onAppearanceChange: (@MainActor () -> Void)?
 
     /// 已保存的外观设置。`settings.themeId` 是用户的选择：通常等于 `activeThemeID`，只有选中的导入主题尚未注册时不同。
     private var settings: ActiveAppearance
@@ -290,6 +297,7 @@ final class ThemeStore {
         } catch {
             log.error(.theme, "save active appearance failed: \(AppLog.code(of: error))")
         }
+        onAppearanceChange?()
     }
 
     private static func isPresetIconID(_ id: String) -> Bool {

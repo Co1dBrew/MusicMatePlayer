@@ -59,6 +59,54 @@ struct SyncCoordinatorTests {
         expectSynced(b)
     }
 
+    @Test("以云端为准的记录：后开启的设备原样采用云端的值，与设备标识的大小无关；一般的记录照旧合并", arguments: [false, true])
+    func cloudFirstRecordIsAdoptedOnFirstEnable(reversedOrigins: Bool) async throws {
+        let cloud = MockCloud()
+        let clock = SyncTestClock()
+        let a = SyncTestDevice(
+            cloud: cloud, clock: clock, settings: ["theme": "dark", "volume": "7"], rules: ["r0": "rock"],
+            settingsPrefersCloud: true, origin: reversedOrigins ? "device-z" : "device-a"
+        )
+        let b = SyncTestDevice(
+            cloud: cloud, clock: clock, settings: ["theme": "light", "volume": "3"], rules: ["r1": "jazz"],
+            settingsPrefersCloud: true, origin: reversedOrigins ? "device-a" : "device-z"
+        )
+        #expect(await a.coordinator.enable())
+        #expect(await b.coordinator.enable())
+        await a.coordinator.syncNow()
+
+        let settings = ["theme": "dark", "volume": "7"]
+        #expect(a.settings.values == settings)
+        #expect(b.settings.values == settings)
+        #expect(try cloud.state(SyncSettingsState.self, for: SyncTestSettingsAdapter.recordID)?["volume"] == .string("7"))
+        #expect(a.rules.rules == ["r0": "rock", "r1": "jazz"])
+        #expect(b.rules.rules == ["r0": "rock", "r1": "jazz"])
+        #expect(b.transport.pendingRecordIDs.isEmpty)
+        expectSynced(a)
+        expectSynced(b)
+    }
+
+    @Test("以云端为准的记录：离线开启时不建初始状态、不跟踪改动；之后拉取成功、云端没有时用本机当时的值")
+    func cloudFirstRecordWaitsForFirstFetch() async throws {
+        let cloud = MockCloud()
+        let device = SyncTestDevice(cloud: cloud, clock: SyncTestClock(), settings: ["theme": "light"], rules: ["r0": "rock"], settingsPrefersCloud: true)
+        device.transport.isOffline = true
+        #expect(await device.coordinator.enable())
+        #expect(device.coordinator.status == .unavailable(.network))
+        #expect(try device.metadataState(SyncSettingsState.self, for: SyncTestSettingsAdapter.recordID) == nil)
+        #expect(try device.metadataState(Rule.self, for: rule("r0"))?.value == "rock")
+        device.settings.set("dark", for: "theme")
+        #expect(try device.metadataState(SyncSettingsState.self, for: SyncTestSettingsAdapter.recordID) == nil)
+        #expect(!device.transport.pendingRecordIDs.contains(SyncTestSettingsAdapter.recordID))
+
+        device.transport.isOffline = false
+        await device.coordinator.syncNow()
+        #expect(try cloud.state(SyncSettingsState.self, for: SyncTestSettingsAdapter.recordID)?["theme"] == .string("dark"))
+        #expect(try cloud.state(Rule.self, for: rule("r0"))?.value == "rock")
+        #expect(device.transport.pendingRecordIDs.isEmpty)
+        expectSynced(device)
+    }
+
     @Test("本机改动进待发送，去抖后合成一次推送；值没变的写入不算改动")
     func localChangesAreQueuedAndDebounced() async throws {
         let cloud = MockCloud()

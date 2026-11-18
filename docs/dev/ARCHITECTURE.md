@@ -202,6 +202,8 @@ FR-WX-01 的服务层；Core 的天气模型、归类、情境与缓存规则在
 - 并发：协议方法在主线程；`CKSyncEngineDelegate`（`nonisolated` 一致性）的方法是 `@concurrent`，读写文件、编系统字段在主线程外，共享状态放在 `Mutex` 里，要内容、交事件时回主线程。日志只记数量与错误码。
 - 容器标识读 Info.plist `MMCloudKitContainerIdentifier`（`iCloud.$(BUNDLE_ID_PREFIX).musicmate`，与 entitlements 一致）；`CKContainer` 与引擎到 `checkAccountStatus()` / `start()` / `deleteAllData()` 才创建（没有 iCloud entitlement 的构建一创建就崩）。推送：引擎自己找 / 建数据库订阅、监听推送，App 不调 `registerForRemoteNotifications()`，只要 `aps-environment` 与后台模式 `remote-notification`；模拟器收不到推送。
 - 装配（`AppEnvironment`）：模拟器构建不签名 → DEBUG_PANEL 用 `MockSyncTransport`，否则 `UnavailableSyncTransport`；真机 Info.plist 配了容器标识用 `CloudKitSyncTransport`，否则 `UnavailableSyncTransport`。上线前在 CloudKit 控制台把开发环境的记录类型部署到生产环境。真机待验：两台设备收发、冲突、推送触发拉取、账户切换、删除 iCloud 数据。
+- 设置按字段同步（`SettingsSyncAdapter.swift`，字段表 `SettingsSyncFields.swift`）：一条记录 `settings`（Core `SyncSettingsState`）；字段 = 键名 + 读本机值 + 写回本机（走设置页同一路径，不弹说明 / 权限 / 购买框）+ 变更通知来源（`ThemeStore.onAppearanceChange`、`ListeningRecorder` / `PersonalizationSettings` 的 `onEnabledChange`、`LocalPlaylistStore.onAnyChange`）。现有：个性化两开关、主题选择、天气背景效果、图标是否跟随主题、快速收藏歌单。差分与本机快照 `settingsSyncSnapshot`（排除备份，上次写回或看到的本机值）比：写不进去的值（本机没有或锁定的主题）保持原值、不推回；快速收藏的歌单还没到时记下，歌单到了再写。
+- 首次开启：适配器声明 `prefersCloudOnFirstSync`（设置）时，协调器等拉取成功后才建初始状态——云端已有的原样采用并写回，没有才用本机值（`distantPast`），结果与设备标识大小无关；其余适配器照旧开启时建初始状态再合并。
 
 ## 3. 播放（`Services/Player/`）
 

@@ -69,9 +69,11 @@ final class SyncTestSettingsAdapter: SyncAdapter {
     let store: SyncTestSettingsStore
     var onChange: (@MainActor (_ ids: Set<SyncRecordID>?) -> Void)?
     var recordType: SyncRecordType { .settings }
+    let prefersCloudOnFirstSync: Bool
 
-    init(store: SyncTestSettingsStore) {
+    init(store: SyncTestSettingsStore, prefersCloud: Bool = false) {
         self.store = store
+        prefersCloudOnFirstSync = prefersCloud
         store.onChange = { [weak self] in
             self?.onChange?([SyncTestSettingsAdapter.recordID])
         }
@@ -215,15 +217,32 @@ final class SyncTestDevice {
     let settings: SyncTestSettingsStore
     let rules: SyncTestRuleStore
     let sleeper: SyncTestSleeper
+    /// 设置适配器以云端为准（`prefersCloudOnFirstSync`）。
+    let settingsPrefersCloud: Bool
     private(set) var transport: MockSyncTransport
     private(set) var coordinator: SyncCoordinator
 
-    init(cloud: MockCloud, clock: SyncTestClock, settings: [String: String] = [:], rules: [String: String] = [:]) {
+    /// - Parameter origin: 指定设备标识（测试与标识大小无关的行为）；默认随机生成。
+    init(
+        cloud: MockCloud,
+        clock: SyncTestClock,
+        settings: [String: String] = [:],
+        rules: [String: String] = [:],
+        settingsPrefersCloud: Bool = false,
+        origin: String? = nil
+    ) {
         let fileStore = Self.temporaryStore()
+        if let origin {
+            try? fileStore.save(SyncLocalState(origin: origin, isEnabled: false), forKey: .syncLocalState, excludedFromBackup: true)
+        }
         let settingsStore = SyncTestSettingsStore(settings)
         let ruleStore = SyncTestRuleStore(rules)
         let sleeper = SyncTestSleeper()
-        let parts = Self.make(cloud: cloud, fileStore: fileStore, clock: clock, sleeper: sleeper, settings: settingsStore, rules: ruleStore)
+        let parts = Self.make(
+            cloud: cloud, fileStore: fileStore, clock: clock, sleeper: sleeper,
+            settings: settingsStore, rules: ruleStore, settingsPrefersCloud: settingsPrefersCloud
+        )
+        self.settingsPrefersCloud = settingsPrefersCloud
         self.cloud = cloud
         self.clock = clock
         self.fileStore = fileStore
@@ -236,7 +255,10 @@ final class SyncTestDevice {
 
     /// 模拟 App 重启：新的传输与协调器；本机 store 与文件保留。
     func relaunch() {
-        let parts = Self.make(cloud: cloud, fileStore: fileStore, clock: clock, sleeper: sleeper, settings: settings, rules: rules)
+        let parts = Self.make(
+            cloud: cloud, fileStore: fileStore, clock: clock, sleeper: sleeper,
+            settings: settings, rules: rules, settingsPrefersCloud: settingsPrefersCloud
+        )
         transport = parts.transport
         coordinator = parts.coordinator
     }
@@ -256,7 +278,8 @@ final class SyncTestDevice {
         clock: SyncTestClock,
         sleeper: SyncTestSleeper,
         settings: SyncTestSettingsStore,
-        rules: SyncTestRuleStore
+        rules: SyncTestRuleStore,
+        settingsPrefersCloud: Bool
     ) -> (transport: MockSyncTransport, coordinator: SyncCoordinator) {
         let transport = MockSyncTransport(cloud: cloud)
         let coordinator = SyncCoordinator(
@@ -267,7 +290,7 @@ final class SyncTestDevice {
             pushDelay: .seconds(2),
             sleep: { await sleeper.sleep($0) }
         )
-        coordinator.register(SyncTestSettingsAdapter(store: settings))
+        coordinator.register(SyncTestSettingsAdapter(store: settings, prefersCloud: settingsPrefersCloud))
         coordinator.register(SyncTestRuleAdapter(store: rules))
         return (transport, coordinator)
     }
