@@ -314,13 +314,13 @@ struct SearchView: View {
         model.submit()
     }
 
-    /// 截图钩子 `-MMDemoScreen naturalSelection[:review]`：打开自然语言选曲面板并预填示例描述；review 时自动生成、停在审核页。
+    /// 截图钩子 `-MMDemoScreen naturalSelection[:review|weather]`：打开自然语言选曲面板并预填示例描述；review / weather 时自动生成、停在审核页。
     /// 等 `RootView` 打开假数据与模拟模型并切到搜索标签之后才打开。
     private func applyDemoNaturalSelection() {
-        guard case let .naturalSelection(review)? = AppDemoScreen.fromLaunchArguments(),
+        guard case let .naturalSelection(review, weather)? = AppDemoScreen.fromLaunchArguments(),
               router.selectedTab == .search, environment.useMockData, !didApplyDemoNaturalSelection else { return }
         didApplyDemoNaturalSelection = true
-        naturalSelection = NaturalSelectionRequest(initialText: AppDemoScreen.naturalSelectionText(review: review), generatesOnAppear: review)
+        naturalSelection = NaturalSelectionRequest(initialText: AppDemoScreen.naturalSelectionText(review: review, weather: weather), generatesOnAppear: review)
     }
     #endif
 }

@@ -47,7 +47,7 @@ final class MockSelectionGenerator: SelectionDraftGenerating {
             throw failure
         }
         guard availability.isAvailable else { throw NaturalSelectionError.unavailable(availability) }
-        return Self.draft(for: text, genreHints: genreHints)
+        return Self.draft(for: text, genreHints: genreHints, weatherContext: weatherContext)
     }
 
     // MARK: 关键词规则（确定、纯函数）
@@ -61,7 +61,7 @@ final class MockSelectionGenerator: SelectionDraftGenerating {
     /// “不要 X”里 X 的结束字符。
     nonisolated static let nameTerminators: Set<Character> = ["，", ",", "。", ".", "、", "；", ";", "！", "!", "？", "?", "的", "\n"]
 
-    nonisolated static func draft(for text: String, genreHints: [String]) -> SelectionDraft {
+    nonisolated static func draft(for text: String, genreHints: [String], weatherContext: String? = nil) -> SelectionDraft {
         var conditions: [ConditionDraft] = []
         var searchTerms: [String] = []
         var summary: [String] = []
@@ -86,6 +86,11 @@ final class MockSelectionGenerator: SelectionDraftGenerating {
             conditions.append(ConditionDraft(.artist, textValue: artist, isNegated: true))
             summary.append("不要\(artist)")
         }
+        // 只说了“现在的天气”（如“适合现在的天气听的歌”）：按天气上下文里的情境给搜索词。
+        if conditions.isEmpty && searchTerms.isEmpty, let scene = weatherScene(in: weatherContext) {
+            searchTerms.append(scene.displayName)
+            summary.append("适合\(scene.displayName)听的歌")
+        }
         if conditions.isEmpty && searchTerms.isEmpty {
             let term = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20))
             if !term.isEmpty {
@@ -99,6 +104,12 @@ final class MockSelectionGenerator: SelectionDraftGenerating {
             searchTerms: searchTerms,
             targetCount: targetCount(in: text)
         )
+    }
+
+    /// 天气上下文（如“当前天气：雨天；体感：冷；现在是夜晚。”）里的情境（按 `WeatherScene` 声明顺序取第一个）；没有上下文时为 nil。
+    nonisolated static func weatherScene(in context: String?) -> WeatherScene? {
+        guard let context else { return nil }
+        return WeatherScene.allCases.first { context.contains($0.displayName) }
     }
 
     /// 候选里第一个电子 / 氛围类流派（原样返回候选的拼写）。

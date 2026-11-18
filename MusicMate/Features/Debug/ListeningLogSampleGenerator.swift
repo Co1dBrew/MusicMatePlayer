@@ -35,6 +35,25 @@ nonisolated enum ListeningLogSampleGenerator {
         return timeline(slots, now: now, rng: &rng)
     }
 
+    /// 示例天气的轮换（最近一天起，一天一种）：雨天约占一半的天数，够“雨天常听”卡片的门槛（≥ 10 次）。
+    static let sampleDayScenes: [WeatherScene] = [.rainy, .sunny, .overcast, .rainy, .sunny, .rainy]
+
+    /// 给示例记录配上天气（`-MMDemoScreen listeningLogList:weather` / `recommendations:weather`）：按开始时间所在的日期，
+    /// 最近一天起按 ``sampleDayScenes`` 轮流，同一天的记录同一种天气；晴天里 6 点前、19 点起的记录记为夜晚。温度带都记为舒适。
+    static func addingWeather(to events: [ListeningEvent], calendar: Calendar = .current) -> [ListeningEvent] {
+        let days = Set(events.map { calendar.startOfDay(for: $0.startAt) }).sorted(by: >)
+        let dayIndex = Dictionary(uniqueKeysWithValues: days.enumerated().map { ($1, $0) })
+        return events.map { event in
+            var event = event
+            let index = dayIndex[calendar.startOfDay(for: event.startAt)] ?? 0
+            let isDaylight = (6 ..< 19).contains(calendar.component(.hour, from: event.startAt))
+            var scene = sampleDayScenes[index % sampleDayScenes.count]
+            if scene == .sunny, !isDaylight { scene = .night }
+            event.weather = ListeningWeather(scene: scene, isDaylight: isDaylight, temperatureBand: .comfortable)
+            return event
+        }
+    }
+
     // MARK: 分配
 
     private nonisolated struct Slot {
@@ -185,11 +204,13 @@ extension AppEnvironment {
     /// 写入示例收听日志（调试面板、`-MMDemoScreen listeningLogList`）：取当前数据仓库资料库按标题排序的前 100 首，
     /// 用 `ListeningLogSampleGenerator` 生成事件；记录未开启时一并开启，再经 `listening.appendSampleEvents` 依次写入
     /// （排在已排队的写入之后）。返回写入条数；资料库为空时返回 0（不写入、不改开关）。
-    func writeSampleListeningLog(now: Date = Date(), seed: UInt64) async throws -> Int {
+    /// `withWeather` 为 true 时按天配上示例天气（``ListeningLogSampleGenerator/addingWeather(to:calendar:)``）。
+    func writeSampleListeningLog(now: Date = Date(), seed: UInt64, withWeather: Bool = false) async throws -> Int {
         guard listening.isAvailable else { throw ListeningSampleWriteError.unavailable }
         let page = try await repository.librarySongs(LibraryQuery(limit: ListeningLogSampleGenerator.librarySampleSize))
-        let events = ListeningLogSampleGenerator.events(library: page.items, now: now, seed: seed)
+        var events = ListeningLogSampleGenerator.events(library: page.items, now: now, seed: seed)
         guard !events.isEmpty else { return 0 }
+        if withWeather { events = ListeningLogSampleGenerator.addingWeather(to: events) }
         if !listening.isEnabled { listening.setEnabled(true) }
         try await listening.appendSampleEvents(events)
         return events.count

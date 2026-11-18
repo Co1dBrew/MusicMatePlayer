@@ -65,7 +65,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <ul>
 <li>上述数据只在你的设备上处理。播放队列、偏好设置、Pro 解锁状态和你导入的主题，也只保存在本机。</li>
 <li>本 App 不会把你的资料库内容和听歌记录上传给我们或任何第三方，不会出售，也不会用于广告或追踪。</li>
-<li>自然语言选曲：你输入的描述由设备上的 Apple 端上模型处理，不会上传，本 App 也不会保存或记录这段文字。</li>
+<li>自然语言选曲：你输入的描述由设备上的 Apple 端上模型处理，不会上传，本 App 也不会保存或记录这段文字。描述里提到天气时（如“现在的天气”“下雨天”），本 App 会把当前的天气情境、冷热程度和白天或夜晚一并交给这个端上模型作为参考，同样只在设备上处理。</li>
 <li>听歌识曲：只有在你轻点“听歌识曲”按钮时才会使用麦克风，一次识别结束即停止。声音在设备上转成识别特征，由系统的 ShazamKit 交给 Apple 的 Shazam 服务匹配，这部分适用 Apple 的隐私政策；本 App 不保存、不上传录音。识别出的歌只有在你打开“记录搜索与识曲记录”后才会记在本机（见第 7 节）。</li>
 <li>“猜你喜欢”与“每日推荐”：在你的设备上计算，只在 App 里显示。两者从 Apple Music 曲库选歌时，会把你偏好的艺人名、流派名和最近的搜索词（开启“推荐参考天气”时另加一个天气搜索词）作为查询，经 MusicKit 发给 Apple；收听日志、搜索记录和识曲记录本身不会离开你的设备（见第 7 节）。</li>
 <li>MusicMate 歌单与快速收藏：带“仅 MusicMate”角标的歌单只保存在本机，不会上传，也不会写入你的 Apple Music 资料库；只有你选择“导入到 Apple Music…”并确认后，才会把里面的歌写进资料库的歌单。</li>
@@ -90,8 +90,8 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>“收听日志”和“搜索与识曲记录”都默认关闭。首次启动时（完成引导后；从旧版本更新的用户，在更新后的下一次启动时），本 App 会弹出一次“开启个性化推荐”的说明：记录只保存在本机，不会上传或出售；推荐只在 App 里显示，推荐本身不会发送通知；可以随时在设置中关闭或清除。选择“开启”会同时打开“记录收听日志”和“记录搜索与识曲记录”；选择“暂不开启”不会改变任何设置，也不影响其他功能。之后你可以随时在“设置 &gt; 收听日志与隐私 &gt; 收听日志”中分别打开或关闭这两项。</p>
 
 <h3>收听日志</h3>
-<p>只有你在上述说明中选择“开启”，或打开“记录收听日志”后，本 App 才会开始记录收听日志。它只记录在本 App 内播放的歌曲，不包括其他 App 或其他设备上的收听，播放不足 2 秒的也不记录。每条记录包括：歌曲的资料库或 Apple Music 曲库 ID 与 ISRC（录音制品的国际标准编码）、开始播放的时间、实际收听的时长，以及结束方式（播完、跳过、切歌或中断），不保存歌名等文字。</p>
-<p>收听日志只保存在本机，不会进入 iCloud 或电脑备份；它不会上传，不会在设备之间同步，也不会用于广告。它用于在本机按规则生成推荐并说明推荐理由（“为你推荐”中“根据本地规则”的内容），以及“猜你喜欢”和“每日推荐”；未开启收听日志或记录不足时，“为你推荐”中不显示“根据本地规则”的推荐。本 App 只保留最近 365 天、最多 5 万条记录，超出时自动删除最早的记录。导出的诊断日志不含收听日志。</p>
+<p>只有你在上述说明中选择“开启”，或打开“记录收听日志”后，本 App 才会开始记录收听日志。它只记录在本 App 内播放的歌曲，不包括其他 App 或其他设备上的收听，播放不足 2 秒的也不记录。每条记录包括：歌曲的资料库或 Apple Music 曲库 ID 与 ISRC（录音制品的国际标准编码）、开始播放的时间、实际收听的时长，以及结束方式（播完、跳过、切歌或中断），不保存歌名等文字。当时有天气数据时，每条记录还附带当时的天气情境（如雨天）、白天或夜晚和冷热程度，不记录位置坐标或城市名；更早的记录没有这些信息。</p>
+<p>收听日志只保存在本机，不会进入 iCloud 或电脑备份；它不会上传，不会在设备之间同步，也不会用于广告。它用于在本机按规则生成推荐并说明推荐理由（“为你推荐”中“根据本地规则”的内容），以及“猜你喜欢”和“每日推荐”；未开启收听日志或记录不足时，“为你推荐”中不显示“根据本地规则”的推荐。本 App 只保留最近 365 天、最多 5 万条记录，超出时自动删除最早的记录。导出的诊断日志不含收听日志。记录里的天气情境也只在本机使用，用来生成“雨天常听”这类按天气的卡片（同样标有“根据本地规则”）。</p>
 <p>你可以随时关闭“记录收听日志”。关闭只会停止记录，已有记录仍保留在本机，直到你轻点“清除全部收听记录”并确认；清除时会一并删除由它生成的每日推荐。删除本 App 也会删除全部收听记录。</p>
 
 <h3>搜索与识曲记录</h3>
@@ -104,7 +104,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>每日推荐每天（按你设备上的日期）生成一次，一部分歌来自你的资料库，其余来自 Apple Music 曲库。为了从曲库中选歌，本 App 会把你偏好的艺人名、相似艺人、最近的搜索词和识曲识别出的艺人作为查询，经 Apple 的 MusicKit 向 Apple Music 曲库查询热门歌曲，并展开 Apple Music 为你推荐的专辑和歌单；还没有这些信息时，改用 Apple Music 排行榜。这些查询与你自己在本 App 中搜索一样，由系统直接发给 Apple，不经过我们（我们没有接收这些数据的服务器），适用 Apple 的隐私政策；查询中只有艺人名和搜索词，收听日志、搜索记录和识曲记录本身不会离开你的设备。未订阅 Apple Music 或没有网络时，每日推荐只从资料库中选歌，并在页面上说明。</p>
 <p>“猜你喜欢”连续播放时，先从你的资料库挑歌；订阅了 Apple Music 时，还会在播放过程中分批从 Apple Music 曲库取歌：查询的种类与每日推荐相同，另外还会用这次播放过的歌的艺人名和你偏好的流派名作为查询。这些查询同样由系统经 MusicKit 直接发给 Apple，不经过我们。这次播放中哪些歌被跳过、哪些听完，只在本机用来调整接下来挑的歌，不会上传。</p>
 <p>每日推荐的结果只缓存在本机，只保留最近两天的结果，生成新一天的推荐时替换更早的那份；它和收听日志、搜索与识曲记录一样不会进入 iCloud 或电脑备份。你清除收听日志、搜索记录或识曲记录时，会一并删除由它们生成的每日推荐，下次打开每日推荐时重新生成；删除本 App 也会一并删除。</p>
-<p>“推荐参考天气”打开时（可以随时在“设置 &gt; 天气与通知”中关闭），取得天气后，“猜你喜欢”和“每日推荐”会参考当前天气稍微调整挑歌（每首歌的得分最多上下浮动 20%），并多用一个与天气相关的搜索词经 MusicKit 向 Apple Music 曲库查询；这个搜索词是“雨天”这类情境词，不含你的位置。关闭后，推荐与不参考天气时相同。首页天气卡片上的情境连续播放（例如“播放 · 雨天”）也会用这个情境的搜索词查询曲库。这些查询与你自己搜索一样，由系统直接发给 Apple。</p>
+<p>“推荐参考天气”打开时（可以随时在“设置 &gt; 天气与通知”中关闭），取得天气后，“猜你喜欢”和“每日推荐”会参考当前天气稍微调整挑歌（每首歌的得分最多上下浮动 20%），并多用一个与天气相关的搜索词经 MusicKit 向 Apple Music 曲库查询；这个搜索词是“雨天”这类情境词，不含你的位置。关闭后，推荐与不参考天气时相同。首页天气卡片上的情境连续播放（例如“播放 · 雨天”）也会用这个情境的搜索词查询曲库。这些查询与你自己搜索一样，由系统直接发给 Apple。取得当天的逐小时预报时，每日推荐还会据此定出当天的主要天气情境，在页顶用一行字说明，并附 Apple 天气标识；当天已经生成的推荐不会因天气变化而重新生成。</p>
 <p>为了让每次点开“猜你喜欢”都不一样，本 App 会在本机记下最近几次开头的歌和已经放过的歌（最多 200 首），只用来避免重复。不论是否开启收听日志都会记录；它不会上传，也不会进入 iCloud 或电脑备份；清除收听日志时一并清除，删除本 App 也会一并删除。</p>
 <p>推荐本身只在 App 里显示，不会发送通知。本 App 发送的通知只有你自己打开的本地天气提醒（见下文“天气提醒”）。</p>
 
@@ -127,6 +127,15 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>你可以随时在“设置 &gt; 天气与通知”中关闭任一类提醒，也可以在系统的“设置 &gt; 通知”中关闭本 App 的全部通知。</li>
 </ul>
 
+<h3>小组件、控制中心与 Siri</h3>
+<p>主屏幕和锁定屏幕上的“天气与音乐”小组件、控制中心的“播放适合天气的歌”按钮，以及 Siri 和“快捷指令”里的天气操作，用的天气与 App 内相同（见上文“天气与位置”）。</p>
+<ul>
+<li>小组件：本 App 取得天气后，会把一份天气摘要（天气情境、天气类别、温度、白天或夜晚，以及 Apple 天气法律说明的链接）连同缩小的天气插图和 Apple 天气标识图，写进本 App 与小组件共用的存储空间（App Group）。这些文件只保存在你的设备上，不含位置坐标和城市名。小组件只读取这些文件，自己不联网、不定位。中尺寸小组件显示温度，并附 Apple 天气标识和“法律说明”链接；小尺寸和锁定屏幕小组件只显示天气情境，不显示温度等天气数值。</li>
+<li>Siri 与快捷指令：本 App 提供三个操作：“播放适合现在天气的歌”“播放某个情境”和“现在的天气适合听什么”，也可以放进你自己建的快捷指令或自动化。你对 Siri 说的话由系统处理，本 App 只收到你选的操作和情境；本 App 的日志只记录操作名称和结果代码。</li>
+<li>控制中心按钮会打开本 App，并按此刻的天气情境开始连续播放。</li>
+<li>你可以随时移除小组件和控制中心按钮；删除本 App 时，共用存储空间里的这些文件一并删除。</li>
+</ul>
+
 <h2>8. 你主动发给我们的信息</h2>
 <p>如果你通过电子邮件联系我们（包括附上诊断日志或主题包），我们只会用这些信息回复你、排查问题，不会出售，也不会用于其他目的。如需删除这些往来邮件，请告诉我们。</p>
 
@@ -140,6 +149,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>随时在同一页面关闭“记录搜索与识曲记录”，并清除搜索记录或识曲记录；搜索记录也可以在搜索页的“最近搜索”中清除。</li>
 <li>随时在“设置 &gt; 天气与通知 &gt; 位置”中改用手选城市；或在系统设置中关闭本 App 的定位权限，本 App 会改用手选城市。</li>
 <li>随时在“设置 &gt; 天气与通知”中关闭“推荐参考天气”或任一类天气提醒；也可以在系统设置中关闭本 App 的通知。</li>
+<li>随时移除主屏幕、锁定屏幕上的小组件和控制中心的按钮。</li>
 <li>删除本 App，会同时删除它保存在本机的全部数据。</li>
 </ul>
 
@@ -184,7 +194,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <ul>
 <li>This data is processed only on your device. Your playback queue, preferences, Pro unlock status, and imported themes are also stored only on your device.</li>
 <li>The App never uploads your library contents or listening history to us or to anyone else. We do not sell this data or use it for advertising or tracking.</li>
-<li>Natural-language song selection: the description you type is processed by Apple’s on-device model on your device. It is never uploaded, and the App does not save or log it.</li>
+<li>Natural-language song selection: the description you type is processed by Apple’s on-device model on your device. It is never uploaded, and the App does not save or log it. If your description mentions the weather (such as “the weather right now” or “rainy days”), the App also gives that on-device model the current weather scene, how warm or cold it is, and whether it is day or night as context; this is also processed only on your device.</li>
 <li>Music recognition: the microphone is used only when you tap the music recognition button, and stops as soon as one recognition finishes. The sound is turned into a signature on your device, and the system’s ShazamKit framework sends that signature to Apple’s Shazam service for matching, which is governed by Apple’s Privacy Policy. The App does not save or upload recordings. Identified songs are saved on your device only if you turn on “Record Search &amp; Recognition History” (see section 7).</li>
 <li>You Might Like and Daily Picks: recommendations are computed on your device and appear only in the App. To pick songs from the Apple Music catalog, both send the names of artists and genres you favor and your recent search terms (plus one weather search term when “Use Weather in Recommendations” is on) to Apple as catalog queries through MusicKit. Your Listening Log, search history, and recognition history themselves never leave your device (see section 7).</li>
 <li>MusicMate playlists and quick favorites: playlists marked “MusicMate only” are stored only on your device. They are never uploaded and are not written to your Apple Music library unless you choose “Import to Apple Music…” in a playlist and confirm.</li>
@@ -209,8 +219,8 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>The Listening Log and search and recognition history are both off by default. On first launch (after onboarding; if you are updating from an earlier version, on the first launch after the update), the App shows a one-time “Turn On Personalized Recommendations” prompt. It explains that records are stored only on your device and never uploaded or sold, that recommendations appear only in the App and never trigger notifications, and that you can turn this off or clear the records at any time in Settings. “Turn On” turns on both “Record Listening Log” and “Record Search &amp; Recognition History”; “Not Now” changes no settings and does not affect any other feature. You can turn either one on or off at any time in Settings &gt; Listening Log &amp; Privacy &gt; Listening Log.</p>
 
 <h3>Listening Log</h3>
-<p>Nothing is recorded in the Listening Log until you choose “Turn On” in that prompt or turn on “Record Listening Log”. It records only songs played in this App, not your listening in other apps or on other devices, and does not record anything played for less than 2 seconds. Each record contains the song’s library or Apple Music catalog ID and its ISRC (International Standard Recording Code), when playback started, how long you actually listened, and how playback ended (finished, skipped, switched to another song, or interrupted). Song titles and other text are not stored.</p>
-<p>The Listening Log is stored only on your device and is excluded from iCloud and computer backups. It is never uploaded, synced between devices, or used for advertising. It is used to generate recommendations on your device using local rules, each with the reason it was recommended (the “Based on local rules” items in For You), and for You Might Like and Daily Picks. If the Listening Log is off or there is not enough data, For You does not show the “Based on local rules” items. The App keeps only the most recent 365 days and at most 50,000 records, and automatically deletes the oldest records beyond that. Exported diagnostic logs never include the Listening Log.</p>
+<p>Nothing is recorded in the Listening Log until you choose “Turn On” in that prompt or turn on “Record Listening Log”. It records only songs played in this App, not your listening in other apps or on other devices, and does not record anything played for less than 2 seconds. Each record contains the song’s library or Apple Music catalog ID and its ISRC (International Standard Recording Code), when playback started, how long you actually listened, and how playback ended (finished, skipped, switched to another song, or interrupted). Song titles and other text are not stored. When weather is available, each record also includes the weather scene at the time (such as rainy), whether it was day or night, and how warm or cold it was. It never includes your location coordinates or city name. Older records do not have this information.</p>
+<p>The Listening Log is stored only on your device and is excluded from iCloud and computer backups. It is never uploaded, synced between devices, or used for advertising. It is used to generate recommendations on your device using local rules, each with the reason it was recommended (the “Based on local rules” items in For You), and for You Might Like and Daily Picks. If the Listening Log is off or there is not enough data, For You does not show the “Based on local rules” items. The App keeps only the most recent 365 days and at most 50,000 records, and automatically deletes the oldest records beyond that. Exported diagnostic logs never include the Listening Log. The weather scenes in these records are likewise used only on your device, to build weather-based cards such as “Rainy Day Favorites” (also marked “Based on local rules”).</p>
 <p>You can turn off “Record Listening Log” at any time. Turning it off only stops recording; existing records stay on your device until you tap “Clear All Listening Records” and confirm; clearing them also deletes the Daily Picks generated from them. Deleting the App also deletes all listening records.</p>
 
 <h3>Search and recognition history</h3>
@@ -223,7 +233,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <p>Daily Picks is generated once a day (by your device’s date). Some of its songs come from your library and the rest from the Apple Music catalog. To pick catalog songs, the App uses Apple’s MusicKit framework to look up popular songs in the Apple Music catalog using the names of artists you favor, similar artists, your recent search terms, and artists identified by music recognition, and expands albums and playlists from Apple Music’s recommendations for you; when there is no such information yet, it uses the Apple Music charts. Like searches you type yourself, these queries are sent by the system directly to Apple, never to us (we don’t run any server to receive them), and are governed by Apple’s Privacy Policy. They contain only artist names and search terms; your Listening Log, search history, and recognition history themselves never leave your device. Without an Apple Music subscription or a network connection, Daily Picks uses only your library and tells you so.</p>
 <p>When You Might Like plays continuously, it picks songs from your library first. If you subscribe to Apple Music, it also fetches catalog songs in batches while you listen, using the same kinds of queries as Daily Picks, plus the names of the artists of songs played in this session and the genres you favor. These queries are likewise sent directly to Apple by the system through MusicKit and never pass through us. Which songs you skip or finish during the session is used only on your device to adjust the next picks and is never uploaded.</p>
 <p>Daily Picks results are cached only on your device, and only for the two most recent days; when a new day’s picks are generated, the older set is dropped. Like the Listening Log and search and recognition history, the cache is excluded from iCloud and computer backups. When you clear the Listening Log, search history, or recognition history, the Daily Picks generated from them are deleted too and are generated again the next time you open Daily Picks. Deleting the App also deletes the cache.</p>
-<p>While “Use Weather in Recommendations” is on (you can turn it off at any time in Settings &gt; Weather &amp; Notifications) and weather is available, You Might Like and Daily Picks take the current weather into account and adjust their picks slightly (each song’s score moves by at most 20% either way), and use one extra weather-related search term to query the Apple Music catalog through MusicKit. That term is a scene word such as “rainy day” and never includes your location. With the setting off, recommendations work as if the weather were not considered. Scene playback from the Home screen weather card (such as “Play · Rainy Day”) also queries the catalog with that scene’s search terms. Like searches you type yourself, these queries are sent directly to Apple by the system.</p>
+<p>While “Use Weather in Recommendations” is on (you can turn it off at any time in Settings &gt; Weather &amp; Notifications) and weather is available, You Might Like and Daily Picks take the current weather into account and adjust their picks slightly (each song’s score moves by at most 20% either way), and use one extra weather-related search term to query the Apple Music catalog through MusicKit. That term is a scene word such as “rainy day” and never includes your location. With the setting off, recommendations work as if the weather were not considered. Scene playback from the Home screen weather card (such as “Play · Rainy Day”) also queries the catalog with that scene’s search terms. Like searches you type yourself, these queries are sent directly to Apple by the system. When the day’s hourly forecast is available, Daily Picks also uses it to set the day’s main weather scene and explains this in one line at the top of the page, with the Apple Weather trademark. Picks already generated for the day are not regenerated if the weather changes.</p>
 <p>To make You Might Like different each time you open it, the App remembers on your device the opening songs of your last few sessions and the songs it has already played for you (at most 200 songs), and uses this only to avoid repeats. It is kept whether or not the Listening Log is on. It is never uploaded and is excluded from iCloud and computer backups. It is cleared when you clear the Listening Log, and deleting the App deletes it too.</p>
 <p>Recommendations themselves appear only in the App and never trigger notifications. The only notifications the App sends are the local weather reminders you turn on yourself (see “Weather reminders” below).</p>
 
@@ -246,6 +256,15 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>You can turn off any kind of reminder at any time in Settings &gt; Weather &amp; Notifications, or turn off all of the App’s notifications in Settings &gt; Notifications on your iPhone or iPad.</li>
 </ul>
 
+<h3>Widgets, Control Center, and Siri</h3>
+<p>The “Weather &amp; Music” widgets on the Home Screen and Lock Screen, the “Play Music for the Weather” control in Control Center, and the weather actions in Siri and the Shortcuts app use the same weather as the App (see “Weather and location” above).</p>
+<ul>
+<li>Widgets: after the App gets the weather, it writes a weather summary (the weather scene, weather category, temperature, whether it is day or night, and the link to Apple Weather’s legal attribution), together with a scaled-down weather illustration and the Apple Weather trademark image, to storage shared only between the App and its widgets (an App Group). These files stay on your device and never include your location coordinates or city name. The widgets only read these files; they don’t connect to the internet or determine your location themselves. The medium widget shows the temperature together with the Apple Weather trademark and a “Legal” link; the small and Lock Screen widgets show only the weather scene, not the temperature or other weather values.</li>
+<li>Siri and Shortcuts: the App provides three actions, “Play Music for the Current Weather” (播放适合现在天气的歌), “Play a Scene” (播放某个情境), and “What Suits the Weather Now” (现在的天气适合听什么), which you can also use in your own shortcuts and automations. What you say to Siri is handled by the system; the App receives only the action you chose and the scene. The App’s logs record only the action name and a result code.</li>
+<li>The Control Center control opens the App and starts continuous playback for the current weather scene.</li>
+<li>You can remove the widgets and the Control Center control at any time. Deleting the App also deletes these shared files.</li>
+</ul>
+
 <h2>8. Information you send us</h2>
 <p>If you contact us by email (including attaching a diagnostic log or a theme package), we use that information only to reply to you and troubleshoot the issue. We do not sell it or use it for any other purpose. If you’d like this correspondence deleted, just let us know.</p>
 
@@ -259,6 +278,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <li>On the same screen, turn off “Record Search &amp; Recognition History” and clear search history or recognition history at any time. Search history can also be cleared from Recent Searches on the Search screen.</li>
 <li>Switch to a city you pick in Settings &gt; Weather &amp; Notifications &gt; Location at any time, or turn off the App’s location access in the system Settings; the App then uses the city you picked.</li>
 <li>Turn off “Use Weather in Recommendations” or any kind of weather reminder in Settings &gt; Weather &amp; Notifications at any time, or turn off the App’s notifications in the system Settings.</li>
+<li>Remove the widgets from your Home Screen or Lock Screen, and the control from Control Center, at any time.</li>
 <li>Deleting the App removes all data it has stored on your device.</li>
 </ul>
 

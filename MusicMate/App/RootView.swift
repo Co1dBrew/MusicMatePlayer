@@ -100,20 +100,23 @@ struct RootView: View {
             // 诊断信息 / 调试面板 / 收听日志页由 SettingsView 读取启动参数推入。
             router.forcedRootScreen = .main
             router.selectedTab = .settings
-        case .listeningLogList?:
+        case .listeningLogList?, .listeningLogListWeather?:
             // 假数据：清空 → 写入示例收听日志（开启记录）→ 再切到设置，收听日志页与记录列表由
-            // SettingsView / ListeningLogSettingsView 读取启动参数推入（切标签放在写完之后，列表读到的就是示例）。
+            // SettingsView / ListeningLogSettingsView 读取启动参数推入（切标签放在写完之后，列表读到的就是示例）；
+            // `listeningLogList:weather` 时示例记录按天带上天气（日期标题旁的天气图标）。
             router.forcedRootScreen = .main
             environment.useMockData = true
             try? await environment.listening.clearAll()
-            _ = try? await environment.writeSampleListeningLog(seed: ListeningLogSampleGenerator.defaultSeed)
+            _ = try? await environment.writeSampleListeningLog(
+                seed: ListeningLogSampleGenerator.defaultSeed, withWeather: demoScreen == .listeningLogListWeather
+            )
             router.selectedTab = .settings
         case let .recommendations(mode)?:
             // 假数据与推荐的模拟结果在这里和 HomeView 里各设一次（都不改变已有结果，谁先执行都行）；整页由 HomeView 读取启动参数推入。
             router.forcedRootScreen = .main
             environment.prepareRecommendationsDemo(mode)
-            // 除 local 外先关掉收听日志并清空：截图不受模拟器上残留的示例记录影响（local 由 HomeView 写入示例记录后推入“猜你喜欢”页）。
-            if mode != .local {
+            // 除 local / weather（`writesSampleListeningLog`）外先关掉收听日志并清空：截图不受模拟器上残留的示例记录影响（local 由 HomeView 写入示例记录后推入“猜你喜欢”页）。
+            if !mode.writesSampleListeningLog {
                 environment.listening.setEnabled(false)
                 try? await environment.listening.clearAll()
             }
@@ -186,11 +189,13 @@ struct RootView: View {
             router.forcedRootScreen = .main
             environment.useMockData = true
             router.selectedTab = .home
-        case .naturalSelection?:
+        case let .naturalSelection(_, weather)?:
             // 假数据 + 模拟模型；面板由 SearchView 在切到搜索标签后读取启动参数打开（review 时自动生成）。
+            // `weather`：先换成模拟天气（白天小雨，体感 13° 即气温 14°，测试城市）并刷新完再切标签，生成时读到的就是这份天气。
             router.forcedRootScreen = .main
             environment.useMockData = true
             environment.useMockNaturalSelection = true
+            if weather { await environment.prepareWeatherDemo(.demoDefault, apparentTemperature: 13) }
             router.selectedTab = .search
         case let .theme(screen)?:
             // 主题不是标签：切到设置标签，主题中心（及预览 / App 图标页）由设置根视图的 `.pendingSettingsRoute()` 推入。

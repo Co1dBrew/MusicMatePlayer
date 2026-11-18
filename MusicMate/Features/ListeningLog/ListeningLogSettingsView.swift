@@ -179,11 +179,11 @@ struct ListeningLogSettingsView: View {
     }
 
     #if DEBUG_PANEL
-    /// `-MMDemoScreen listeningLogList`：本页第一次出现时再推入记录列表。
+    /// `-MMDemoScreen listeningLogList[:weather]`：本页第一次出现时再推入记录列表。
     private func applyDemoScreen() {
         guard !didApplyDemoScreen else { return }
         didApplyDemoScreen = true
-        if AppDemoScreen.fromLaunchArguments() == .listeningLogList {
+        if let screen = AppDemoScreen.fromLaunchArguments(), [AppDemoScreen.listeningLogList, .listeningLogListWeather].contains(screen) {
             isShowingDemoRecords = true
         }
     }

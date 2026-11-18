@@ -191,7 +191,7 @@ struct NaturalSelectionView: View {
             if let note = review.weatherNote {
                 // 参考了当前天气（FR-WX-06）：说明 + Apple 天气标识与法律说明链接（凡显示天气数据的地方都要有）。
                 Section {
-                    Label(note, systemImage: "cloud.sun")
+                    Label(note, systemImage: review.weather?.scene.symbolName ?? "cloud.sun")
                         .themedFont(.subheadline, weight: .semibold)
                         .foregroundStyle(theme.colors.textPrimary)
                     WeatherAttributionView()

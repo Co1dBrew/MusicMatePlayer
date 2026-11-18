@@ -5,9 +5,14 @@
 ## 目录
 
 ```
-MusicMate.xcodeproj/        手写工程（objectVersion 77，文件夹同步：往下面两个目录放文件即自动编入，不要改 pbxproj）
+MusicMate.xcodeproj/        手写工程（objectVersion 77，文件夹同步）。新增源文件不用改 pbxproj：放进 MusicMate/、MusicMateTests/、
+                            MusicMateWidgets/、MusicMateShared/ 即自动编入所属 target。只有新增 target、新增同步文件夹、改某个文件夹
+                            属于哪些 target、把个别文件排除在编译之外时才手改 pbxproj，照 1.4 加小组件扩展时的做法：
+                            PBXFileSystemSynchronizedRootGroup 里加文件夹，target 的 fileSystemSynchronizedGroups 列出它（一个文件夹
+                            可以列在多个 target 里，如 MusicMateShared/）；不该编入的文件用 PBXFileSystemSynchronizedBuildFileExceptionSet
+                            排除（如扩展的 Info.plist）；新对象的 ID 接着现有的 4D4D… 序号往下编；改完跑 scripts/build.sh 确认
 MusicMate/                  App target
-  App/                      @main、AppEnvironment（依赖装配）、AppRouter、RootView、MainTabView、App 代理与通知中心代理（MusicMateAppDelegate）、截图钩子 AppDemoScreen（仅 DEBUG_PANEL）
+  App/                      @main、AppEnvironment（依赖装配）、AppRouter、RootView、MainTabView、App 代理与通知中心代理（MusicMateAppDelegate）、musicmate:// 深链处理 DeepLinkHandler、截图钩子 AppDemoScreen（仅 DEBUG_PANEL）
   Services/
     Player/                 PlayerCoordinator、PlaybackEngine 协议与实现
     Music/                  MusicRepository 协议、MusicKitRepository、MockMusicRepository、授权/订阅、推荐与电台模型、曲库取歌的共用规则（CatalogSongFetch）
@@ -43,13 +48,22 @@ MusicMate/                  App target
     GuessYouLike/           猜你喜欢无限流提供者
     DailyMix/               每日推荐：按天缓存、曲库查询、状态与页面（含添加到歌单、多选）
     Personalization/        首次启动的“开启个性化推荐”邀请
-    Weather/                天气通用视图：Apple 天气标识与法律说明链接（WeatherAttributionView）；天气提醒的同意流程与首页一次性邀请（WeatherReminderConsentModel，说明 sheet 由根视图显示）
+    Weather/                天气通用视图：Apple 天气标识与法律说明链接（WeatherAttributionView）；天气提醒的同意流程与首页一次性邀请（WeatherReminderConsentModel，说明 sheet 由根视图显示）；Siri / 快捷指令的 App Intents（WeatherIntents，经 AppDependencyManager 取 AppEnvironment）
     Debug/                  调试面板与能力矩阵探测（整目录仅 DEBUG_PANEL）
   Resources/                Assets.xcassets（内置主题图片在 Assets.xcassets/Themes/，主题本身用 Swift 定义在 Services/Theme/BuiltInThemes.swift）
 MusicMateTests/             App 单测（Swift Testing，宿主为 App）
-Packages/MusicMateCore/     纯逻辑包：只依赖 Foundation / ImageIO / CryptoKit / ZIPFoundation
+MusicMateWidgets/           小组件扩展 target（1.4）：天气小组件、控制中心按钮；自己的 Info.plist、entitlements（App Group）与隐私清单
+                            PrivacyInfo.xcprivacy。与 App 只经 App Group 共享数据：App 侧由 Services/Weather/WeatherWidgetPublisher
+                            写入，组标识用 Core 的 AppGroup 从 Info.plist 读；模拟器构建不签名、没有 App Group 容器，读写容器
+                            文件的路径用单测里的临时目录验证，其余真机验（M0 WX15）
+MusicMateShared/            App 与小组件扩展共用的源文件（一个同步文件夹同时属于两个 target）：小组件视图。代码要在两边都能编译，
+                            不用 UIApplication.shared 这类扩展里不可用的 API
+Packages/MusicMateCore/     纯逻辑包：只依赖 Foundation / ImageIO / CryptoKit / ZIPFoundation（App 与小组件扩展都链接它）
                             禁止 import SwiftUI、UIKit、MusicKit、StoreKit
   Sources/MusicMateCore/<领域>/…   Tests/MusicMateCoreTests/…
+                            1.4 新增的目录：Weather/（天气模型与归类、情境与流派对照、天气提醒规则、当天天气归纳、收听习惯、
+                            小组件的内容与快照）、DeepLink/（musicmate:// 链接格式，App 与扩展共用）；Persistence/ 里加了
+                            AppGroup（App Group 标识与容器位置）
 Config/                     Shared/Debug/Beta/Release.xcconfig、Info.plist（部分键）、Products.storekit
 ThemeSpec/                  主题制作规范、Schema、示例主题源文件
 tools/                      Python 工具（主题打包/校验、图标生成）

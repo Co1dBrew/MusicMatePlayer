@@ -63,6 +63,13 @@ struct PrivacyManifestTests {
         let naturalSelection = PrivacyStatementItem.all.first { $0.id == "naturalSelection" }
         #expect(naturalSelection?.detail.contains("端上模型") == true)
         #expect(naturalSelection?.detail.contains("不会上传") == true)
+        // 1.4 第二批：提到天气时把当前天气交给端上模型；小组件只读 App 写进共用存储的天气摘要（不含坐标、城市名），
+        // 自己不联网、不定位；Siri 只把选中的操作与情境交给 App。
+        #expect(naturalSelection?.detail.contains("天气情境") == true)
+        let widgets = PrivacyStatementItem.all.first { $0.id == "widgetsAndSiri" }
+        #expect(widgets?.detail.contains("不含位置坐标或城市名") == true)
+        #expect(widgets?.detail.contains("不联网、不定位") == true)
+        #expect(widgets?.detail.contains("只收到你选的操作和情境") == true)
         for item in PrivacyStatementItem.all {
             #expect(!item.title.isEmpty && !item.detail.isEmpty, "\(item.id)")
             #expect(!item.detail.contains("http") && !item.detail.contains("www."), "\(item.id)")

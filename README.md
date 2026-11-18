@@ -68,7 +68,7 @@
 
 ## 1.4 范围
 
-1.4 分三批交付（PRD 9A.3），下表是已实现的第一批：猜你喜欢每次不同（FR-REC-05），天气联动 FR-WX-01、02、03、04、08、09。
+1.4 分三批交付（PRD 9A.3），下表是已实现的第一批与第二批。第一批：猜你喜欢每次不同（FR-REC-05），天气联动 FR-WX-01、02、03、04、08、09（表中前 7 行）；第二批：天气联动 FR-WX-05、06、10、11、13、14，以及 FR-WX-02 的“按收听习惯调整”（表中后 6 行）。
 
 | 模块 | 1.4 交付 |
 | --- | --- |
@@ -79,8 +79,14 @@
 | 天气情境连续播放 | 11 个情境（如“雨天”），从首页卡片的“播放 · 雨天”开始，或在“天气与音乐”页不管当前天气手选。播放方式同“猜你喜欢”（下一首现场挑、只挑能直接播放的歌、同一艺人最近 3 首内不重复、30 秒内跳过的艺人本次少推、每次点开不一样），另按情境给流派加权、用情境搜索词向曲库补歌；每个情境单独一份跨会话记忆（只存本机）。正在播放页显示“正在播放：雨天”；挑不到时提示“暂时没有更多适合这个情境的歌” |
 | 本地天气提醒 | 设置 > 天气与通知 里四类提醒，各自开关、默认全关：降水、天气变化、日落、早晨问候（默认 7:30）。每天最多 1 / 2 / 3 条（默认 2），免打扰 22:00–8:00（早晨问候不受免打扰限制，但计入每天上限），同一类 6 小时内不重复。打开时先说明会发什么、每天最多几条，确认后才申请通知权限；拒绝时开关回到关闭并提示去系统设置开启；首页天气卡片下方的“下雨前提醒我？”邀请只出现一次。全部在设备上排程：后台刷新加每次回到前台时重排，后台不定位；后台刷新的频率由系统决定，提醒可能早到、晚到或误报。通知上的“播放”按钮先打开 App 再开始对应情境的连续播放，点通知本身回到首页天气卡片。只用 App 自己的说法，不转发气象预警，通知用普通中断级别；不做服务器推送 |
 | 天气背景效果 | 设置 > 外观 >“天气背景效果”，默认关。打开后只在主题背景层上叠一层：雨、雪、雾、阴天灰调、晴天暖光、夜间压暗，不盖住封面、文字与控件，对比度按 ThemeValidator 的规则把关；开启“减弱动态效果”时只留静态色调，低电量模式下暂停粒子 |
+| 每日推荐参考当天预报 | 每天第一次生成每日推荐时，按当天 8 点到 20 点的逐小时预报定“今天的天气”：取出现最多的天气情境，降水累计满 2 小时就算雨天或雪天；页顶加一行说明，如“今天小雨转阴 · 多了些适合雨天的歌”，并附 Apple 天气标识。傍晚才第一次打开也会把上午的天气算进去；当天能用的预报不足 3 小时时退回当前天气、不显示这行说明；第一次生成时最多等天气 3 秒，等不到照常生成。仍是每天一次，当天生成后不因天气变化重算；关掉“推荐参考天气”时不参考天气 |
+| 自然语言选曲理解天气 | 描述里有天气说法时，把当前的天气情境、温度带、白天或夜晚作为上下文交给端上模型：指代当下天气的（“现在的天气”“今天这种天气”）与字面的（“下雨天”）都算；审核页显示“已参考当前天气：小雨 14°”与 Apple 天气标识。没有天气数据时，“下雨天”这类说法照常按字面理解；“现在的天气”这类说法不生成，提示还没有设置天气位置并给出设置入口。不受“推荐参考天气”开关影响；输入原文仍然不写日志、不保存、不上传 |
+| 收听日志记录天气 | 收听日志开启、并且有覆盖播放那一刻的天气时（那一小时的逐小时预报；没有就用前后 1 小时内取得的当前天气），每条记录多存三项：天气情境（如“雨天”）、白天或夜晚、温度带；不记坐标，也不记城市名。1.4 之前的记录和当时没有天气的记录算“未知”。“查看记录”按天分组的标题旁显示当天出现最多的情境图标；清除收听日志时天气字段一起清除 |
+| “雨天常听”与天气习惯 | “为你推荐 > 根据你的收听”新增按情境的卡片，如“雨天常听”：某个情境下播放满 10 次才出现，挑这个情境下完成率不低于 50% 的歌，不够时用完成率高的艺人在资料库里的歌补；理由写“你在雨天听过 12 次”，标“根据本地规则”；最多 2 张，与当前天气一致的排在最前（关掉“推荐参考天气”时照常显示，只是不排到前面）；数据不足时不显示。某个情境的记录满 30 条后，“猜你喜欢”、每日推荐与这个情境的连续播放改以你自己在这种天气下的收听习惯为主（习惯占 0.7、内置对照表占 0.3） |
+| 天气小组件 | 主屏幕小、中两种尺寸，锁屏圆形、矩形两种：显示天气插图（主屏幕）与情境名、情境图标；按风险 R14，只有中尺寸显示温度等天气数值，并带 Apple 天气标识与法律链接，小尺寸与锁屏只显示情境。点按打开 App 并开始该情境的连续播放；还没有天气时回到首页天气卡片。App 拿到新天气时（含后台刷新）把天气（不含坐标与城市名）、缩小的插图与标识写进 App 与小组件共用的 App Group，内容变了才刷新小组件；小组件按逐小时预报排时间线 |
+| Siri、快捷指令与控制中心 | 三个快捷指令动作：“播放适合现在天气的歌”“播放某个情境”（情境作参数）会打开 App 再开始对应情境的连续播放（同天气通知上的“播放”）；“现在的天气适合听什么”不打开 App，直接回答情境名；都可以放进快捷指令自动化。对 Siri 说时要带上应用名，如“用 MusicMate 播放适合现在天气的歌”“用 MusicMate 播放雨天的歌”；短语是中文的，Siri 语言为中文时才能说。控制中心可添加“播放适合天气的歌”按钮，一键打开 App 播放当前情境 |
 
-天气功能全部免费（情境播放里的 Apple Music 曲库歌照常需要订阅才能播放）；第二、三批与 iCloud 同步完成后补充。真机验证项见 [M0 清单](docs/M0-device-verification.md) WX 组（天气联动）与 G13（猜你喜欢每次不同），自动化测试见 [E2E 对照表](docs/E2E-matrix.md)的“1.4 需求覆盖”。
+天气功能全部免费（情境播放里的 Apple Music 曲库歌照常需要订阅才能播放）；第三批与 iCloud 同步完成后补充。真机验证项见 [M0 清单](docs/M0-device-verification.md) WX 组（天气联动；第二批是 WX15–WX19，小组件与 App Group 只能用签名的真机构建验证）与 G13（猜你喜欢每次不同），自动化测试见 [E2E 对照表](docs/E2E-matrix.md)的“1.4 需求覆盖”。
 
 ## 环境要求
 
@@ -95,34 +101,40 @@
 MusicMate/                  App 源码
 ├─ App/                     入口、AppEnvironment（全局装配，进程内唯一）、AppRouter、RootView、MainTabView、截图钩子 AppDemoScreen
 ├─ DesignSystem/            主题 Token 在 SwiftUI 中的落地：配色方案、主题图片加载与排布、封面占位图、动态封面配色
-├─ Features/                页面：Home、Search、Library、Detail、NowPlaying、Themes、Settings、Store、Onboarding、Adaptive、Common、Debug（整目录仅 DEBUG_PANEL）；1.1–1.3 新增的见下
+├─ Features/                页面：Home、Search、Library、Detail、NowPlaying、Themes、Settings、Store、Onboarding、Adaptive、Common、Debug（整目录仅 DEBUG_PANEL）；1.1–1.4 新增的见下
 │  ├─ Library/Selection/    1.1：资料库多选模式，批量“播放下一首 / 稍后播放”和“加入歌单”面板
 │  ├─ Library/Duplicates/   1.1：重复歌曲列表（同一录音 / 可能重复）
 │  ├─ SmartRules/           1.1：智能歌单的规则列表、规则编辑器（含即时预览）与详情，以及同步为 Apple Music 歌单的流程
-│  ├─ ListeningLog/         1.1：收听日志的设置页、邀请卡和按天分组的记录列表
-│  ├─ Recommendations/      1.2：“为你推荐”整页：Apple Music 推荐、相似艺人、电台与来源标注，以及“根据本地规则”的推荐卡片（在整页最下方）；1.3 加“猜你喜欢 / 每日推荐”两张卡片 PersonalPicksEntryCards（页顶与首页共用）
-│  ├─ NaturalSelection/     1.2：自然语言选曲：输入描述，确认模型给出的选曲结果后才执行
+│  ├─ ListeningLog/         1.1：收听日志的设置页、邀请卡和按天分组的记录列表；1.4 起按天的标题旁显示当天主要的天气情境图标
+│  ├─ Recommendations/      1.2：“为你推荐”整页：Apple Music 推荐、相似艺人、电台与来源标注，以及“根据本地规则”的推荐卡片（在整页最下方）；1.3 加“猜你喜欢 / 每日推荐”两张卡片 PersonalPicksEntryCards（页顶与首页共用）；1.4 在“根据你的收听”里加按天气情境的“雨天常听”卡片
+│  ├─ NaturalSelection/     1.2：自然语言选曲：输入描述，确认模型给出的选曲结果后才执行；1.4 起理解描述里的天气说法，审核页注明参考了当前天气
 │  ├─ LocalPlaylists/       1.3：MusicMate 歌单在资料库歌单列表里的行、详情页（含“导入到 Apple Music…”）、“添加到…”面板、播放器的收藏组合
 │  ├─ Recognition/          1.3：听歌识曲按钮（iOS 27 的 iPhone 是标签栏右端的圆钮，竖向标签栏时在竖条里，其余为侧边气泡）、入口位置规则 MusicRecognitionEntryPolicy 与全局唯一的识别面板
 │  ├─ GuessYouLike/         1.3：猜你喜欢无限流的挑歌提供者 GuessYouLikeStreamProvider（入口 AppEnvironment.startGuessYouLikeStream()）
-│  ├─ DailyMix/             1.3：每日推荐：按天缓存、曲库查询（并发、超时）、状态与页面（含添加到歌单、多选）
-│  └─ Personalization/      1.3：首次启动的“开启个性化推荐”邀请（何时弹出、两个选择）
+│  ├─ DailyMix/             1.3：每日推荐：按天缓存、曲库查询（并发、超时）、状态与页面（含添加到歌单、多选）；1.4 起参考当天预报，页顶有天气说明
+│  ├─ Personalization/      1.3：首次启动的“开启个性化推荐”邀请（何时弹出、两个选择）
+│  └─ Weather/              1.4：首页天气卡片的内容规则、“天气与音乐”页、城市选择、Apple 天气标识、天气提醒的同意流程；Siri 与快捷指令的 App Intents（WeatherIntents）
 ├─ Services/                Music（MusicKit 仓库与 Mock；1.3 加推荐用的曲库取歌、歌曲所在的专辑与艺人）、Player（PlayerCoordinator 与播放引擎；1.3 加个性化流 PlaybackStreamProvider）、Theme、Store（StoreKit 2）、Icons、Logging
 │  ├─ Library/              1.1：资料库写入（建歌单、加歌，含 Mock）、App 创建的歌单记录、智能歌单同步服务与同步分支策略
-│  ├─ Listening/            1.1：ListeningRecorder，把本 App 内的播放记进收听日志
-│  ├─ NaturalLanguage/      1.2：自然语言选曲服务：输入校验、可用性判断、提示词、FoundationModels 端上模型生成（含 Mock）
+│  ├─ Listening/            1.1：ListeningRecorder，把本 App 内的播放记进收听日志；1.4 起每条带当时的天气情境、昼夜与温度带
+│  ├─ NaturalLanguage/      1.2：自然语言选曲服务：输入校验、可用性判断、提示词、FoundationModels 端上模型生成（含 Mock）；1.4 起描述里有天气说法时带上当前天气
 │  ├─ Recognition/          1.3：MusicRecognitionService（ShazamKit 识别，含 Mock）；本机歌单的存储 LocalPlaylistStore 在 Library/ 里
-│  └─ Personalization/      1.3：搜索记录、识曲记录（只存本机）、“记录搜索与识曲记录”开关、汇总偏好信号的 PreferenceSignalsCollector
+│  ├─ Personalization/      1.3：搜索记录、识曲记录（只存本机）、“记录搜索与识曲记录”开关、汇总偏好信号的 PreferenceSignalsCollector
+│  └─ Weather/              1.4：WeatherStore（位置、缓存、当前情境、收听日志用的天气）、WeatherKit 与模拟数据来源、本地天气提醒排程、把天气发布给小组件的 WeatherWidgetPublisher
 └─ Resources/               素材：App 图标与备用图标、图标预览、内置主题素材
 MusicMateTests/             App 单测（Swift Testing，模拟器运行）
-Packages/MusicMateCore/     与 UI 无关的核心包：Archive（ZIP）、Models、Persistence（JSONFileStore）、Theme（清单解析、校验、可读性、主题库）
-└─ Sources/MusicMateCore/   上面这些模块，以及 1.1–1.3 新增的：
+MusicMateWidgets/           1.4：小组件扩展：主屏幕与锁屏的天气小组件、控制中心按钮（自己的 Info.plist、entitlements 与隐私清单）
+MusicMateShared/            1.4：App 与小组件扩展共用的源文件（小组件视图），同一个文件夹同时编进两个 target
+Packages/MusicMateCore/     与 UI 无关的核心包：Archive（ZIP）、Models、Persistence（JSONFileStore；1.4 加 App 与小组件共用的 App Group 标识 AppGroup）、Theme（清单解析、校验、可读性、主题库）
+└─ Sources/MusicMateCore/   上面这些模块，以及 1.1–1.4 新增的：
    ├─ Rules/                1.1：智能歌单规则：条件谓词与编解码、求值（命中 / 未知 / 不匹配）、歌单同步（PlaylistSync）
    ├─ Library/              1.1：DuplicateDetector，识别重复歌曲
-   ├─ Listening/            1.1：收听事件、播放会话跟踪与收听日志存储
-   ├─ Recommendation/       1.2：根据本地规则的推荐计算与推荐理由
+   ├─ Listening/            1.1：收听事件、播放会话跟踪与收听日志存储；1.4 加记录里的天气（ListeningWeather）
+   ├─ Recommendation/       1.2：根据本地规则的推荐计算与推荐理由；1.4 加按天气情境的卡片
    │  └─ Personalization/   1.3：偏好画像、猜你喜欢排序与无限流会话（PersonalStreamSession）、每日推荐的日键、查询规划与合并
-   └─ NaturalLanguage/      1.2：端上模型输出的选曲草稿（SelectionDraft）及其校验
+   ├─ NaturalLanguage/      1.2：端上模型输出的选曲草稿（SelectionDraft）及其校验；1.4 加天气说法的识别与上下文（NaturalSelectionWeather）
+   ├─ Weather/              1.4：天气模型与归类、11 个情境与流派 / 搜索词对照、缓存规则、插图命名、天气提醒规则；第二批加当天天气归纳、收听习惯、小组件的内容与快照
+   └─ DeepLink/             1.4：musicmate:// 链接格式（小组件点按、控制中心按钮）
 Config/                     xcconfig（Shared / Debug / Beta / Release）、Info.plist、Products.storekit
 ThemeSpec/                  主题包规范：README、JSON Schema、示例、模板、测试夹具、打包产物
 tools/                      Python 工具：主题校验与打包、图标 / 内置主题 / 示例素材生成、夹具生成

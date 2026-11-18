@@ -94,6 +94,31 @@ nonisolated struct HelpTopic: Identifiable, Hashable, Sendable {
             answer: String(localized: "天气提醒在“设置 > 天气与通知”里逐类关闭，也可以在系统“设置 > 通知 > MusicMate”里关闭全部通知。天气背景效果在“设置 > 外观 > 天气背景效果”里关闭（默认是关的）。不想让推荐参考天气，在“设置 > 天气与通知”关闭“推荐参考天气”，推荐就和不参考天气时一样。")
         ),
         HelpTopic(
+            id: "weatherWidget",
+            question: String(localized: "怎样添加天气小组件？"),
+            answer: String(localized: "主屏幕：在空白处长按，轻点左上角的“编辑”，选“添加小组件”，搜索 MusicMate，选择“天气与音乐”，有小、中两种尺寸。锁定屏幕：长按锁定屏幕，轻点“自定”，选择锁定屏幕后轻点小组件区域添加，有圆形、矩形两种。小组件自己不联网、不定位，显示的是 MusicMate 最近一次取得的天气，所以要先在“设置 > 天气与通知 > 位置”里设好位置；App 取得新的天气后，小组件会跟着更新。")
+        ),
+        HelpTopic(
+            id: "widgetTemperature",
+            question: String(localized: "为什么小尺寸和锁定屏幕的小组件不显示温度？"),
+            answer: String(localized: "MusicMate 显示天气数据的地方都要附上 Apple 天气标识和法律说明链接。小尺寸和锁定屏幕的小组件放不下这些，所以只显示天气情境（如“雨天”），不显示温度等数值；中尺寸小组件显示温度，并附 Apple 天气标识和“法律说明”。想看温度，可以改用中尺寸小组件，或打开首页的天气卡片。")
+        ),
+        HelpTopic(
+            id: "weatherSiri",
+            question: String(localized: "怎样用 Siri、快捷指令或控制中心播放适合天气的歌？"),
+            answer: String(localized: "Siri：说出带 App 名的完整短语，例如“用 MusicMate 播放适合现在天气的歌”“用 MusicMate 播放雨天的歌”，或者问“MusicMate 现在的天气适合听什么”；只说“播放适合现在天气的歌”时，Siri 不知道要交给 MusicMate。这些短语是中文的，需要把 Siri 的语言设为中文。快捷指令：在“快捷指令”App 里搜索 MusicMate，能找到“播放适合现在天气的歌”“播放某个情境”“现在的天气适合听什么”三个操作（不论用什么语言都能找到），可以放进自己的快捷指令或自动化。控制中心：打开控制中心，轻点左上角的“+”，选“添加控制”，搜索 MusicMate，添加“播放适合天气的歌”；轻点它会打开 MusicMate，按此刻的天气情境开始连续播放。还没有设置天气位置时，会提示你先在 MusicMate 里选择城市（首页天气卡片上就能选）。")
+        ),
+        HelpTopic(
+            id: "weatherSceneCards",
+            question: String(localized: "“雨天常听”这类卡片什么时候出现？"),
+            answer: String(localized: "它在“为你推荐”页的“根据你的收听”里，标着“根据本地规则”，只用这台设备上的收听日志计算。打开“记录收听日志”后，当时有天气数据的每条记录会附上天气情境；某种天气下听得多、而且大多听完的歌和艺人攒够了，才会出现对应的卡片（如“雨天常听”），记录不够时不显示。开始记录天气之前的旧记录没有天气，不计在内。")
+        ),
+        HelpTopic(
+            id: "dailyMixWeather",
+            question: String(localized: "每日推荐页顶的天气说明是什么？"),
+            answer: String(localized: "生成当天的每日推荐时，MusicMate 会参考当天的逐小时预报，定出今天的主要天气情境（如雨天），在页顶用一行字说明今天的天气和推荐的侧重，旁边附 Apple 天气标识。每日推荐每天只生成一次，之后天气变了也不会重新生成。还没有设置天气位置或取不到预报时，不显示这行说明。")
+        ),
+        HelpTopic(
             id: "history",
             question: String(localized: "怎样查看或清除收听日志、搜索记录和识曲记录？"),
             answer: String(localized: "在“设置 > 收听日志与隐私 > 收听日志”：轻点“查看记录”按天查看收听日志；轻点“清除全部收听记录”“清除搜索记录”或“清除识曲记录”并确认即可删除，搜索页“最近搜索”旁的“清除”也能删除搜索记录。清除时会一并删除由这些记录生成的每日推荐，下次打开时重新生成。关闭记录开关只会停止记录，已有记录会保留。这些记录只保存在本机，不随 iCloud 或电脑备份，删除 App 也会一并删除。")

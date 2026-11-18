@@ -394,7 +394,7 @@ struct SettingsView: View {
         switch AppDemoScreen.fromLaunchArguments() {
         case .diagnostics?: isShowingDemoDiagnostics = true
         case .debugPanel?: isShowingDebugPanel = true
-        case .listeningLog?, .listeningLogList?: isShowingDemoListeningLog = true
+        case .listeningLog?, .listeningLogList?, .listeningLogListWeather?: isShowingDemoListeningLog = true
         default: break
         }
     }

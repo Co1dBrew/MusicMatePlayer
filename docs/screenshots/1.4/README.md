@@ -1,4 +1,4 @@
-# 1.4 验收截图（天气联动第一批，2026-11-17）
+# 1.4 验收截图（天气联动第一批、第二批，2026-11-17）
 
 生成方式：Debug 构建（`DERIVED_DATA=/tmp/mm-dd-bv1s scripts/build.sh Debug`），先 `xcrun simctl uninstall <UDID> com.qingdonggong.musicmate` 清掉本机数据，再 `xcrun simctl install <UDID> /tmp/mm-dd-bv1s/Build/Products/Debug-iphonesimulator/MusicMate.app`；
 用 `xcrun simctl status_bar <UDID> override --time 9:41 --batteryState charged --batteryLevel 100` 统一状态栏（没设蜂窝信号，信号格显示为四个点），模拟器外观为浅色（只有 `iphone-11` 先 `xcrun simctl ui <UDID> appearance dark`，截完改回 `light`）。
@@ -26,7 +26,27 @@
 | `iphone-10-effect-heavy-rain.png` | iPhone 18 Pro | `weatherEffect:heavy-rain` | 打开“天气背景效果”后的首页（浅色，大雨）。主题背景上满屏是灰色细斜雨丝；卡片不透明，雨丝只在页边、标题周围和卡片之间看得到，不压文字，也不显得重。天气卡片是“大雨”，插图换成更密的雨，按钮仍是“播放 · 雨天”。“上次播放”卡片和迷你播放器是 `07` 开播的 Crystal Signals (Acoustic) / Velvet Static（0:01 / 4:39） |
 | `iphone-11-effect-snow-dark.png` | iPhone 18 Pro | `weatherEffect:snow`（深色外观） | 深色模式，雪。黑色背景上散落大小不一的白色雪点，同样只在卡片之间和页边看得到，不挡文字。“上次播放”卡片、“猜你喜欢 / 每日推荐”卡片、迷你播放器和标签栏都是深色；天气卡片却仍是浅色底（左边浅灰、右边浅蓝，灰色的云和雪花占位插图）配黑字，在深色首页上很亮（见遗留问题 6）。“继续播放”和“播放 · 雪天”按钮换成浅紫底深色字 |
 
-没有截每日推荐：`dailyRecommendations` 钩子不换成模拟天气（`prepareDailyRecommendationsDemo` 只写示例信号和曲库、订阅模拟），截不到每日推荐里参考天气的理由。
+第一批没有截每日推荐：当时 `dailyRecommendations` 钩子不换成模拟天气，截不到每日推荐里参考天气的理由；后来加了 `dailyRecommendations:weather:…`，第二批的 `12` 补上了。
+
+## 第二批（12–17）
+
+生成方式同第一批，构建目录换成 `/tmp/mm-dd-bv2s`（`DERIVED_DATA=/tmp/mm-dd-bv2s scripts/build.sh Debug`）：先 `xcrun simctl uninstall` 清掉本机数据再装，状态栏同样改成 9:41，浅色外观，按 `12` → `16` 的顺序截（重装后的第一张 `12` 等 12 秒，其余等 8 秒），`17` 是 18:15 以后单独重截的（见下）。仍然全是模拟天气（测试城市上海），不联网。
+这一批新加了三个钩子（只在 DEBUG_PANEL 构建里有，说明见 `MusicMate/App/AppDemoScreen.swift` 文件头）：
+
+- `naturalSelection:weather`：先换成模拟天气（白天小雨，体感 13°，即气温 14°），预填“适合现在的天气听的歌”并自动生成，停在审核页。模拟模型（`MockSelectionGenerator`）在描述没有命中别的规则、又有天气上下文时，按上下文里的情境给搜索词（这里是“雨天”）。
+- `listeningLogList:weather`：同 `listeningLogList`，示例收听日志按天配上天气（`ListeningLogSampleGenerator.addingWeather(to:calendar:)`：从最近一天起按雨天、晴天、阴天、雨天、晴天、雨天轮流，晴天里 6 点前、19 点起的记录记为“夜晚”）。
+- `recommendations:weather`：同 `recommendations:local`（Apple Music 推荐为空，写入示例收听日志），示例记录同样带天气，再打开“推荐参考天气”、换成模拟天气（白天小雨）。当前情境是雨天，“雨天常听”排在“根据你的收听”最前面。“推荐参考天气”和位置会写进本机的天气设置。
+
+**`17` 的截图时间**：模拟天气的日落固定在 17:45（`MockWeatherProvider`），日落前 45 分钟到日落后 30 分钟（17:00–18:15）的情境是“日落时分”，所以这段时间里 `widgetPreview:clear:night` 显示的是“日落时分”而不是“夜晚”。第一次在 17:48 截到的就是“日落时分”，`17` 是 18:15 以后重截的。重截 `02`、`17` 这类夜间图时都要避开这段时间。
+
+| 文件 | 设备 | 钩子（`-MMDemoScreen`） | 观察 |
+| --- | --- | --- | --- |
+| `iphone-12-daily-weather.png` | iPhone 18 Pro（iOS 27.2） | `dailyRecommendations:weather:light-rain:cloudy` | FR-WX-05。从首页推入的“每日推荐”页，左上是返回按钮，右上是“选择”。标题下是“11月17日 · 每天更新”和“共 30 首”，再下面一行是天气说明“今天小雨转阴 · 多了些适合雨天的歌”，然后是文字“Apple Weather”和带下划线的“法律说明”（模拟天气下是文字占位，同遗留问题 3）。“播放全部 / 随机播放 / 添加到歌单”下面是歌曲列表，每首都有来源标签（Apple Music / 资料库）和理由，第 5 首 Gentle Mirror（蓝调猫咪）的理由是“适合雨天 · 你搜索过「蓝调猫咪」”；第 6 首被标签栏挡住。重装后第一次启动，没有队列，所以没有迷你播放器 |
+| `iphone-13-natural-selection-weather.png` | iPhone 18 Pro | `naturalSelection:weather` | FR-WX-06。“用一句话选曲”面板的审核页，左上是“关闭”。第一组是“已参考当前天气：小雨 14°”（前面是当前情境的图标，这里是雨云）和“Apple Weather / 法律说明”。下面一组是“以下内容由设备上的模型生成，请确认后再使用。”、原话“适合现在的天气听的歌”和摘要“（模拟）适合雨天听的歌”；“搜索词”只有一个“雨天”。“确认后再执行”里的说明是“这句话没有得到能用来筛选资料库的条件，所以只能用搜索词在 Apple Music 中搜索，不能在资料库中挑选，也不能保存为智能歌单。”，下面是“搜索 Apple Music：雨天”和“重新描述”。没有截断 |
+| `iphone-14-listening-log-weather.png` | iPhone 18 Pro | `listeningLogList:weather` | FR-WX-10。设置 > 收听日志 > “收听记录”页，左上是返回按钮，标签栏“设置”选中。记录按天分组，日期标题旁是当天主要天气的图标：“今天”旁是雨云，有 4 条（Fading Avenue 16:40、Fading Rain 16:35、Paper Garden 16:31、Paper Signals (Live) 16:27，都是“播完”）；“11月15日 周日”旁是太阳，露出 07:03、07:03、07:02 三条（播完、跳过、跳过），第三条压在标签栏后面。阴天和“夜晚”的日子在首屏以下（见遗留问题 8）。记录时间按截图时 Mac 的实际时间（17 点多）往前生成，状态栏的 9:41 是改出来的 |
+| `iphone-15-rainy-favorites-card.png` | iPhone 18 Pro | `recommendations:weather` | FR-WX-11。从首页推入的“为你推荐”整页。顶部是“猜你喜欢 / 每日推荐”两张入口卡；“来自 Apple Music 推荐”下面是空状态“暂时没有推荐”（模拟的空结果，同 `recommendations:local`，这样“根据你的收听”才在首屏）。“根据你的收听”（说明“只用这台设备上的收听日志和资料库数据计算，不会上传。”）的第一张卡就是“雨天常听”：标签“根据本地规则”，“你在雨天听过 23 次”，“雨天听过 23 次 · 播完率 65%”，下面露出 Fading Rain / Mira Solano 和 Fading Avenue，再往下被标签栏挡住 |
+| `iphone-16-widgets-rain.png` | iPhone 18 Pro | `widgetPreview:light-rain` | FR-WX-13。调试预览，数据为内存现算；模拟器构建不签名，读不到 App Group（页面副标题就是“内存里现算（App Group 不可用）”），不是系统桌面上的小组件。标题“小组件预览”，右上角是关闭按钮。小尺寸、中尺寸各有浅色、深色两版：小尺寸是云雨插图、“雨天”和紫色播放钮；中尺寸是“19° 小雨”、云雨插图、“播放 · 雨天”和带苹果标志的“Weather”、“法律说明”。最下面深色底上是锁屏小组件：圆形的“雨天”和矩形的“雨天 / 点按播放”。温度是模拟天气的 19° |
+| `iphone-17-widgets-night.png` | iPhone 18 Pro | `widgetPreview:clear:night` | FR-WX-13。同 `16`，夜间晴（18:15 以后截）：小尺寸是月亮和星星、“夜晚”；中尺寸是“19° 晴”和“播放 · 夜晚”；锁屏小组件是“夜晚 / 点按播放”。同样是调试预览，数据为内存现算；模拟器构建不签名，读不到 App Group |
 
 ## 遗留问题
 
@@ -37,3 +57,4 @@
 5. **插图是占位图**：天气卡片的插图是 `tools/gen_weather_placeholders.swift` 生成的占位图（`MusicMate/Resources/Assets.xcassets/Weather/`），换成正式插图后要重截 `01`–`05`、`10`、`11`。
 6. **待确认的界面细节**：一是深色模式下天气卡片仍是浅色底配黑字（`11`），在深色首页上很亮；二是天气情境连续播放的队列顶部小字仍是“个性化推荐”（`07`，与猜你喜欢相同）；三是首页出现提醒邀请时，“猜你喜欢 / 每日推荐”卡片被挤到迷你播放器后面，首屏只露出图标行（`04`）。
 7. **迷你播放器**：除说明 sheet 和两张正在播放页外，每张图底部都有迷你播放器（暂停状态），会挡住列表最后一两行。
+8. **第二批截不到或要注意的**：一是 `14` 首屏只有两天（今天雨天、11月15日晴天），阴天和“夜晚”的日子在首屏以下，命令行滚不到；二是 `15` 的 Apple Music 推荐是模拟的空结果，平时有推荐时“根据你的收听”在页面下方，要往下滚才看得到“雨天常听”；三是 `13` 的摘要和搜索词来自模拟模型的规则，不是真模型的结果（真模型要在支持 Apple Intelligence 的真机上看）；“已参考当前天气”前的图标随当前情境变（下雨是雨云，11-17 改，原来固定是晴间多云）；四是 `16`、`17` 只是调试预览，桌面和锁屏上的真实小组件、它们的刷新以及经 App Group 读写，要用签名构建在真机上看；五是 `12`、`14`、`15` 的收听记录、记录里的天气和“听过 23 次 · 播完率 65%”都是示例数据算出来的。

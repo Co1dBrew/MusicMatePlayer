@@ -102,9 +102,14 @@ nonisolated struct PrivacyStatementItem: Identifiable, Hashable, Sendable {
             detail: String(localized: "天气提醒是本地通知，降水、天气变化、日落和早晨问候四类默认全部关闭。打开任一类时，App 会先说明会发哪些提醒、每天最多几条，你确认后才请求系统通知权限。提醒在这台设备上按天气预报提前排好，借助系统后台刷新和每次打开 App 时更新，可能提前、推迟或不准确；每天最多 2 条（可改为 1 到 3 条），默认 22:00 到次日 8:00 不发（早晨问候按你选的时间发），同一类 6 小时内不重复。本 App 不做服务器推送，也不转发气象预警。你可以随时在“设置 > 天气与通知”里关闭，或在系统设置里关闭本 App 的通知。")
         ),
         PrivacyStatementItem(
+            id: "widgetsAndSiri",
+            title: String(localized: "小组件、控制中心与 Siri"),
+            detail: String(localized: "主屏幕和锁定屏幕上的“天气与音乐”小组件、控制中心的“播放适合天气的歌”按钮，以及 Siri 和“快捷指令”里的天气操作，用的天气与 App 内相同（见“天气与位置”）。为了让小组件显示天气，本 App 会把一份天气摘要（天气情境、天气类别、温度、白天或夜晚，以及 Apple 天气法律说明的链接）连同缩小的天气插图和 Apple 天气标识图，写进本 App 与小组件共用的存储空间，只保存在这台设备上，不含位置坐标或城市名；小组件只读取这些文件，自己不联网、不定位。中尺寸小组件显示温度，并附 Apple 天气标识和“法律说明”；小尺寸和锁定屏幕小组件只显示天气情境。你对 Siri 说的话由系统处理，本 App 只收到你选的操作和情境，日志里只记录操作名称和结果代码。你可以随时移除小组件和控制中心按钮。")
+        ),
+        PrivacyStatementItem(
             id: "naturalSelection",
             title: String(localized: "自然语言选曲"),
-            detail: String(localized: "你输入的描述由设备上的 Apple 端上模型处理，不会上传，本 App 也不会保存或记录这段文字；只在支持的设备上显示该功能。")
+            detail: String(localized: "你输入的描述由设备上的 Apple 端上模型处理，不会上传，本 App 也不会保存或记录这段文字；只在支持的设备上显示该功能。描述里提到天气时（如“现在的天气”“下雨天”），本 App 会把当前的天气情境、冷热程度和白天或夜晚一并交给这个端上模型作为参考，同样只在设备上处理；说到“现在的天气”而还没有设置天气位置时，会提示你先去设置。")
         ),
         PrivacyStatementItem(
             id: "recognition",

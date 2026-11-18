@@ -21,14 +21,18 @@ import MusicMateCore
 /// - `listeningLog`：同 `settings`，再推入“收听日志”设置页（`SettingsView` 读取；邀请卡是否显示取决于本机偏好）
 /// - `listeningLogList`：假数据，清空收听日志后写入示例记录（`ListeningLogSampleGenerator`，开启记录），切到设置标签，
 ///   推入“收听日志”设置页（`SettingsView` 读取）再推入记录列表（`ListeningLogSettingsView` 读取）
+/// - `listeningLogList:weather`：同 `listeningLogList`，示例记录按天带上天气（`ListeningLogSampleGenerator.addingWeather(to:calendar:)`：
+///   雨天、晴天（夜里的记为夜晚）、阴天轮流），记录列表每天的标题旁显示当天主要天气的图标（FR-WX-10）
 /// - `smartRules`：假数据，切到资料库标签并推入智能歌单列表（`LibraryView` 读取）
 /// - `smartRuleEditor`：同 `smartRules`，再弹出示例规则（“最近 90 天没听且播放次数超过 5 次”，不保存）的编辑器
 /// - `librarySelect`：假数据，切到资料库标签的歌曲列表，进入选择模式并预选前 3 首（`LibraryView` 读取）
 /// - `addToPlaylist`：同 `librarySelect`，再弹出“加入歌单”面板
 /// - `duplicates`：假数据，切到资料库标签并推入重复歌曲页（`LibraryView` 读取；假数据里有“同一录音”与“可能重复”样例）
-/// - `recommendations[:empty|failed|local]`：假数据，切到首页标签并推入“为你推荐”整页（`HomeView` 读取）；
+/// - `recommendations[:empty|failed|local|weather]`：假数据，切到首页标签并推入“为你推荐”整页（`HomeView` 读取）；
 ///   `empty` / `failed` 把假数据的推荐与电台设为空 / 网络错误（`MockMusicRepository.recommendationsMode`）；
-///   `local` 同 `empty`，并在推入前清空、写入示例收听日志（页面底部“根据你的收听”显示本地规则卡片）
+///   `local` 同 `empty`，并在推入前清空、写入示例收听日志（页面底部“根据你的收听”显示本地规则卡片）；
+///   `weather` 同 `local`，但示例记录带天气（同 `listeningLogList:weather`），再打开“推荐参考天气”、换成模拟天气（白天小雨、上海），
+///   “根据你的收听”最前面是“雨天常听”（FR-WX-11）
 /// - `guessYouLike` / `guessYouLikeStream[:queue]`（两者相同；原“猜你喜欢”列表页已删除）：假数据，打开收听日志与“记录搜索与识曲记录”，
 ///   清空后写入示例收听日志、示例搜索词与识曲记录，并收藏 3 首 Mock 歌（`AppEnvironment.prepareGuessYouLikeDemo()`），
 ///   再开播“猜你喜欢”无限流（`AppEnvironment.startGuessYouLikeStream()`，Mock 引擎不出声）后打开正在播放页（`RootView` 做）；
@@ -58,6 +62,8 @@ import MusicMateCore
 /// - `naturalSelection[:review]`：假数据 + 模拟模型，切到搜索标签并打开自然语言选曲面板（`SearchView` 读取，预填见
 ///   `naturalSelectionText(review:)`）：输入页预填“适合深夜写代码的歌”；`review` 预填“很久没听、以前常听的歌”并自动生成、
 ///   停在审核页（模拟模型给“最近 90 天未播放 + 播放次数 ≥ 5”与搜索词，“在资料库中挑选”“搜索”“保存为智能歌单”三个操作都有）
+/// - `naturalSelection:weather`：同 `naturalSelection:review`，但先换成模拟天气（白天小雨，体感 13° 即气温 14°，上海），预填“适合现在的天气听的歌”
+///   并自动生成，审核页顶部“已参考当前天气：小雨 14°”+ 天气数据标识（FR-WX-06；模拟模型按天气上下文里的情境给搜索词）
 /// - `personalizationInvite`：跳过首启、使用假数据，停在首页并弹出“开启个性化推荐”邀请（`PersonalizationInvitePolicy`
 ///   按启动参数强制弹出，不看也不改偏好里的 `hasShownPersonalizationInvite`；点了按钮才照常写入）
 /// - 其余值交给 `ThemeDemoScreen`（设置 → 主题中心、预览、图标页、导入面板；主题不是标签，都在设置标签里推入）
@@ -77,6 +83,8 @@ enum AppDemoScreen: Equatable {
     case debugPanel
     case listeningLog
     case listeningLogList
+    /// `listeningLogList:weather`：同 `listeningLogList`，示例记录带天气。
+    case listeningLogListWeather
     case smartRules
     case smartRuleEditor
     case librarySelect
@@ -103,8 +111,8 @@ enum AppDemoScreen: Equatable {
     case weatherSettings
     /// `weatherReminderConsent`：天气与通知 + 打开提醒前的说明。
     case weatherReminderConsent
-    /// 自然语言选曲面板；`review` 为 true 时自动生成并停在审核页。
-    case naturalSelection(review: Bool)
+    /// 自然语言选曲面板；`review` 为 true 时自动生成并停在审核页；`weather` 为 true 时先换成模拟天气、预填说当前天气的描述（也自动生成）。
+    case naturalSelection(review: Bool, weather: Bool = false)
     /// “开启个性化推荐”邀请（值同 `PersonalizationInvitePolicy.LaunchOverride.demoScreenValue`）。
     case personalizationInvite
     case theme(ThemeDemoScreen)
@@ -130,13 +138,15 @@ enum AppDemoScreen: Equatable {
     /// `naturalSelection:review` 预填并自动生成的描述：模拟模型给“最近 90 天未播放 + 播放次数 ≥ 5”两个条件与搜索词，
     /// 审核页“在资料库中挑选”“搜索”“保存为智能歌单”三个操作都有。
     static let naturalSelectionReviewText = "很久没听、以前常听的歌"
+    /// `naturalSelection:weather` 预填并自动生成的描述：说的是当前天气，生成时读模拟天气（审核页顶部“已参考当前天气：小雨 14°”）。
+    static let naturalSelectionWeatherText = "适合现在的天气听的歌"
 
     /// 截图钩子打开自然语言选曲面板时预填的描述（`SearchView` 用）。
     /// `searchRecents` 写入的示例搜索词（显示顺序，新的在前）。
     static let sampleSearchQueries = ["城市夜跑", "林间信号", "爵士钢琴", "雨天咖啡馆", "Lo-fi 学习"]
 
-    static func naturalSelectionText(review: Bool) -> String {
-        review ? naturalSelectionReviewText : naturalSelectionInputText
+    static func naturalSelectionText(review: Bool, weather: Bool = false) -> String {
+        weather ? naturalSelectionWeatherText : (review ? naturalSelectionReviewText : naturalSelectionInputText)
     }
 
     /// 从启动参数读取；没有或认不出时为 nil（正常启动）。
@@ -196,10 +206,11 @@ enum AppDemoScreen: Equatable {
             return DailyRecommendationsDemoMode(rawValue: raw).map { AppDemoScreen.dailyRecommendations($0) }
         }
         if value == naturalSelectionKey || value.hasPrefix(naturalSelectionKey + ":") {
-            // `naturalSelection` / `naturalSelection:review`；写了但认不出的部分 → nil。
+            // `naturalSelection` / `naturalSelection:review` / `naturalSelection:weather`；写了但认不出的部分 → nil。
             switch value.dropFirst(naturalSelectionKey.count).trimmingCharacters(in: .whitespaces) {
             case "": return .naturalSelection(review: false)
             case ":review": return .naturalSelection(review: true)
+            case ":weather": return .naturalSelection(review: true, weather: true)
             default: return nil
             }
         }
@@ -214,6 +225,7 @@ enum AppDemoScreen: Equatable {
         case "debugPanel": return .debugPanel
         case "listeningLog": return .listeningLog
         case "listeningLogList": return .listeningLogList
+        case "listeningLogList:weather": return .listeningLogListWeather
         case "smartRules": return .smartRules
         case "smartRuleEditor": return .smartRuleEditor
         case "librarySelect": return .librarySelect
@@ -333,17 +345,19 @@ enum RecommendationsDemoMode: String, Equatable {
     case failed
     /// 本地推荐：Apple Music 推荐为空 + 推入前写入示例收听日志；“为你推荐”页底部“根据你的收听”显示本地规则卡片。
     case local
+    /// 天气情境卡片：同 `local`，示例收听日志带天气，并换成模拟天气（白天小雨）、打开“推荐参考天气”；“根据你的收听”最前面是“雨天常听”。
+    case weather
 
     var mockMode: MockMusicRepository.RecommendationsMode {
         switch self {
         case .normal: .normal
-        case .empty, .local: .empty
+        case .empty, .local, .weather: .empty
         case .failed: .failing(.network)
         }
     }
 
-    /// 推入整页前先清空并写入示例收听日志（`AppEnvironment.prepareLocalRecommendationsDemo()`，会开启记录）。
-    var writesSampleListeningLog: Bool { self == .local }
+    /// 推入整页前先清空并写入示例收听日志（`AppEnvironment.prepareLocalRecommendationsDemo(withWeather:)`，会开启记录）。
+    var writesSampleListeningLog: Bool { self == .local || self == .weather }
 }
 
 /// `-MMDemoScreen dailyRecommendations:<模式>` 的模式部分：曲库取歌与订阅状态的模拟。
@@ -395,7 +409,7 @@ extension AppEnvironment {
         await player.play(station: station)
     }
 
-    /// `-MMDemoScreen recommendations[:empty|failed|local]`：切到假数据，并设好推荐与电台的模拟结果。
+    /// `-MMDemoScreen recommendations[:empty|failed|local|weather]`：切到假数据，并设好推荐与电台的模拟结果。
     func prepareRecommendationsDemo(_ mode: RecommendationsDemoMode) {
         useMockData = true
         (repository as? MockMusicRepository)?.recommendationsMode = mode.mockMode
@@ -403,9 +417,14 @@ extension AppEnvironment {
 
     /// `recommendations:local`：清空收听日志后写入示例记录（`ListeningLogSampleGenerator` 默认种子，会开启记录）；
     /// Mock 资料库能算出“最近常听的艺人”“完成率较高的流派”“探索”3 张卡。在 `prepareRecommendationsDemo(_:)` 之后调用。
-    func prepareLocalRecommendationsDemo() async {
+    /// `withWeather`（`recommendations:weather`）：示例记录按天带上天气（雨天约占一半的天数，够“雨天常听”的门槛），
+    /// 再打开“推荐参考天气”、换成模拟天气（白天小雨、测试城市）并刷新：当前情境是雨天，“雨天常听”排在最前面。
+    func prepareLocalRecommendationsDemo(withWeather: Bool = false) async {
         try? await listening.clearAll()
-        _ = try? await writeSampleListeningLog(seed: ListeningLogSampleGenerator.defaultSeed)
+        _ = try? await writeSampleListeningLog(seed: ListeningLogSampleGenerator.defaultSeed, withWeather: withWeather)
+        guard withWeather else { return }
+        weather.setRecommendationUsesWeather(true)
+        await prepareWeatherDemo(.demoDefault)
     }
 
     /// `-MMDemoScreen guessYouLike` / `guessYouLikeStream[:queue]`（开播前）：切到假数据，打开收听日志与“记录搜索与识曲记录”；清空后写入示例收听日志（默认种子，会开启记录）、
@@ -449,11 +468,13 @@ extension AppEnvironment {
     /// `-MMDemoScreen weatherHome:<类别>[:night]` / `weatherHome:noLocation` / `weatherMusic` / `weatherSettings`：换成模拟天气，
     /// 按 `condition` 覆盖类别与昼夜、位置设为测试城市（上海）；nil（noLocation）清掉位置。最后强制刷新一次，界面拿到的就是这份天气
     /// （位置会写进本机的天气设置，同调试面板的“设置测试位置”）。
-    func prepareWeatherDemo(_ condition: AppDemoScreen.WeatherDemoCondition?) async {
+    /// `apparentTemperature` 不为 nil 时另设体感温度（气温为体感 + 1°；`naturalSelection:weather` 用 13，即 14°）。
+    func prepareWeatherDemo(_ condition: AppDemoScreen.WeatherDemoCondition?, apparentTemperature: Double? = nil) async {
         useMockWeather = true
         if let condition, let mock = weather.provider as? MockWeatherProvider {
             mock.overrides.category = condition.category
             mock.overrides.daylight = condition.isNight ? .night : .day
+            if let apparentTemperature { mock.overrides.apparentTemperature = apparentTemperature }
         }
         weather.setLocation(condition == nil ? .none : .manual(Self.demoWeatherCity))
         await weather.refresh(force: true)

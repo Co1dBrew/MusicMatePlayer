@@ -81,9 +81,9 @@ struct HomeView: View {
                 demoDestination = .recommendations
                 return
             }
-            // local：示例收听日志写完再推入，页面底部“根据你的收听”读到的就是示例记录。
+            // local / weather：示例收听日志（weather 另换成模拟天气）写完再推入，页面底部“根据你的收听”读到的就是示例记录。
             Task {
-                await environment.prepareLocalRecommendationsDemo()
+                await environment.prepareLocalRecommendationsDemo(withWeather: mode == .weather)
                 demoDestination = .recommendations
             }
         case let .dailyRecommendations(mode, weather)?:
