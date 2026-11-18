@@ -10,6 +10,8 @@ struct RootView: View {
     @Environment(AppEnvironment.self) private var environment
     /// 截图钩子：`-MMDemoScreen <值>`（见 `AppDemoScreen`）。
     private let demoScreen = AppDemoScreen.fromLaunchArguments()
+    /// `widgetPreview`：模拟天气准备好之后盖上小组件预览页。
+    @State private var showsWidgetPreview = false
     #endif
 
     var body: some View {
@@ -27,6 +29,7 @@ struct RootView: View {
         #if DEBUG_PANEL
         appContent
             .task { await applyDemoScreen() }
+            .fullScreenCover(isPresented: $showsWidgetPreview) { WeatherWidgetPreviewScreen() }
         #else
         appContent
         #endif
@@ -147,6 +150,12 @@ struct RootView: View {
             environment.themes.weatherBackgroundEffectsEnabled = true
             await environment.loadDemoQueue()
             await environment.prepareWeatherDemo(condition)
+        case let .widgetPreview(condition)?:
+            // 模拟天气（类别与昼夜按参数、位置设为测试城市；`noLocation` 清掉位置），App 照常把天气发布给小组件（写 App Group），
+            // 再盖上小组件预览页（`Features/Debug/WeatherWidgetPreviewScreen.swift`，读刚写的文件）。
+            router.forcedRootScreen = .main
+            await environment.prepareWeatherDemo(condition)
+            showsWidgetPreview = true
         case .weatherMusic?:
             // 同 `weatherHome:light-rain`；“天气与音乐”页由 HomeView 读取启动参数推入。
             router.forcedRootScreen = .main

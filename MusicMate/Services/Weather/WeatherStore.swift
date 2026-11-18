@@ -64,10 +64,17 @@ nonisolated struct WeatherLocationNotice: Sendable, Hashable {
 @Observable
 final class WeatherStore {
     /// 当前状态。同一位置刷新期间保持原来的 available（见 ``isRefreshing``）。
-    private(set) var state: WeatherState = .idle
+    private(set) var state: WeatherState = .idle {
+        didSet { if state != oldValue { onWeatherChange?() } }
+    }
     private(set) var settings: WeatherSettings
     /// 来源标识（``loadAttribution()`` 取到后缓存在内存）；还没取到为 nil，界面显示 `WeatherAttributionInfo.fallback`。
-    private(set) var attribution: WeatherAttributionInfo? = nil
+    private(set) var attribution: WeatherAttributionInfo? = nil {
+        didSet { if attribution != oldValue { onWeatherChange?() } }
+    }
+    /// ``state`` 或 ``attribution`` 变了时调用（取到新天气、变成不可用、位置清空 / 换位置、换数据来源、取到来源标识）：
+    /// `AppEnvironment` 用它把天气发布给小组件（`WeatherWidgetPublisher`，FR-WX-13）。同步调用，不要在里面改天气。
+    @ObservationIgnored var onWeatherChange: (() -> Void)?
     /// 本月请求次数的记录（读次数用 ``monthlyRequestCount``）。
     private(set) var requestUsage: WeatherRequestUsage
     /// 最近一次请求失败的错误码（取到快照后清空），诊断用。

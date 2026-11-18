@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  小组件扩展（MusicMateWidgets）的 Info.plist：只放无法用 INFOPLIST_KEY_* 生成的键，其余键由 target 的 build settings
+  生成并与本文件合并（GENERATE_INFOPLIST_FILE = YES + INFOPLIST_FILE = MusicMateWidgets/Info.plist）。
+  本文件在同步文件夹里，pbxproj 用 membership 例外把它排除在资源拷贝之外。
+  - MMAppGroupIdentifier：与 App（Config/Info.plist）相同，构建时展开；运行时经 AppGroup 读取，代码里不写死前缀。
+-->
+<plist version="1.0">
+<dict>
+	<key>MMAppGroupIdentifier</key>
+	<string>group.$(BUNDLE_ID_PREFIX).musicmate</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.widgetkit-extension</string>
+	</dict>
+</dict>
+</plist>

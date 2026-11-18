@@ -136,21 +136,6 @@ enum WeatherCardMetrics {
     }
 }
 
-/// 温度文字：按系统设置的温度单位（摄氏 / 华氏）换算、取整，不带单位字母，如“14°”。
-enum WeatherTemperatureText {
-    static func string(celsius: Double, locale: Locale = .autoupdatingCurrent) -> String {
-        let formatter = MeasurementFormatter()
-        formatter.locale = locale
-        formatter.unitStyle = .short
-        formatter.unitOptions = .temperatureWithoutUnit
-        formatter.numberFormatter.maximumFractionDigits = 0
-        formatter.numberFormatter.roundingMode = .halfUp
-        // 取整后为 0 的负数（如 -0.3）写“0°”，不写“-0°”。
-        let value = celsius.rounded() == 0 ? 0 : celsius
-        return formatter.string(from: Measurement(value: value, unit: UnitTemperature.celsius))
-    }
-}
-
 /// “天气与音乐”页的“未来 12 小时”：从当前这个小时（整点，含）起按时间取 `count` 个逐小时预报，不够就有几个取几个。
 enum WeatherHourlyStrip {
     static func entries(
@@ -180,25 +165,6 @@ extension WeatherCategory {
         case .snow: "cloud.snow.fill"
         case .sleet: "cloud.sleet.fill"
         case .windy: "wind"
-        }
-    }
-}
-
-extension WeatherScene {
-    /// “天气与音乐”页情境入口的图标（SF Symbol）。
-    var symbolName: String {
-        switch self {
-        case .rainy: "cloud.rain"
-        case .snowy: "snowflake"
-        case .sunny: "sun.max"
-        case .overcast: "cloud"
-        case .foggy: "cloud.fog"
-        case .windy: "wind"
-        case .muggyNight: "moon.haze"
-        case .cold: "thermometer.snowflake"
-        case .earlyMorning: "sunrise"
-        case .sunset: "sunset"
-        case .night: "moon.stars"
         }
     }
 }

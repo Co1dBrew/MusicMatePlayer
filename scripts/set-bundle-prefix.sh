@@ -5,7 +5,10 @@
 # 例如：scripts/set-bundle-prefix.sh com.yourname
 #
 # 同时修改两处，并打印改动：
-#   - Config/Shared.xcconfig 的 BUNDLE_ID_PREFIX（App 为 <前缀>.musicmate，测试 target 为 <前缀>.musicmate.tests）
+#   - Config/Shared.xcconfig 的 BUNDLE_ID_PREFIX（App 为 <前缀>.musicmate，小组件扩展为 <前缀>.musicmate.widgets，
+#     测试 target 为 <前缀>.musicmate.tests；App Group 为 group.<前缀>.musicmate，App 与小组件的 entitlements、
+#     两边 Info.plist 的 MMAppGroupIdentifier 都由它在构建时展开，不用另改。换前缀后要在开发者网站注册对应的
+#     App ID 与 App Group）
 #   - Config/Products.storekit 里 Pro 商品的 productID（<前缀>.musicmate.pro，与 EntitlementStore 由 Bundle ID 推导出的一致）
 # 兼容 macOS 自带的 bash 3.2。
 set -euo pipefail

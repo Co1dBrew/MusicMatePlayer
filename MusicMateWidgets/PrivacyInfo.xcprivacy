@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  小组件扩展（MusicMateWidgets）自己的隐私清单（App 的在 MusicMate/Resources/PrivacyInfo.xcprivacy）。
+  不追踪、没有追踪域名、不收集数据：扩展只读 App 写进 App Group 容器的天气文件与图片（WeatherWidgetSnapshot：天气类别、昼夜、
+  温度、情境、插图名，不含坐标与城市名），自己不取位置、不联网、不写文件。
+  需声明理由的 API：
+  - 文件时间戳 C617.1：扩展自己的代码不读时间戳（读文件只用 Data(contentsOf:) 与 UIImage(contentsOfFile:)），但扩展静态链接了
+    MusicMateCore，二进制里带着 Core 的 ThemeLibrary 读主题目录创建时间的代码（NSFileCreationDate / NSFileModificationDate / lstat），
+    同 App 声明：只用于 App 容器、App Group 容器内的文件。ZIPFoundation 经 Core 一起链接进来，它自带的清单在随扩展打包的
+    ZIPFoundation_ZIPFoundation.bundle 里。
+  未使用：UserDefaults、开机时间、磁盘空间、键盘列表。改扩展代码或 Core 的依赖时同步检查（nm -u 扩展二进制）。
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

@@ -3,10 +3,17 @@
 <!--
   App target 的 entitlements：Debug / Beta / Release 三个配置的 CODE_SIGN_ENTITLEMENTS 指向本文件（测试 target 不用）。
   - com.apple.developer.weatherkit：WeatherKit 取天气（PRD FR-WX-01、9A.4）；App ID 也要开启 WeatherKit 服务。
+  - com.apple.security.application-groups：与小组件扩展（MusicMateWidgets）共享天气缓存（PRD FR-WX-13）。组标识随
+    BUNDLE_ID_PREFIX 展开为 group.<前缀>.musicmate，与小组件的 entitlements、两边 Info.plist 的 MMAppGroupIdentifier
+    保持一致；App ID 也要勾选这个 App Group。
 -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.developer.weatherkit</key>
 	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.$(BUNDLE_ID_PREFIX).musicmate</string>
+	</array>
 </dict>
 </plist>

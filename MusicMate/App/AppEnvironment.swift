@@ -52,6 +52,14 @@ final class AppEnvironment {
     let weatherReminders: WeatherReminderScheduler
     /// 打开天气提醒前的同意流程与首页天气卡片的一次性邀请（`WeatherReminderConsentModel`；说明 sheet 由根视图显示）。
     let weatherReminderConsent: WeatherReminderConsentModel
+    /// 把天气发布给小组件（1.4 FR-WX-13，`Services/Weather/WeatherWidgetPublisher.swift`）：天气变了写 App Group 容器、
+    /// 内容变了刷新小组件。单测宿主里不取容器，什么都不写。
+    @ObservationIgnored private(set) lazy var weatherWidgets: WeatherWidgetPublisher = WeatherWidgetPublisher(
+        containerURL: Self.isRunningUnitTests ? nil : AppGroup.current?.containerURL(),
+        log: log
+    )
+    /// musicmate:// 深链（小组件点按，`App/DeepLinkHandler.swift`）：`start()` 读完授权后才处理，之前收到的先存着。
+    let deepLinks = DeepLinkHandler()
     /// 本机歌单与快速收藏（只存本机，不写入 Apple Music 资料库）。整个进程只有这一个。
     let localPlaylists: LocalPlaylistStore
     /// 听歌识曲（ShazamKit，用麦克风识别周围在放的音乐）。整个进程只有这一个。
@@ -228,6 +236,10 @@ final class AppEnvironment {
         weatherReminders.onOpen = { [weak router = self.router] in
             router?.showHomeRoot()
         }
+        // 天气变了（新天气、变成不可用、位置清空、来源标识）→ 发布给小组件（FR-WX-13）。
+        weather.onWeatherChange = { [weak self] in
+            self?.weatherDidChange()
+        }
     }
 
     /// 正式运行用的环境。DEBUG_PANEL 且在模拟器上时默认使用假数据。
@@ -274,9 +286,13 @@ final class AppEnvironment {
         await auth.refresh()
         // 冷启动时点了天气通知：恢复队列、读完授权之后再处理（开始情境播放 / 打开首页）。
         AppNotificationDelegate.shared.attach(weatherReminders)
+        // 冷启动时点了小组件（musicmate:// 深链）：同上，读完授权之后再处理（开始情境播放 / 回首页 / 法律说明）。
+        deepLinks.attach(deepLinkActions)
         await weatherRefresh
         // 天气刷新后重排天气提醒（拿到新预报时撤掉不再成立的）。
         await weatherReminders.reschedule()
+        // 小组件：天气没变也发布一次，补齐 App Group 里的文件（内容没变时不刷新小组件）。
+        weatherDidChange()
         await entitlementCheck
     }
 
@@ -294,10 +310,16 @@ final class AppEnvironment {
         await weatherReminders.reschedule()
     }
 
-    /// 天气提醒的后台刷新任务（`MusicMateApp` 的 `.backgroundTask(.appRefresh)`）：不定位刷新天气、重排，再约下一次。
+    /// 天气提醒的后台刷新任务（`MusicMateApp` 的 `.backgroundTask(.appRefresh)`）：不定位刷新天气、重排，再约下一次；之后发布给小组件。
     /// 后台启动时没有界面、不跑 `start()`，这里不依赖它；单测宿主里不做事。
     func handleWeatherBackgroundRefresh() async {
         await weatherReminders.handleBackgroundRefresh()
+        // 小组件（FR-WX-13）：有天气时先补取来源标识（法律链接、标识图），发布后等写完再结束后台任务。
+        if case .available = weather.state, !Self.isRunningUnitTests {
+            await weather.loadAttribution()
+        }
+        weatherDidChange()
+        await weatherWidgets.waitUntilIdle()
     }
 
     // MARK: 播放

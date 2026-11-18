@@ -43,6 +43,8 @@ import MusicMateCore
 ///   （`WeatherReminderConsentModel.forceHomeInviteForDemo()`，不看“出现过”的记录）；不加时按正常规则（没开提醒、从没出现过才出现一次）
 /// - `weatherEffect:<类别>[:night]`（类别同 `weatherHome`）：同 `weatherHome:<类别>[:night]`，再打开并保存“天气背景效果”开关
 ///   （FR-WX-09，`ThemeStore.weatherBackgroundEffectsEnabled`），停在首页看主题背景上的天气效果
+/// - `widgetPreview[:<类别>[:night]]`（类别同 `weatherHome`，省略为 `light-rain`）/ `widgetPreview:noLocation`：模拟天气（同 `weatherHome`，不准备队列），
+///   App 照常发布给小组件后盖上小组件预览页（`WeatherWidgetPreviewScreen`：四种尺寸按真实大小排开，读 App Group 里刚写的文件）
 /// - `weatherMusic`：同 `weatherHome:light-rain`，再推入“天气与音乐”页（`HomeView` 读取）
 /// - `weatherSettings`：模拟天气（白天小雨、上海），切到设置标签并推入“天气与通知”（`router.openSettings(.weather)`）
 /// - `weatherReminderConsent`：同 `weatherSettings`，推入后再弹出打开降水提醒前的说明 sheet（`WeatherReminderConsentModel.presentExplanationForDemo(_:)`）
@@ -95,6 +97,8 @@ enum AppDemoScreen: Equatable {
     case weatherEffect(WeatherDemoCondition)
     /// `weatherMusic`：“天气与音乐”页。
     case weatherMusic
+    /// `widgetPreview[:<类别>[:night]]`；nil 为 `widgetPreview:noLocation`。
+    case widgetPreview(WeatherDemoCondition?)
     /// `weatherSettings`：设置 > 天气与通知。
     case weatherSettings
     /// `weatherReminderConsent`：天气与通知 + 打开提醒前的说明。
@@ -118,6 +122,8 @@ enum AppDemoScreen: Equatable {
     static let weatherHomePrefix = "weatherHome:"
     /// `weatherEffect:<类别>[:night]` 的前缀。
     static let weatherEffectPrefix = "weatherEffect:"
+    /// `widgetPreview`（白天小雨）/ `widgetPreview:<类别>[:night]` / `widgetPreview:noLocation`。
+    static let widgetPreviewKey = "widgetPreview"
     static let naturalSelectionKey = "naturalSelection"
     /// `naturalSelection` 输入页预填的描述。
     static let naturalSelectionInputText = "适合深夜写代码的歌"
@@ -164,6 +170,10 @@ enum AppDemoScreen: Equatable {
         }
         if value.hasPrefix(weatherEffectPrefix) {
             return parseWeatherEffect(String(value.dropFirst(weatherEffectPrefix.count)))
+        }
+        if value == widgetPreviewKey { return .widgetPreview(.demoDefault) }
+        if value.hasPrefix(widgetPreviewKey + ":") {
+            return parseWidgetPreview(String(value.dropFirst(widgetPreviewKey.count + 1)))
         }
         if value == nowPlayingKey || value.hasPrefix(nowPlayingKey + ":") {
             return parseNowPlaying(value)
@@ -266,6 +276,13 @@ enum AppDemoScreen: Equatable {
         case ["night"]: return .weatherEffect(WeatherDemoCondition(category: category, isNight: true))
         default: return nil
         }
+    }
+
+    /// `widgetPreview:<类别>[:night]` / `widgetPreview:noLocation`（`widgetPreview:` 之后的部分）；类别认不出、或多出认不出的段 → nil。
+    private static func parseWidgetPreview(_ value: String) -> AppDemoScreen? {
+        if value == "noLocation" { return .widgetPreview(nil) }
+        guard case let .weatherEffect(condition)? = parseWeatherEffect(value) else { return nil }
+        return .widgetPreview(condition)
     }
 
     /// `weatherScene:<情境>[:queue]`（前缀之后的部分）；情境认不出、或末段不是 `queue` → nil。
