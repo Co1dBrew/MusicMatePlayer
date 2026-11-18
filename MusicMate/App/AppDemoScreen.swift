@@ -47,6 +47,8 @@ import MusicMateCore
 ///   （`WeatherReminderConsentModel.forceHomeInviteForDemo()`，不看“出现过”的记录）；不加时按正常规则（没开提醒、从没出现过才出现一次）
 /// - `weatherEffect:<类别>[:night]`（类别同 `weatherHome`）：同 `weatherHome:<类别>[:night]`，再打开并保存“天气背景效果”开关
 ///   （FR-WX-09，`ThemeStore.weatherBackgroundEffectsEnabled`），停在首页看主题背景上的天气效果
+/// - `liveActivityPreview[:<情境>]`（情境为 `WeatherScene` 的 rawValue，省略为 `rainy`）：模拟天气（同 `weatherHome`，白天小雨），再盖上
+///   实时活动预览页（`WeatherSceneLiveActivityPreviewScreen`：情境播放的实时活动的锁屏横幅与灵动岛，界面与小组件扩展同一份）
 /// - `widgetPreview[:<类别>[:night]]`（类别同 `weatherHome`，省略为 `light-rain`）/ `widgetPreview:noLocation`：模拟天气（同 `weatherHome`，不准备队列），
 ///   App 照常发布给小组件后盖上小组件预览页（`WeatherWidgetPreviewScreen`：四种尺寸按真实大小排开，读 App Group 里刚写的文件）
 /// - `weatherMusic`：同 `weatherHome:light-rain`，再推入“天气与音乐”页（`HomeView` 读取）
@@ -115,6 +117,8 @@ enum AppDemoScreen: Equatable {
     case weatherRecap(insufficient: Bool)
     /// `widgetPreview[:<类别>[:night]]`；nil 为 `widgetPreview:noLocation`。
     case widgetPreview(WeatherDemoCondition?)
+    /// `liveActivityPreview[:<情境>]`（省略情境为雨天）。
+    case liveActivityPreview(WeatherScene)
     /// `weatherSettings`：设置 > 天气与通知。
     case weatherSettings
     /// `weatherReminderConsent`：天气与通知 + 打开提醒前的说明。
@@ -149,6 +153,8 @@ enum AppDemoScreen: Equatable {
     static let weatherEffectPrefix = "weatherEffect:"
     /// `widgetPreview`（白天小雨）/ `widgetPreview:<类别>[:night]` / `widgetPreview:noLocation`。
     static let widgetPreviewKey = "widgetPreview"
+    /// `liveActivityPreview`（雨天）/ `liveActivityPreview:<情境>`。
+    static let liveActivityPreviewKey = "liveActivityPreview"
     static let naturalSelectionKey = "naturalSelection"
     /// `naturalSelection` 输入页预填的描述。
     static let naturalSelectionInputText = "适合深夜写代码的歌"
@@ -199,6 +205,11 @@ enum AppDemoScreen: Equatable {
             return parseWeatherEffect(String(value.dropFirst(weatherEffectPrefix.count)))
         }
         if value == widgetPreviewKey { return .widgetPreview(.demoDefault) }
+        if value == liveActivityPreviewKey { return .liveActivityPreview(.rainy) }
+        if value.hasPrefix(liveActivityPreviewKey + ":") {
+            let raw = String(value.dropFirst(liveActivityPreviewKey.count + 1))
+            return WeatherScene(rawValue: raw).map { AppDemoScreen.liveActivityPreview($0) }
+        }
         if value.hasPrefix(widgetPreviewKey + ":") {
             return parseWidgetPreview(String(value.dropFirst(widgetPreviewKey.count + 1)))
         }

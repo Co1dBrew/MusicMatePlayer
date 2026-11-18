@@ -56,6 +56,8 @@ struct MusicMateApp: App {
                 appEnvironment.listening.sceneDidEnterBackground(isPlaying: appEnvironment.player.status.isPlaying)
                 // 天气提醒：有开启的提醒时约一次后台刷新（全部关闭时取消）。
                 appEnvironment.weatherReminders.updateBackgroundRefresh()
+                // 情境播放的实时活动：在后台不开始新的（ActivityKit 要求前台），已有的照常更新、结束。
+                appEnvironment.weatherLiveActivity.sceneDidEnterBackground()
             default:
                 break
             }

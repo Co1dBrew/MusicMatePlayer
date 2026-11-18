@@ -50,17 +50,22 @@ nonisolated struct WeatherSettings: Codable, Sendable, Hashable {
     /// 天气提醒（FR-WX-08）：四类开关（默认全关）、早晨时间、每天上限、免打扰。设置页改用
     /// `WeatherReminderScheduler.updateSettings(_:)`（写入后一并重排、预约 / 取消后台刷新）。
     var reminders: WeatherReminderSettings
+    /// 情境播放时显示实时活动（FR-WX-15，`WeatherSceneLiveActivityController`）：锁屏与灵动岛显示情境名、温度与正在播放的歌。
+    /// 默认关闭。只存本机：不在 iCloud 同步的字段表（`SettingsSyncFields`）里。
+    var sceneLiveActivityEnabled: Bool
 
     init(
         location: WeatherLocationSetting = .none,
         recommendationUsesWeather: Bool = true,
         lastManualLocation: WeatherLocation? = nil,
-        reminders: WeatherReminderSettings = WeatherReminderSettings()
+        reminders: WeatherReminderSettings = WeatherReminderSettings(),
+        sceneLiveActivityEnabled: Bool = false
     ) {
         self.location = location
         self.recommendationUsesWeather = recommendationUsesWeather
         self.lastManualLocation = lastManualLocation ?? location.manualLocation
         self.reminders = reminders
+        self.sceneLiveActivityEnabled = sceneLiveActivityEnabled
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -68,6 +73,7 @@ nonisolated struct WeatherSettings: Codable, Sendable, Hashable {
         case recommendationUsesWeather
         case lastManualLocation
         case reminders
+        case sceneLiveActivityEnabled
     }
 
     init(from decoder: any Decoder) throws {
@@ -76,6 +82,7 @@ nonisolated struct WeatherSettings: Codable, Sendable, Hashable {
         recommendationUsesWeather = (try? container.decodeIfPresent(Bool.self, forKey: .recommendationUsesWeather)) ?? true
         lastManualLocation = (try? container.decodeIfPresent(WeatherLocation.self, forKey: .lastManualLocation)) ?? location.manualLocation
         reminders = (try? container.decodeIfPresent(WeatherReminderSettings.self, forKey: .reminders)) ?? WeatherReminderSettings()
+        sceneLiveActivityEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .sceneLiveActivityEnabled)) ?? false
     }
 }
 

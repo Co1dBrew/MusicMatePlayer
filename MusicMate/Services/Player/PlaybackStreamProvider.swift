@@ -1,4 +1,5 @@
 import Foundation
+import MusicMateCore
 
 /// 一首歌在个性化流里结束的原因（`PlaybackStreamProvider.trackDidEnd`）。
 nonisolated enum PlaybackStreamEndReason: Hashable, Sendable {
@@ -28,12 +29,15 @@ protocol PlaybackStreamProvider: AnyObject {
     var queueNote: String? { get }
     /// 队列页标题上方的小字（经 `PlaybackStreamInfo.queueCaption`）；默认 nil，即“个性化推荐”。
     var queueCaption: String? { get }
+    /// 天气情境连续播放的情境（经 `PlaybackStreamInfo.scene`，情境播放的实时活动用）；默认 nil，即不是情境流（如“猜你喜欢”）。
+    var scene: WeatherScene? { get }
 }
 
 extension PlaybackStreamProvider {
     var exhaustedError: PlayerError { .streamExhausted }
     var queueNote: String? { nil }
     var queueCaption: String? { nil }
+    var scene: WeatherScene? { nil }
 }
 
 /// 正在播放的个性化流（`PlayerCoordinator.currentStream`，界面用）。
@@ -46,4 +50,6 @@ nonisolated struct PlaybackStreamInfo: Hashable, Sendable {
     var queueNote: String? = nil
     /// 队列页标题上方的小字（`PlaybackStreamProvider.queueCaption`）；nil 时用“个性化推荐”。
     var queueCaption: String? = nil
+    /// 天气情境连续播放的情境（`PlaybackStreamProvider.scene`）；不是情境流（如“猜你喜欢”）为 nil。
+    var scene: WeatherScene? = nil
 }

@@ -790,6 +790,7 @@ struct GuessYouLikeStreamProviderTests {
         let first = try #require(player.nowPlaying)
         #expect(player.status == .playing)
         #expect(player.currentStream?.title == provider.title)
+        #expect(player.currentStream?.scene == nil)
         #expect(engine.state.entries.count == 2)
 
         await player.skipToNext()
@@ -798,6 +799,28 @@ struct GuessYouLikeStreamProviderTests {
         #expect(second.id != first.id)
         #expect(fixture.library.contains { $0.id == second.id })
         #expect(player.currentStream != nil)
+    }
+
+    /// 情境流的提供者把情境写进 `PlaybackStreamInfo.scene`（情境播放的实时活动据此判断，FR-WX-15）；“猜你喜欢”为 nil（上一个测试）。
+    @Test func sceneStreamFillsStreamInfoScene() async {
+        let fixture = StreamFixture()
+        let auth = MusicAuthService(log: AppLog(), initialStatus: .notDetermined)
+        auth.simulate(.authorizedSubscribed)
+        let player = PlayerCoordinator(
+            engine: MockPlaybackEngine(autoAdvance: false),
+            repository: MockMusicRepository(latency: .zero),
+            auth: auth,
+            store: JSONFileStore(
+                directory: URL.temporaryDirectory
+                    .appending(path: "GuessYouLikeStreamTests/\(UUID().uuidString)", directoryHint: .isDirectory)
+            ),
+            log: AppLog(),
+            scheduler: ManualPlayerScheduler()
+        )
+        await player.play(stream: fixture.makeProvider(scene: .rainy))
+        #expect(player.nowPlaying != nil)
+        #expect(player.currentStream?.scene == .rainy)
+        #expect(player.currentStream?.title == WeatherScene.rainy.displayName)
     }
     #endif
 }

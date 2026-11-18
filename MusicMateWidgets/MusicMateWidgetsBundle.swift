@@ -11,6 +11,8 @@ struct MusicMateWidgetsBundle: WidgetBundle {
         WeatherMusicWidget()
         // 控制中心按钮（FR-WX-14）。
         WeatherPlayControl()
+        // 情境播放的实时活动（FR-WX-15）：锁屏横幅与灵动岛，由 App 开始、更新、结束。
+        WeatherSceneLiveActivityWidget()
     }
 }
 

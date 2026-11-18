@@ -260,6 +260,14 @@ final class WeatherStore {
         saveSettings()
     }
 
+    /// 情境播放时显示实时活动（FR-WX-15）。只写设置；实时活动由 `WeatherSceneLiveActivityController` 跟着设置开始 / 结束。
+    func setSceneLiveActivityEnabled(_ enabled: Bool) {
+        guard enabled != settings.sceneLiveActivityEnabled else { return }
+        settings.sceneLiveActivityEnabled = enabled
+        saveSettings()
+        log.info(.weather, "scene live activity setting: \(enabled)")
+    }
+
     /// 天气提醒设置（FR-WX-08）。只写设置；重排与后台刷新由 `WeatherReminderScheduler.updateSettings(_:)` 负责（设置页调用它）。
     func setReminderSettings(_ reminders: WeatherReminderSettings) {
         guard reminders != settings.reminders else { return }

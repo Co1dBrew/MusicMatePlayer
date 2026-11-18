@@ -47,6 +47,19 @@ final class AppEnvironment {
     /// 天气（1.4 FR-WX-01，`Services/Weather/`）：位置设置、取天气（缓存与请求计数）、当前情境、来源标识。
     /// DEBUG_PANEL 下可换模拟实现（`useMockWeather`）。整个进程只有这一个。
     let weather: WeatherStore
+    /// 情境播放的实时活动（1.4 FR-WX-15，`Services/Weather/WeatherSceneLiveActivityController.swift`）：情境流播放时在锁屏与
+    /// 灵动岛显示情境名、温度与正在播放的歌（设置开关默认关）。`start()` 之后才跟踪、才碰 ActivityKit（单测宿主里不跑）。
+    @ObservationIgnored private(set) lazy var weatherLiveActivity: WeatherSceneLiveActivityController =
+        WeatherSceneLiveActivityController(client: ActivityKitWeatherSceneActivityClient(), log: log) {
+            [player = self.player, weather = self.weather] in
+            WeatherSceneLiveActivityController.Source(
+                isEnabled: weather.settings.sceneLiveActivityEnabled,
+                scene: player.currentStream?.scene,
+                songTitle: player.nowPlaying?.title,
+                artistName: player.nowPlaying?.artistName,
+                temperatureCelsius: weather.current?.temperature
+            )
+        }
     /// 本地天气提醒（1.4 FR-WX-08，`Services/Weather/WeatherReminderScheduler.swift`）：通知权限、按预报排本地通知、已发记录、
     /// 后台刷新、通知上的“播放”。整个进程只有这一个。
     let weatherReminders: WeatherReminderScheduler
@@ -336,6 +349,8 @@ final class AppEnvironment {
         log.info(.app, "start")
         player.restoreFromSnapshot()
         icons.syncWithSystem()
+        // 情境播放的实时活动（FR-WX-15）：结束上次运行留下的活动，开始跟踪开关、播放与天气。
+        weatherLiveActivity.start()
         let entitlements = self.entitlements
         async let entitlementCheck: Void = entitlements.start()
         let weather = self.weather
@@ -362,6 +377,8 @@ final class AppEnvironment {
     func sceneDidBecomeActive() async {
         // 先清后台标记，同步引擎状态时发出的活动按前台处理。
         listening.sceneDidBecomeActive()
+        // 实时活动：记下回到前台（ActivityKit 只能在前台开始活动；start() 之后才重新判断）。
+        weatherLiveActivity.sceneDidBecomeActive()
         guard hasStarted, !Self.isRunningUnitTests else { return }
         player.syncWithEngine()
         let weather = self.weather

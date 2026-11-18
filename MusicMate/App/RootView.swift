@@ -12,6 +12,8 @@ struct RootView: View {
     private let demoScreen = AppDemoScreen.fromLaunchArguments()
     /// `widgetPreview`：模拟天气准备好之后盖上小组件预览页。
     @State private var showsWidgetPreview = false
+    /// `liveActivityPreview`：模拟天气准备好之后盖上实时活动预览页。
+    @State private var showsLiveActivityPreview = false
     #endif
 
     var body: some View {
@@ -30,6 +32,11 @@ struct RootView: View {
         appContent
             .task { await applyDemoScreen() }
             .fullScreenCover(isPresented: $showsWidgetPreview) { WeatherWidgetPreviewScreen() }
+            .fullScreenCover(isPresented: $showsLiveActivityPreview) {
+                if case let .liveActivityPreview(scene)? = demoScreen {
+                    WeatherSceneLiveActivityPreviewScreen(scene: scene)
+                }
+            }
         #else
         appContent
         #endif
@@ -159,6 +166,12 @@ struct RootView: View {
             router.forcedRootScreen = .main
             await environment.prepareWeatherDemo(condition)
             showsWidgetPreview = true
+        case .liveActivityPreview?:
+            // 模拟天气（白天小雨、测试城市；App 照常把 Apple 天气标识写进 App Group），再盖上实时活动预览页
+            // （`Features/Debug/WeatherSceneLiveActivityPreviewScreen.swift`：锁屏横幅与灵动岛，界面与小组件扩展同一份）。
+            router.forcedRootScreen = .main
+            await environment.prepareWeatherDemo(.demoDefault)
+            showsLiveActivityPreview = true
         case .weatherMusic?:
             // 同 `weatherHome:light-rain`；“天气与音乐”页由 HomeView 读取启动参数推入。
             router.forcedRootScreen = .main

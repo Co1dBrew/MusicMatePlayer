@@ -352,6 +352,7 @@
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "MusicMate 需要访问 Apple Music，用于搜索和播放曲目、浏览你的资料库，以及获取个性化推荐。资料库内容和收听记录只在本机处理，不会上传或出售。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "MusicMate 只在你选择“使用当前位置”时使用定位：取得粗略位置，发给 Apple 天气服务获取当地天气，用于首页天气、按天气推荐音乐和你开启的天气提醒。位置不会用于追踪，也不会在后台持续定位。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MusicMate 只在你点“听歌识曲”时使用麦克风，识别周围正在播放的音乐。声音只用来生成识别特征，不会录音保存。";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -385,6 +386,7 @@
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "MusicMate 需要访问 Apple Music，用于搜索和播放曲目、浏览你的资料库，以及获取个性化推荐。资料库内容和收听记录只在本机处理，不会上传或出售。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "MusicMate 只在你选择“使用当前位置”时使用定位：取得粗略位置，发给 Apple 天气服务获取当地天气，用于首页天气、按天气推荐音乐和你开启的天气提醒。位置不会用于追踪，也不会在后台持续定位。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MusicMate 只在你点“听歌识曲”时使用麦克风，识别周围正在播放的音乐。声音只用来生成识别特征，不会录音保存。";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -418,6 +420,7 @@
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "MusicMate 需要访问 Apple Music，用于搜索和播放曲目、浏览你的资料库，以及获取个性化推荐。资料库内容和收听记录只在本机处理，不会上传或出售。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "MusicMate 只在你选择“使用当前位置”时使用定位：取得粗略位置，发给 Apple 天气服务获取当地天气，用于首页天气、按天气推荐音乐和你开启的天气提醒。位置不会用于追踪，也不会在后台持续定位。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MusicMate 只在你点“听歌识曲”时使用麦克风，识别周围正在播放的音乐。声音只用来生成识别特征，不会录音保存。";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

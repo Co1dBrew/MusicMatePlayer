@@ -1544,7 +1544,7 @@ final class PlayerCoordinator {
         session.isEngaged = true
         currentStream = PlaybackStreamInfo(
             title: session.provider.title, isFetchingNext: false, queueNote: session.provider.queueNote,
-            queueCaption: session.provider.queueCaption
+            queueCaption: session.provider.queueCaption, scene: session.provider.scene
         )
         log.info(.player, "stream engaged (#\(session.serial))")
         if engine.state.shuffle { engine.setShuffle(false) }

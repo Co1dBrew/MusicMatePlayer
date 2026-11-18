@@ -5,6 +5,7 @@ import SwiftUI
 /// 位置（`WeatherLocationSection`，FR-WX-01）、推荐参考天气（FR-WX-02）、Apple 天气数据标识与法律说明。
 /// 天气提醒（FR-WX-08）：“推荐”与“天气数据”之间的 `WeatherReminderSettingsSection`；页面出现、回到前台时读一次通知权限
 /// （从系统设置回来可能变了），改位置后按新位置重排一次提醒（`env.weatherReminders.reschedule()`）。
+/// 实时活动（FR-WX-15）：提醒之后的 `WeatherLiveActivitySettingsSection`（情境播放时显示实时活动，默认关）。
 struct WeatherSettingsView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(WeatherStore.self) private var weather
@@ -16,6 +17,7 @@ struct WeatherSettingsView: View {
             WeatherLocationSection()
             recommendationSection
             WeatherReminderSettingsSection()
+            WeatherLiveActivitySettingsSection()
             attributionSection
         }
         .scrollContentBackground(.hidden)
