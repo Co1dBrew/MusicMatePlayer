@@ -5,18 +5,25 @@ import Foundation
 /// 纯函数、无状态，可在任意线程调用（App 应放到主线程外）。单次线性扫描：耗时与歌曲数 × 条件数成正比；
 /// 条件文本与相对日期只预处理一次，歌曲文本只在用到时规范化，每首歌每个字段最多一次。
 public enum RuleEvaluator {
-    /// 用 `rule` 的条件对资料库歌曲求值，见 ``evaluate(predicates:tracks:now:)``。
-    public static func evaluate(_ rule: SmartRule, tracks: some Sequence<RuleTrack>, now: Date) -> RuleEvaluation {
-        evaluate(predicates: rule.predicates, tracks: tracks, now: now)
+    /// 用 `rule` 的条件对资料库歌曲求值，见 ``evaluate(predicates:tracks:now:context:)``。
+    public static func evaluate(
+        _ rule: SmartRule,
+        tracks: some Sequence<RuleTrack>,
+        now: Date,
+        context: RuleEvaluationContext = .empty
+    ) -> RuleEvaluation {
+        evaluate(predicates: rule.predicates, tracks: tracks, now: now, context: context)
     }
 
     /// 对资料库歌曲求值：任一条件不匹配 → 不匹配；否则任一条件未知 → 未知；否则匹配。没有条件时全部匹配。
     ///
     /// 没有 `libraryId` 的条目（曲库内容）不参与求值，只计入 ``RuleEvaluation/skippedNonLibraryCount``。
+    /// "收听时天气"条件用 `context` 里的收听次数；默认 ``RuleEvaluationContext/empty``（没有收听记录，这类条件都不匹配）。
     public static func evaluate(
         predicates: [RulePredicate],
         tracks: some Sequence<RuleTrack>,
-        now: Date
+        now: Date,
+        context: RuleEvaluationContext = .empty
     ) -> RuleEvaluation {
         let compiled = predicates.map { CompiledRulePredicate($0, now: now) }
         var matched: [RuleTrack] = []
@@ -33,7 +40,7 @@ public enum RuleEvaluator {
             var text = RuleTrackText(track)
             var unknownIndices: [Int] = []
             for (index, predicate) in compiled.enumerated() {
-                switch predicate.outcome(for: track, text: &text) {
+                switch predicate.outcome(for: track, text: &text, context: context) {
                 case .match:
                     break
                 case .noMatch:
@@ -108,7 +115,7 @@ public struct RuleEvaluation: Sendable, Hashable {
 public enum RuleWarning: Sendable, Hashable {
     /// 规则没有条件：会命中资料库全部歌曲。
     case noPredicates
-    /// 第 `index` 个条件无效（文本为空、天数 < 1、次数阈值 < 0），对所有歌曲都是未知。
+    /// 第 `index` 个条件无效（文本为空、天数 < 1、次数阈值 < 0、收听时天气的次数 < 1），对所有歌曲都是未知。
     case invalidPredicate(index: Int)
     /// 第 `index` 个条件当前版本无法识别（来自更新版本的 App），对所有歌曲都是未知。
     case unsupportedPredicate(index: Int)
@@ -140,7 +147,7 @@ public enum RuleWarning: Sendable, Hashable {
                 lastPlayedIndices.append(index)
             case .playCount:
                 playCountIndices.append(index)
-            case .genre, .artist, .addedDate:
+            case .genre, .artist, .addedDate, .listeningWeather:
                 break
             }
             if !predicate.isValid {

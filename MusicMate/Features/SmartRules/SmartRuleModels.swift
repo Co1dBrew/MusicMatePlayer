@@ -8,12 +8,14 @@ import Observation
 nonisolated struct SmartRuleCondition: Identifiable, Hashable, Sendable {
     nonisolated enum Field: String, CaseIterable, Identifiable, Sendable {
         case genre, artist, addedDate, lastPlayed, playCount
+        /// 收听时天气（1.4，FR-WX-07）：在某种情境下播放过不少于 N 次，次数来自收听日志。
+        case listeningWeather
         /// 来自更新版本、当前无法识别的条件：原样保留，只能删除。
         case unsupported
 
         var id: Self { self }
         /// 可以新增的字段。
-        static let editable: [Field] = [.genre, .artist, .addedDate, .lastPlayed, .playCount]
+        static let editable: [Field] = [.genre, .artist, .addedDate, .lastPlayed, .playCount, .listeningWeather]
     }
 
     nonisolated enum DateOperator: String, CaseIterable, Identifiable, Sendable {
@@ -27,6 +29,9 @@ nonisolated struct SmartRuleCondition: Identifiable, Hashable, Sendable {
         var id: Self { self }
     }
 
+    /// "收听时天气"次数下限的步进范围。
+    static let scenePlaysRange = 1...50
+
     let id: UUID
     var field: Field
     var textOperator: RuleTextOperator = .equals
@@ -38,6 +43,9 @@ nonisolated struct SmartRuleCondition: Identifiable, Hashable, Sendable {
     var day: Date
     var comparison: RuleComparison = .greaterThan
     var threshold = 5
+    /// "收听时天气"的情境与次数下限，默认"在雨天播放过不少于 3 次"。
+    var scene: WeatherScene = .rainy
+    var scenePlays = 3
     /// 无法识别的条件原样保留（写回时不丢）。
     var preserved: RulePredicate?
 
@@ -68,6 +76,8 @@ nonisolated struct SmartRuleCondition: Identifiable, Hashable, Sendable {
             field = .lastPlayed; playedOperator = .notWithinLastDays; self.days = days
         case let .playCount(comparison, threshold):
             field = .playCount; self.comparison = comparison; self.threshold = threshold
+        case let .playedInScene(scene, minimum):
+            field = .listeningWeather; self.scene = scene; scenePlays = minimum
         case .unsupported:
             field = .unsupported; preserved = predicate
         }
@@ -88,6 +98,7 @@ nonisolated struct SmartRuleCondition: Identifiable, Hashable, Sendable {
         case .lastPlayed:
             playedOperator == .withinLastDays ? .playedWithinLastDays(days) : .notPlayedWithinLastDays(days)
         case .playCount: .playCount(comparison, threshold)
+        case .listeningWeather: .playedInScene(scene, atLeast: scenePlays)
         // 只由无法识别的条件产生；万一缺失，给一个无效条件让保存被拦下。
         case .unsupported: preserved ?? .genre(.equals, "")
         }
@@ -132,6 +143,7 @@ nonisolated enum SmartRuleText {
         case .addedDate: String(localized: "加入时间")
         case .lastPlayed: String(localized: "最近播放")
         case .playCount: String(localized: "播放次数")
+        case .listeningWeather: String(localized: "收听时天气")
         case .unsupported: String(localized: "无法识别的条件")
         }
     }
@@ -167,7 +179,7 @@ nonisolated enum SmartRuleText {
         return date.formatted(style)
     }
 
-    /// 一个条件的描述，如"播放次数 > 5"、"最近 90 天未播放"。
+    /// 一个条件的描述，如"播放次数 > 5"、"最近 90 天未播放"、"在雨天播放过不少于 3 次"。
     static func describe(_ predicate: RulePredicate, calendar: Calendar = .current) -> String {
         switch predicate {
         case let .genre(op, text): String(localized: "流派\(operatorName(op))“\(text)”")
@@ -180,6 +192,7 @@ nonisolated enum SmartRuleText {
         case let .playedWithinLastDays(days): String(localized: "最近 \(days) 天内播放过")
         case let .notPlayedWithinLastDays(days): String(localized: "最近 \(days) 天未播放")
         case let .playCount(comparison, threshold): String(localized: "播放次数 \(comparison.symbol) \(threshold)")
+        case let .playedInScene(scene, minimum): RulePredicate.playedInSceneText(scene, atLeast: minimum)
         case .unsupported: String(localized: "无法识别的条件")
         }
     }
@@ -200,6 +213,7 @@ nonisolated enum SmartRuleText {
         case .addedDate: return String(localized: "加入时间未知")
         case .lastPlayed: return String(localized: "上次播放时间未知")
         case .playCount: return String(localized: "播放次数未知")
+        case .listeningWeather: return String(localized: "收听记录缺少天气")
         case .unsupported: return String(localized: "条件无法识别")
         }
     }
@@ -259,8 +273,19 @@ nonisolated enum SmartRuleText {
         case .artist: String(localized: "请填写艺人")
         case .addedDate, .lastPlayed: String(localized: "天数至少为 1")
         case .playCount: String(localized: "次数不能小于 0")
+        case .listeningWeather: String(localized: "次数至少为 1")
         case .unsupported: String(localized: "当前版本无法识别，请删除")
         }
+    }
+
+    /// "收听时天气"条件的说明（条件行下方）。
+    static var listeningWeatherNote: String {
+        String(localized: "按收听日志里的记录统计，需要开启收听日志；1.4 之前的记录没有天气，算作未知（单独列出，不当作 0 次）。")
+    }
+
+    /// 条件里有"收听时天气"、收听日志却关着时的提示。
+    static var listeningLogOffHint: String {
+        String(localized: "收听日志没有开启：打开收听日志后才会有天气记录，在此之前“收听时天气”条件不会命中歌曲。")
     }
 
     static func warning(_ warning: RuleWarning, predicates: [RulePredicate]) -> String {
@@ -292,8 +317,56 @@ nonisolated enum SmartRuleText {
 /// 主线程外求值（最多 20 000 首 × 若干条件）。
 nonisolated enum SmartRuleComputation {
     @concurrent
-    static func evaluate(_ predicates: [RulePredicate], tracks: [RuleTrack], now: Date) async -> RuleEvaluation {
-        RuleEvaluator.evaluate(predicates: predicates, tracks: tracks, now: now)
+    static func evaluate(
+        _ predicates: [RulePredicate],
+        tracks: [RuleTrack],
+        now: Date,
+        context: RuleEvaluationContext = .empty
+    ) async -> RuleEvaluation {
+        RuleEvaluator.evaluate(predicates: predicates, tracks: tracks, now: now, context: context)
+    }
+
+    /// 收听记录对应到资料库、按情境计数（"收听时天气"条件用；最多 50 000 条记录）。
+    @concurrent
+    static func listeningContext(events: [ListeningEvent], tracks: [RuleTrack]) async -> RuleEvaluationContext {
+        RuleEvaluationContext(events: events, library: tracks)
+    }
+}
+
+// MARK: - 收听记录
+
+/// "收听时天气"条件求值用的收听记录（FR-WX-07）：只在条件用到、收听日志开着时读取保留期内的记录，
+/// 在主线程外对应到资料库并计数。收听日志关着时没有记录：这类条件对所有歌曲都不匹配。
+struct SmartRuleListeningSource {
+    /// 收听日志是否开启。
+    let isEnabled: @MainActor () -> Bool
+    /// 某时刻之后的收听记录。
+    let events: @MainActor (Date) async -> [ListeningEvent]
+
+    /// 没有收听记录来源（视图接上 App 的收听日志之前）。
+    static let unavailable = SmartRuleListeningSource(isEnabled: { false }, events: { _ in [] })
+
+    init(isEnabled: @escaping @MainActor () -> Bool, events: @escaping @MainActor (Date) async -> [ListeningEvent]) {
+        self.isEnabled = isEnabled
+        self.events = events
+    }
+
+    /// App 的收听日志。
+    init(recorder: ListeningRecorder) {
+        self.init(isEnabled: { recorder.isEnabled }, events: { await recorder.events(since: $0) })
+    }
+
+    /// 条件里是否有"收听时天气"。
+    static func isNeeded(for predicates: [RulePredicate]) -> Bool {
+        predicates.contains { $0.field == .listeningWeather }
+    }
+
+    /// 条件用到"收听时天气"且收听日志开着时，读保留期内的记录建上下文（主线程外）；否则为空上下文。
+    func context(for predicates: [RulePredicate], tracks: [RuleTrack], now: Date) async -> RuleEvaluationContext {
+        guard Self.isNeeded(for: predicates), isEnabled() else { return .empty }
+        let since = now.addingTimeInterval(-Double(ListeningLogStore.defaultRetentionDays) * 86_400)
+        let records = await events(since)
+        return await SmartRuleComputation.listeningContext(events: records, tracks: tracks)
     }
 }
 
@@ -305,6 +378,8 @@ final class SmartRuleEditorModel {
     var title: String
     /// 视图直接绑定编辑；改动后由视图调用 `schedulePreview()`。
     var conditions: [SmartRuleCondition]
+    /// "收听时天气"条件的收听记录来源；视图打开时接上 App 的收听日志。
+    var listening: SmartRuleListeningSource
     /// 预览用的资料库快照；nil 表示尚未读取。
     private(set) var library: LibrarySnapshot?
     /// 最近一次预览的结果，下标对应 `previewPredicates`。
@@ -319,6 +394,8 @@ final class SmartRuleEditorModel {
     @ObservationIgnored private let previewDelay: Duration
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    /// 按资料库快照（读取时间）缓存的收听上下文：改条件重算预览时不用每次重读收听日志。
+    @ObservationIgnored private var listeningCache: (loadedAt: Date, context: RuleEvaluationContext)?
 
     /// - Parameters:
     ///   - rule: 要修改的已保存规则；nil 为新建。
@@ -326,6 +403,7 @@ final class SmartRuleEditorModel {
     init(
         rule: SmartRule? = nil,
         template: SmartRule? = nil,
+        listening: SmartRuleListeningSource = .unavailable,
         calendar: Calendar = .current,
         previewDelay: Duration = .milliseconds(250),
         now: @escaping () -> Date = { .now }
@@ -333,6 +411,7 @@ final class SmartRuleEditorModel {
         let source = rule ?? template
         self.title = source?.title ?? ""
         self.conditions = (source?.predicates ?? []).map { SmartRuleCondition($0, calendar: calendar) }
+        self.listening = listening
         self.calendar = calendar
         self.original = rule
         self.now = now
@@ -351,6 +430,12 @@ final class SmartRuleEditorModel {
         if hasBlockingWarnings { return String(localized: "请先修改标出的条件，再保存。") }
         if trimmedTitle.isEmpty { return String(localized: "请填写规则名称。") }
         return nil
+    }
+
+    /// 条件里有"收听时天气"、收听日志却关着时的提示（这类条件对所有歌曲都不匹配）。
+    var listeningLogHint: String? {
+        guard SmartRuleListeningSource.isNeeded(for: predicates), !listening.isEnabled() else { return nil }
+        return SmartRuleText.listeningLogOffHint
     }
 
     /// 预览是否对应当前条件（刚改完、还没算完时为 false）。
@@ -401,11 +486,22 @@ final class SmartRuleEditorModel {
         let current = generation
         let predicates = self.predicates
         isEvaluating = true
-        let result = await SmartRuleComputation.evaluate(predicates, tracks: library.ruleTracks, now: now())
+        let context = await listeningContext(for: predicates, library: library)
+        guard current == generation else { return }
+        let result = await SmartRuleComputation.evaluate(predicates, tracks: library.ruleTracks, now: now(), context: context)
         guard current == generation else { return }
         evaluation = result
         previewPredicates = predicates
         isEvaluating = false
+    }
+
+    /// 求值上下文：条件用到"收听时天气"且收听日志开着时才读记录；同一份资料库快照只建一次。
+    private func listeningContext(for predicates: [RulePredicate], library: LibrarySnapshot) async -> RuleEvaluationContext {
+        guard SmartRuleListeningSource.isNeeded(for: predicates), listening.isEnabled() else { return .empty }
+        if let cache = listeningCache, cache.loadedAt == library.loadedAt { return cache.context }
+        let context = await listening.context(for: predicates, tracks: library.ruleTracks, now: now())
+        listeningCache = (library.loadedAt, context)
+        return context
     }
 
     /// 前 `limit` 首命中歌曲。
@@ -504,7 +600,8 @@ final class SmartRuleListModel {
 
 // MARK: - 动态规则视图
 
-/// 动态规则视图：每次打开按当前资料库重新计算（主线程外），写回上次计算时间；同步经 `syncFlow`。
+/// 动态规则视图：每次打开按当前资料库重新计算（主线程外），写回上次计算时间；同步经 `syncFlow`
+/// （写入的是当时结果的快照，含"收听时天气"条件）。
 @Observable
 final class SmartRuleDetailModel {
     private(set) var rule: SmartRule
@@ -518,12 +615,20 @@ final class SmartRuleDetailModel {
 
     @ObservationIgnored private let store: SmartRuleStore
     @ObservationIgnored private let sync: SmartPlaylistSyncService
+    @ObservationIgnored private let listening: SmartRuleListeningSource
     @ObservationIgnored private let now: () -> Date
 
-    init(rule: SmartRule, store: SmartRuleStore, sync: SmartPlaylistSyncService, now: @escaping () -> Date = { .now }) {
+    init(
+        rule: SmartRule,
+        store: SmartRuleStore,
+        sync: SmartPlaylistSyncService,
+        listening: SmartRuleListeningSource = .unavailable,
+        now: @escaping () -> Date = { .now }
+    ) {
         self.rule = rule
         self.store = store
         self.sync = sync
+        self.listening = listening
         self.now = now
         self.syncFlow = SmartRuleSyncFlow(service: sync)
     }
@@ -532,7 +637,8 @@ final class SmartRuleDetailModel {
         library = snapshot
         isEvaluating = true
         let predicates = rule.predicates
-        let result = await SmartRuleComputation.evaluate(predicates, tracks: snapshot.ruleTracks, now: now())
+        let context = await listening.context(for: predicates, tracks: snapshot.ruleTracks, now: now())
+        let result = await SmartRuleComputation.evaluate(predicates, tracks: snapshot.ruleTracks, now: now(), context: context)
         guard predicates == rule.predicates else { return }
         evaluation = result
         matchedItems = snapshot.items(for: result.matched)

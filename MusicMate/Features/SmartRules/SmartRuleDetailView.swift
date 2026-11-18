@@ -47,7 +47,12 @@ struct SmartRuleDetailView: View {
         }
         .task {
             if model == nil {
-                model = SmartRuleDetailModel(rule: rule, store: environment.smartRules, sync: environment.smartSync)
+                model = SmartRuleDetailModel(
+                    rule: rule,
+                    store: environment.smartRules,
+                    sync: environment.smartSync,
+                    listening: SmartRuleListeningSource(recorder: environment.listening)
+                )
             }
             await evaluate(refresh: false)
         }

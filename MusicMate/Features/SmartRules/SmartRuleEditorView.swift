@@ -42,7 +42,11 @@ struct SmartRuleEditorView: View {
                 }
             }
             .onChange(of: model.predicates) { model.schedulePreview() }
-            .task { await loadLibrary(refresh: false) }
+            .task {
+                // "收听时天气"条件求值要用收听日志（日志关着时这类条件都不匹配，条件下方给出提示）。
+                model.listening = SmartRuleListeningSource(recorder: environment.listening)
+                await loadLibrary(refresh: false)
+            }
         }
     }
 
@@ -75,6 +79,9 @@ struct SmartRuleEditorView: View {
                 }
             }
             .onDelete { model.removeConditions(atOffsets: $0) }
+            if let hint = model.listeningLogHint {
+                SmartRuleWarningRow(text: hint, isBlocking: false)
+            }
             Menu {
                 ForEach(SmartRuleCondition.Field.editable) { field in
                     Button(SmartRuleText.fieldName(field)) { model.addCondition(field) }
@@ -307,6 +314,20 @@ private struct SmartRuleConditionEditor: View {
             }
             .pickerStyle(.segmented)
             SmartRuleNumberField(title: "次数", value: $condition.threshold, range: 0...1_000_000, unit: "次")
+        case .listeningWeather:
+            Picker(selection: $condition.scene) {
+                ForEach(WeatherScene.allCases, id: \.self) { scene in
+                    Text(verbatim: scene.displayName).tag(scene)
+                }
+            } label: {
+                Text("情境")
+            }
+            SmartRuleNumberField(
+                title: "不少于", value: $condition.scenePlays, range: SmartRuleCondition.scenePlaysRange, unit: "次"
+            )
+            Text(SmartRuleText.listeningWeatherNote)
+                .themedFont(.footnote)
+                .foregroundStyle(theme.colors.textSecondary)
         case .unsupported:
             Text("这个条件来自更新版本的 MusicMate，当前版本无法识别。")
                 .themedFont(.footnote)

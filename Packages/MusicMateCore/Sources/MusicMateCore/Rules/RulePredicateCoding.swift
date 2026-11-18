@@ -5,13 +5,15 @@ import Foundation
 //   addedDate        → op: withinLastDays | notWithinLastDays（days），before | after（date）
 //   lastPlayed       → op: withinLastDays | notWithinLastDays（days）
 //   playCount        → op: RuleComparison 的 rawValue，value
+//   listeningWeather → op: playedAtLeast，scene（WeatherScene 的 rawValue），value（次数下限）（1.4 起）
 //
 // 版本兼容：不认识的 kind / op、字段不全或不是对象时，解码为 .unsupported 并保留原始 JSON，
 // 再编码时原样写回。这样旧版 App 打开新版写入的规则不会丢条件，也不会因为一个条件让整份规则文件解码失败。
+// 1.4 之前的版本读到 listeningWeather 走的就是这条路；本版本读到不认识的情境（更新版本新增的）同样如此。
 
 extension RulePredicate: Codable {
     private enum CodingKeys: String, CodingKey {
-        case kind, op, text, days, date, value
+        case kind, op, text, days, date, value, scene
     }
 
     public init(from decoder: any Decoder) throws {
@@ -48,6 +50,10 @@ extension RulePredicate: Codable {
         case .playCount(let comparison, let threshold):
             try container.encode(comparison.rawValue, forKey: .op)
             try container.encode(threshold, forKey: .value)
+        case .playedInScene(let scene, let minimum):
+            try container.encode("playedAtLeast", forKey: .op)
+            try container.encode(scene.rawValue, forKey: .scene)
+            try container.encode(minimum, forKey: .value)
         case .unsupported:
             break
         }
@@ -81,6 +87,9 @@ extension RulePredicate: Codable {
         case (.playCount?, _):
             guard let comparison = RuleComparison(rawValue: op) else { break }
             return .playCount(comparison, try container.decode(Int.self, forKey: .value))
+        case (.listeningWeather?, "playedAtLeast"):
+            guard let scene = WeatherScene(rawValue: try container.decode(String.self, forKey: .scene)) else { break }
+            return .playedInScene(scene, atLeast: try container.decode(Int.self, forKey: .value))
         default:
             break
         }

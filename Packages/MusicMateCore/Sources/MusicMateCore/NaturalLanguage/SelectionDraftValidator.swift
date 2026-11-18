@@ -183,6 +183,7 @@ public enum SelectionDraftValidator {
         case .playedWithinLastDays(let days): "最近 \(days) 天播放过"
         case .notPlayedWithinLastDays(let days): "最近 \(days) 天未播放"
         case .playCount(let comparison, let count): "播放次数 \(comparison.symbol) \(count)"
+        case .playedInScene(let scene, let minimum): RulePredicate.playedInSceneText(scene, atLeast: minimum)
         default: "条件"
         }
     }

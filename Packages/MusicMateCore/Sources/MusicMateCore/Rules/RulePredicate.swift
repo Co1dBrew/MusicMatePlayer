@@ -7,6 +7,7 @@ import Foundation
 ///
 /// - 文本比较（流派、艺人）不区分大小写与全半角，并合并多余空白；保留变音符号。
 /// - "最近 N 天"按 `now` 往前 N × 24 小时计算，恰在分界时刻算"N 天内"。
+/// - "收听时天气"（1.4）的次数来自收听日志，求值时经 ``RuleEvaluationContext`` 传入。
 /// - 无效条件（见 ``isValid``）与 ``unsupported(_:)`` 对所有歌曲都是未知，并产生阻断性的 ``RuleWarning``：
 ///   界面应先让用户修正，再保存或同步。
 public enum RulePredicate: Sendable, Hashable {
@@ -28,6 +29,10 @@ public enum RulePredicate: Sendable, Hashable {
     case notPlayedWithinLastDays(Int)
     /// 播放次数与阈值比较。播放次数未知时为未知，不当作 0。
     case playCount(RuleComparison, Int)
+    /// 收听时天气（1.4，FR-WX-07）：在某种情境下播放过不少于 N 次（N ≥ 1）。次数取自收听日志
+    /// （``RuleEvaluationContext``，每条记录算一次，含跳过的）：该情境的次数够 N → 匹配；加上没有天气的记录
+    /// （1.4 之前的、当时没有天气的）才可能够 → 未知，不当作 0；否则不匹配（没有收听记录的歌不匹配）。
+    case playedInScene(WeatherScene, atLeast: Int)
     /// 当前版本无法解释的条件（来自更新版本的 App，或内容不全）：原样保留以便写回，求值恒为未知。
     case unsupported(UnsupportedRulePredicate)
 }
@@ -79,6 +84,8 @@ public enum RuleField: String, Sendable, Hashable, CaseIterable {
     case addedDate
     case lastPlayed
     case playCount
+    /// 收听时天气（1.4 起）。更早的版本读到这个 `kind` 会解码为 ``RulePredicate/unsupported(_:)``。
+    case listeningWeather
     case unsupported
 }
 
@@ -91,11 +98,12 @@ extension RulePredicate {
         case .addedWithinLastDays, .addedNotWithinLastDays, .addedBefore, .addedAfter: .addedDate
         case .playedWithinLastDays, .notPlayedWithinLastDays: .lastPlayed
         case .playCount: .playCount
+        case .playedInScene: .listeningWeather
         case .unsupported: .unsupported
         }
     }
 
-    /// 条件本身是否有效：文本规范化后非空、天数 ≥ 1、次数阈值 ≥ 0；``unsupported(_:)`` 无效。
+    /// 条件本身是否有效：文本规范化后非空、天数 ≥ 1、次数阈值 ≥ 0、收听时天气的次数 ≥ 1；``unsupported(_:)`` 无效。
     public var isValid: Bool {
         switch self {
         case .genre(_, let text), .artist(_, let text):
@@ -107,15 +115,23 @@ extension RulePredicate {
             true
         case .playCount(_, let threshold):
             threshold >= 0
+        case .playedInScene(_, let minimum):
+            minimum >= 1
         case .unsupported:
             false
         }
     }
 
     /// 对单首歌求值。批量求值请用 ``RuleEvaluator``（文本与日期只预处理一次）。
-    public func evaluate(_ track: RuleTrack, now: Date) -> RuleOutcome {
+    /// "收听时天气"条件用 `context` 里的收听次数（默认没有收听记录）。
+    public func evaluate(_ track: RuleTrack, now: Date, context: RuleEvaluationContext = .empty) -> RuleOutcome {
         var text = RuleTrackText(track)
-        return CompiledRulePredicate(self, now: now).outcome(for: track, text: &text)
+        return CompiledRulePredicate(self, now: now).outcome(for: track, text: &text, context: context)
+    }
+
+    /// "收听时天气"条件的说明，如"在雨天播放过不少于 5 次"（情境用 ``WeatherScene/phraseName``，如"寒冷天气"）。
+    public static func playedInSceneText(_ scene: WeatherScene, atLeast minimum: Int) -> String {
+        "在\(scene.phraseName)播放过不少于 \(minimum) 次"
     }
 }
 
@@ -129,6 +145,7 @@ struct CompiledRulePredicate: Sendable {
         case playedOnOrAfter(Date)
         case playedBefore(Date)
         case playCount(RuleComparison, Int)
+        case playedInScene(WeatherScene, atLeast: Int)
         case undeterminable
     }
 
@@ -149,11 +166,12 @@ struct CompiledRulePredicate: Sendable {
         case .playedWithinLastDays(let days): test = .playedOnOrAfter(Self.cutoff(days: days, now: now))
         case .notPlayedWithinLastDays(let days): test = .playedBefore(Self.cutoff(days: days, now: now))
         case .playCount(let comparison, let threshold): test = .playCount(comparison, threshold)
+        case .playedInScene(let scene, let minimum): test = .playedInScene(scene, atLeast: minimum)
         case .unsupported: test = .undeterminable
         }
     }
 
-    func outcome(for track: RuleTrack, text: inout RuleTrackText) -> RuleOutcome {
+    func outcome(for track: RuleTrack, text: inout RuleTrackText, context: RuleEvaluationContext = .empty) -> RuleOutcome {
         switch test {
         case .genre(let op, let needle):
             return Self.textOutcome(op, needle: needle, values: text.genres())
@@ -170,6 +188,8 @@ struct CompiledRulePredicate: Sendable {
             return Self.judge(track.lastPlayedDate) { $0 < bound }
         case .playCount(let comparison, let threshold):
             return Self.judge(track.playCount) { comparison.holds($0, threshold) }
+        case .playedInScene(let scene, let minimum):
+            return context.outcome(for: track.ref, playedIn: scene, atLeast: minimum)
         case .undeterminable:
             return .unknown
         }
