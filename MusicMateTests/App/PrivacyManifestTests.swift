@@ -48,6 +48,9 @@ struct PrivacyManifestTests {
         let listeningLog = PrivacyStatementItem.all.first { $0.id == "listeningLog" }
         #expect(listeningLog?.detail.contains("设置 > 收听日志与隐私 > 收听日志") == true)
         #expect(listeningLog?.detail.contains("默认关闭；首次启动时会询问你是否开启") == true)
+        // 1.4 第三批：天气回顾与智能歌单的“收听时天气”条件也只在本机读收听日志；同步只写入命中的歌曲。
+        #expect(listeningLog?.detail.contains("天气回顾和智能歌单的“收听时天气”条件也只在本机读取收听日志") == true)
+        #expect(listeningLog?.detail.contains("不包括收听记录") == true)
         let signals = PrivacyStatementItem.all.first { $0.id == "searchAndRecognitionHistory" }
         #expect(signals?.detail.contains("默认关闭") == true)
         #expect(signals?.detail.contains("只保存在本机") == true)

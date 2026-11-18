@@ -135,6 +135,12 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 <h3 id="zh-daily-weather">每日推荐页顶的天气说明是什么？</h3>
 <p>生成当天的每日推荐时，{{APP_NAME}} 会参考当天的逐小时预报，定出今天的主要天气情境（如雨天），在页顶用一行字说明今天的天气和推荐的侧重，旁边附 Apple 天气标识。每日推荐每天只生成一次，之后天气变了也不会重新生成。还没有设置天气位置或取不到预报时，不显示这行说明。</p>
 
+<h3 id="zh-weather-recap">天气回顾是什么？为什么显示还差几天？</h3>
+<p>在首页点天气卡片的空白处进入“天气与音乐”页，轻点“天气回顾”，可以看到本月各种天气情境下有收听的天数和播放次数、最常听的歌与艺人，以及“最热的那天你在听……”这类亮点（最热、最冷按收听时的冷热程度比较）。回顾根据收听日志统计：需要打开“记录收听日志”，并在 App 内“设置 &gt; 天气与通知 &gt; 位置”中设好位置，收听记录才会附上天气。本月至少有 5 天的收听记录带天气才会出现回顾，不够时显示还差几天。开始记录天气之前的旧记录没有天气，不计在内。天气回顾只在你的设备上统计，不上传，也不做分享图。</p>
+
+<h3 id="zh-smart-weather">智能歌单的“收听时天气”条件怎么用？什么是“未知”？</h3>
+<p>智能歌单属于 Pro。在智能歌单的编辑页添加条件“收听时天气”，选一种天气情境和次数，例如“在雨天播放过不少于 3 次”，就能挑出你常在这种天气下听的歌。次数按收听日志统计：最近 365 天里，每条收听记录算一次，跳过的也算。开始记录天气之前的旧记录，以及当时没有天气数据的记录，不知道是什么天气：一首歌要算上这些记录才可能够次数时，会单独列为“未知”，注明“收听记录缺少天气”，不当作 0 次，也不算命中。这个条件需要打开“记录收听日志”，没开时不会命中任何歌，编辑页会提示你打开。同步到 Apple Music 时，和其他条件一样写入的是当时的结果，之后的收听不会自动改动已同步的歌单。</p>
+
 <h3 id="zh-subscription">为什么曲库里的歌曲显示“需订阅”？</h3>
 <p>Apple Music 曲库中的歌曲需要有效的 Apple Music 订阅才能播放。没有订阅时，你仍然可以播放资料库中已购买或已同步到设备的歌曲；轻点“需订阅”会打开 Apple 官方的订阅页面。</p>
 <p>如果你已经订阅却仍看到“需订阅”：请确认“音乐”App 登录的是同一个 Apple 账户、订阅仍在有效期内，然后完全退出并重新打开 {{APP_NAME}}。仍有问题时，可在“设置 &gt; 帮助 &gt; 诊断信息”查看 App 读到的订阅状态，并按<a href="#zh-import-failed">下文的方法</a>导出诊断日志发给我们。</p>
@@ -261,6 +267,12 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);color:v
 
 <h3 id="en-daily-weather">What is the weather line at the top of Daily Picks?</h3>
 <p>When it generates the day’s Daily Picks, {{APP_NAME}} uses the day’s hourly forecast to set the day’s main weather scene (such as rainy) and explains in one line at the top of the page what the weather is and what the picks lean toward, next to the Apple Weather trademark. Daily Picks is generated only once a day, so it isn’t regenerated if the weather changes later. The line isn’t shown if no weather location is set or the forecast isn’t available.</p>
+
+<h3 id="en-weather-recap">What is Weather Recap, and why does it say more days are needed?</h3>
+<p>On the Home screen, tap an empty area of the weather card to open the “Weather &amp; Music” (天气与音乐) page, then tap “Weather Recap” (天气回顾). For the current month, it shows how many days you listened and how many plays there were in each weather scene, your most-played songs and artists, and highlights such as “On the hottest day, you were listening to…” (the hottest and coldest days are compared by how warm or cold it was when you listened). The recap is built from the Listening Log: turn on “Record Listening Log”, and set a location in the App’s Settings &gt; Weather &amp; Notifications &gt; Location so that your listening records include the weather. The recap appears once at least 5 days this month have listening records with weather; until then, it shows how many more days are needed. Older records from before the App started recording the weather don’t count. Weather Recap is computed only on your device; it is never uploaded, and there’s no shareable image.</p>
+
+<h3 id="en-smart-weather">How do I use the “Weather When Played” condition in Smart Playlists, and what does “Unknown” mean?</h3>
+<p>Smart Playlists (智能歌单) are part of Pro. In a smart playlist’s editor, add the “Weather When Played” (收听时天气) condition and choose a weather scene and a number of plays, for example “played in rainy weather at least 3 times” (在雨天播放过不少于 3 次), to pick out the songs you often listen to in that kind of weather. Plays are counted from the Listening Log over the most recent 365 days: every listening record counts once, including skipped songs. For older records from before the App started recording the weather, and for records made when no weather was available, the weather isn’t known. If a song could reach the number only by counting those records, it is listed separately as “Unknown” (未知) and marked “Listening records missing weather” (收听记录缺少天气); it isn’t treated as 0 plays, and it isn’t counted as a match either. The condition needs “Record Listening Log” to be on; while it’s off, the condition matches no songs, and the editor reminds you to turn it on. As with other conditions, syncing to Apple Music writes the results as they are at that moment; later listening doesn’t change the synced playlist automatically.</p>
 
 <h3 id="en-subscription">Why do catalog songs say “Subscription Required”?</h3>
 <p>Songs from the Apple Music catalog can be played only with an active Apple Music subscription. Without one, you can still play songs in your library that you’ve purchased or synced to your device. Tapping the label opens Apple’s official subscription page.</p>
