@@ -1,12 +1,21 @@
+import AppIntents
 import SwiftUI
 
 @main
 struct MusicMateApp: App {
-    /// 依赖容器只创建一次。
-    @State private var appEnvironment = AppEnvironment.live()
+    /// 依赖容器只创建一次（`init` 里）。
+    @State private var appEnvironment: AppEnvironment
     /// 启动时设通知中心代理、注册天气通知的类别（冷启动时点通知也收得到）。
     @UIApplicationDelegateAdaptor(MusicMateAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let environment = AppEnvironment.live()
+        _appEnvironment = State(initialValue: environment)
+        // Siri / 快捷指令的天气意图（FR-WX-14，Features/Weather/WeatherIntents.swift）经 `@Dependency` 取同一个容器。
+        // 系统为意图启动 App（含不打开 App 的“现在的天气适合听什么”）时先跑这里，再执行意图。
+        AppDependencyManager.shared.add(dependency: environment)
+    }
 
     var body: some Scene {
         WindowGroup {

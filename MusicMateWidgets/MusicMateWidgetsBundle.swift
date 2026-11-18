@@ -9,12 +9,16 @@ import WidgetKit
 struct MusicMateWidgetsBundle: WidgetBundle {
     var body: some Widget {
         WeatherMusicWidget()
+        // 控制中心按钮（FR-WX-14）。
+        WeatherPlayControl()
     }
 }
 
-/// 小组件种类（`StaticConfiguration(kind:)`）。系统按它认出用户已添加的小组件，发布后不要改；
-/// App 按种类刷新（`WidgetCenter.shared.reloadTimelines(ofKind:)`）时要用同一个字符串。
+/// 小组件种类（`StaticConfiguration(kind:)` / `StaticControlConfiguration(kind:)`）。系统按它认出用户已添加的小组件、控制，
+/// 发布后不要改；App 按种类刷新（`WidgetCenter.shared.reloadTimelines(ofKind:)`）时要用同一个字符串。
 enum MusicMateWidgetKind {
     /// 天气与音乐。
     static let weatherMusic = "WeatherMusic"
+    /// 控制中心按钮“播放适合天气的歌”。
+    static let weatherPlayControl = "WeatherPlayControl"
 }
