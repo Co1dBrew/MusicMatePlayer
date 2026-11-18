@@ -58,6 +58,8 @@ final class CurrentLocationCoordinateSource: WeatherCoordinateSource {
         self.timeout = timeout
     }
 
+    var isAuthorized: Bool { client.authorization == .authorized }
+
     func currentCoordinate(requestingAuthorization: Bool) async -> WeatherCoordinateResult {
         var authorization = client.authorization
         if authorization == .notDetermined, requestingAuthorization {

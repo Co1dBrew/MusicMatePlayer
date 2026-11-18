@@ -326,6 +326,7 @@ final class FakeWeatherBackgroundRefresh: WeatherBackgroundRefreshScheduling {
 @MainActor
 private final class ReminderTestCoordinateSource: WeatherCoordinateSource {
     var calls = 0
+    var isAuthorized = true
 
     func currentCoordinate(requestingAuthorization: Bool) async -> WeatherCoordinateResult {
         calls += 1

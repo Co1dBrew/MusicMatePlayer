@@ -75,6 +75,9 @@ final class WeatherStore {
     /// ``state`` 或 ``attribution`` 变了时调用（取到新天气、变成不可用、位置清空 / 换位置、换数据来源、取到来源标识）：
     /// `AppEnvironment` 用它把天气发布给小组件（`WeatherWidgetPublisher`，FR-WX-13）。同步调用，不要在里面改天气。
     @ObservationIgnored var onWeatherChange: (() -> Void)?
+    /// ``settings`` 改了、存下之后调用（位置、推荐参考天气、天气提醒设置，含 iCloud 同步写回引起的）：设置同步
+    /// （`SettingsSyncField.weather`）据此差分。同步调用，不要在里面改设置。
+    @ObservationIgnored var onSettingsChange: (@MainActor () -> Void)?
     /// 本月请求次数的记录（读次数用 ``monthlyRequestCount``）。
     private(set) var requestUsage: WeatherRequestUsage
     /// 最近一次请求失败的错误码（取到快照后清空），诊断用。
@@ -538,5 +541,6 @@ final class WeatherStore {
         } catch {
             log.error(.weather, "settings save failed: \(AppLog.code(of: error))")
         }
+        onSettingsChange?()
     }
 }

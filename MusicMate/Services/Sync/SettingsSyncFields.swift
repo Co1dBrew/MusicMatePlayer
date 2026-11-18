@@ -13,6 +13,21 @@ extension SettingsSyncField {
         static let weatherBackgroundEffects = "appearance.weatherBackgroundEffects"
         static let iconFollowsTheme = "appearance.iconFollowsTheme"
         static let favoritesPlaylistID = "localPlaylists.favoritesPlaylistID"
+        static let weatherLocation = "weather.location"
+        static let weatherRecommendation = "weather.recommendationUsesWeather"
+        static let weatherMorningTime = "weather.reminders.morningTime"
+        static let weatherDailyLimit = "weather.reminders.dailyLimit"
+        static let weatherQuietHours = "weather.reminders.quietHours"
+
+        /// 天气提醒四类各自的开关。
+        static func weatherReminder(_ kind: WeatherReminderKind) -> String {
+            switch kind {
+            case .precipitation: "weather.reminders.precipitation"
+            case .weatherChange: "weather.reminders.weatherChange"
+            case .sunset: "weather.reminders.sunset"
+            case .morningGreeting: "weather.reminders.morningGreeting"
+            }
+        }
     }
 
     /// 个性化两个开关（偏好 `AppPreferences.listeningLogEnabled`、`recommendationSignalsEnabled`）；首启引导、各种邀请标记等
@@ -97,4 +112,129 @@ extension SettingsSyncField {
             retriesPendingWrite: true
         )
     }
+
+    /// 天气（`WeatherStore.settings`，来源 `WeatherStore.onSettingsChange`）：位置、推荐参考天气、天气提醒（四类开关、早晨时间、
+    /// 每日上限、免打扰时段各一个字段）。上次手选的城市、最近定位的坐标、提醒的同意说明都是本机的，不同步。
+    /// - 位置：手选城市（名称 + 坐标）或“使用当前位置”（值见 ``weatherLocationValue(_:)``）。写回后刷新天气、重排提醒（同城市选择
+    ///   与设置页）。“使用当前位置”只在本机已有定位权限时切换，没有就保持本机原位置、不弹授权框；“未设置”（默认值，或定位失败
+    ///   退回）不是用户的选择，不写回。
+    /// - 提醒：写回经 `WeatherReminderScheduler.updateSettings`（预约 / 取消后台刷新并重排）；不弹同意说明、不申请通知权限，
+    ///   本机没有通知权限时只是排不出提醒（设置页照常显示系统状态）。设置当场写入（适配器写完马上读回比较），重排随后完成。
+    static func weather(_ weather: WeatherStore, reminders: WeatherReminderScheduler) -> [SettingsSyncField] {
+        let source = SettingsSyncSource(id: "weather") { weather.onSettingsChange = $0 }
+        func reminderField(
+            _ key: String,
+            read: @escaping @MainActor (WeatherReminderSettings) -> SyncValue,
+            update: @escaping @MainActor (inout WeatherReminderSettings, SyncValue) -> Bool
+        ) -> SettingsSyncField {
+            SettingsSyncField(
+                key: key,
+                source: source,
+                read: { read(weather.settings.reminders) },
+                write: { value in
+                    var settings = weather.settings.reminders
+                    guard update(&settings, value) else { return }
+                    // 立即开始：写入设置这一段在返回前完成，重排接着在后面做。
+                    Task.immediate { [settings] in await reminders.updateSettings(settings) }
+                }
+            )
+        }
+        let toggles = WeatherReminderKind.allCases.map { kind in
+            reminderField(Key.weatherReminder(kind), read: { .bool($0.isEnabled(kind)) }) { settings, value in
+                guard let enabled = value.boolValue else { return false }
+                settings.setEnabled(enabled, for: kind)
+                return true
+            }
+        }
+        let location = SettingsSyncField(
+            key: Key.weatherLocation,
+            source: source,
+            read: { weatherLocationValue(weather.settings.location) },
+            write: { value in
+                guard let location = weatherLocation(from: value) else { return }
+                switch location {
+                case .none:
+                    return
+                case .currentLocation:
+                    guard weather.coordinateSource?.isAuthorized == true else { return }
+                case .manual:
+                    break
+                }
+                weather.setLocation(location)
+                Task {
+                    await weather.refresh()
+                    await reminders.reschedule()
+                }
+            }
+        )
+        let recommendation = SettingsSyncField(
+            key: Key.weatherRecommendation,
+            source: source,
+            read: { .bool(weather.settings.recommendationUsesWeather) },
+            write: { value in
+                guard let enabled = value.boolValue else { return }
+                weather.setRecommendationUsesWeather(enabled)
+            }
+        )
+        return [location, recommendation] + toggles + [
+            reminderField(Key.weatherMorningTime, read: { .int($0.morningTime.minutesSinceMidnight) }) { settings, value in
+                guard let minutes = value.intValue else { return false }
+                settings.morningTime = timeOfDay(minutes)
+                return true
+            },
+            reminderField(Key.weatherDailyLimit, read: { .int($0.dailyLimit) }) { settings, value in
+                guard let limit = value.intValue else { return false }
+                settings.dailyLimit = limit
+                return true
+            },
+            reminderField(Key.weatherQuietHours, read: { .string(quietHoursText($0)) }) { settings, value in
+                let parts = value.stringValue?.split(separator: "-").compactMap { Int($0) } ?? []
+                guard parts.count == 2 else { return false }
+                settings.quietHoursStart = timeOfDay(parts[0])
+                settings.quietHoursEnd = timeOfDay(parts[1])
+                return true
+            },
+        ]
+    }
+
+    /// 天气位置在设置记录里的值：JSON（键名排序，同一位置编出的字节相同）`{"mode": "manual" | "currentLocation" | "none", "city": …}`，
+    /// 城市沿用 `WeatherLocation` 的编码（名称与经纬度）。
+    static func weatherLocationValue(_ location: WeatherLocationSetting) -> SyncValue {
+        let payload = switch location {
+        case .none: WeatherLocationPayload(mode: "none", city: nil)
+        case let .manual(city): WeatherLocationPayload(mode: "manual", city: city)
+        case .currentLocation: WeatherLocationPayload(mode: "currentLocation", city: nil)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return .data((try? encoder.encode(payload)) ?? Data())
+    }
+
+    /// ``weatherLocationValue(_:)`` 的反向；认不出的值为 nil（不写回）。
+    static func weatherLocation(from value: SyncValue) -> WeatherLocationSetting? {
+        guard case let .data(data) = value,
+              let payload = try? JSONDecoder().decode(WeatherLocationPayload.self, from: data) else { return nil }
+        switch payload.mode {
+        case "none": return WeatherLocationSetting.none
+        case "manual": return payload.city.map(WeatherLocationSetting.manual)
+        case "currentLocation": return .currentLocation
+        default: return nil
+        }
+    }
+
+    /// 从午夜起的分钟数 → 时刻（超出范围的收进有效范围）。
+    private static func timeOfDay(_ minutes: Int) -> WeatherReminderTimeOfDay {
+        WeatherReminderTimeOfDay(hour: minutes / 60, minute: minutes % 60)
+    }
+
+    /// 免打扰时段：“开始-结束”，各为从午夜起的分钟数。
+    private static func quietHoursText(_ settings: WeatherReminderSettings) -> String {
+        "\(settings.quietHoursStart.minutesSinceMidnight)-\(settings.quietHoursEnd.minutesSinceMidnight)"
+    }
+}
+
+/// 天气位置在设置记录里的 JSON（``SettingsSyncField/weatherLocationValue(_:)``）。
+private nonisolated struct WeatherLocationPayload: Codable {
+    var mode: String
+    var city: WeatherLocation?
 }

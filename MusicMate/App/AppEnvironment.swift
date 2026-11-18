@@ -240,6 +240,8 @@ final class AppEnvironment {
         self.listening = listening
         // 收听日志（含天气字段）：每月一条记录 + 全局清除时间；清除在所有设备生效，本机修剪不算删除。
         sync.register(ListeningSyncAdapter(recorder: listening, fileStore: store))
+        // “猜你喜欢”与天气情境连续播放的跨会话记忆：每个作用域一条记录，整条以最后写入为准；清除收听日志写墓碑。
+        sync.register(GuessYouLikeMemorySyncAdapter(store: store, log: log))
         let themes = ThemeStore(store: store, log: log)
         // 紧接着同步已导入主题：启动时选中的导入主题靠它恢复（在此之前按默认主题渲染）。
         // 主题库不可用时不同步，保留用户的选择。
@@ -254,12 +256,13 @@ final class AppEnvironment {
         self.themes = themes
         self.entitlements = entitlements
         self.icons = icons
-        // 设置（一条记录，按字段 LWW）：个性化两个开关、外观、快速收藏歌单。首次开启时云端已有的设置胜出；
+        // 设置（一条记录，按字段 LWW）：个性化两个开关、外观、快速收藏歌单、天气（位置、推荐参考天气、提醒）。首次开启时云端已有的设置胜出；
         // 写回走设置页的同一路径，本机没有或锁定的主题保持原主题。
         sync.register(SettingsSyncAdapter(
             fields: SettingsSyncField.personalization(listening: listening, personalization: personalization)
                 + SettingsSyncField.appearance(themes: themes, icons: icons) { [weak entitlements] in entitlements?.isPro ?? false }
-                + [SettingsSyncField.favoritesPlaylist(localPlaylists)],
+                + [SettingsSyncField.favoritesPlaylist(localPlaylists)]
+                + SettingsSyncField.weather(weather, reminders: weatherReminders),
             store: store,
             log: log
         ))

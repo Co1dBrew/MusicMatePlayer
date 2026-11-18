@@ -184,12 +184,12 @@ final class ListeningRecorder {
     }
 
     /// 别的设备清除了收听日志：删掉开始时间早于 `date` 的事件（排在已排队的写入之后），加 `changeToken`；
-    /// 与本机清除一样，成功后一并删除每日推荐缓存与“猜你喜欢”的跨会话记忆。
+    /// 与本机清除一样，成功后一并删除每日推荐缓存与“猜你喜欢”的跨会话记忆（带上清除时间，iCloud 同步据此只删早于它的记忆）。
     func applySyncedClear(before date: Date) {
         guard let logStore else { return }
         enqueueSyncWrite("apply synced clear", afterSuccess: { [store, log] in
             DailyRecommendationsCache.discard(in: store, log: log)
-            GuessYouLikeMemoryStore.discard(in: store, log: log)
+            GuessYouLikeMemoryStore.discard(in: store, log: log, before: date)
         }) {
             try await logStore.removeEvents(before: date)
             return true

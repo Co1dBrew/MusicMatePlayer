@@ -10,6 +10,8 @@ import MusicMateCore
 /// - 写：每交出一首，提供者把本次实际交出的歌并入建会话时读到的记忆后整份保存。功能状态（与每日推荐的缓存同类）：写入时排除备份，
 ///   不受“记录收听日志”“记录搜索与识曲记录”开关影响。
 /// - 清：清除收听日志成功后由 `ListeningRecorder.clearAll()` 调 `discard(in:log:)`，删除全部作用域；清除搜索 / 识曲记录不清它。
+///   别的设备传来的清除（`ListeningRecorder.applySyncedClear`）同样删除，并带上那次清除的时间。
+/// - 通知：`save` 成功、`discard` 之后发 ``didChangeNotification``（iCloud 同步，`GuessYouLikeMemorySyncAdapter`）。
 /// - 日志只记错误码。
 struct GuessYouLikeMemoryStore {
     /// 记忆的作用域：“猜你喜欢”一份，每个天气情境各一份。
@@ -38,6 +40,15 @@ struct GuessYouLikeMemoryStore {
     let log: AppLog?
     let scope: Scope
 
+    /// 记忆变了：`save` 成功、`discard` 之后在调用的线程（主线程）上同步发出，`object` 为 nil。`userInfo`：``directoryKey``
+    /// 存放目录（`URL`，区分不同的 store）；`save` 带 ``savedScopeKey``（作用域的存放键，`String`）；`discard` 带 ``discardedKey``
+    /// （`true`），别的设备传来的清除再带 ``discardedBeforeKey``（那次清除的时间）。
+    nonisolated static let didChangeNotification = Notification.Name("MusicMate.guessYouLikeMemoryDidChange")
+    nonisolated static let directoryKey = "directory"
+    nonisolated static let savedScopeKey = "savedScope"
+    nonisolated static let discardedKey = "discarded"
+    nonisolated static let discardedBeforeKey = "discardedBefore"
+
     init(store: JSONFileStore, log: AppLog?, scope: Scope = .guessYouLike) {
         self.store = store
         self.log = log
@@ -57,6 +68,7 @@ struct GuessYouLikeMemoryStore {
     func save(_ memory: PersonalStreamMemory) -> Bool {
         do {
             try store.save(memory, forKey: scope.storeKey, excludedFromBackup: true)
+            Self.postChange(in: store, [Self.savedScopeKey: scope.storeKey.rawValue])
             return true
         } catch {
             log?.error(.store, "guessYouLikeMemory save failed: \(AppLog.code(of: error))")
@@ -65,7 +77,8 @@ struct GuessYouLikeMemoryStore {
     }
 
     /// 删除全部作用域的记忆（清除收听日志时调用；没有文件的不算失败）。删除失败只记日志，不影响清除记录本身的结果。
-    static func discard(in store: JSONFileStore, log: AppLog) {
+    /// `date`：别的设备传来的清除的时间（iCloud 同步据此只删早于它写入的记忆）；本机清除为 nil。
+    static func discard(in store: JSONFileStore, log: AppLog, before date: Date? = nil) {
         for scope in Scope.all {
             do {
                 try store.remove(forKey: scope.storeKey)
@@ -73,6 +86,15 @@ struct GuessYouLikeMemoryStore {
                 log.error(.store, "guessYouLikeMemory discard failed: \(AppLog.code(of: error))")
             }
         }
+        var info: [String: Any] = [discardedKey: true]
+        if let date { info[discardedBeforeKey] = date }
+        postChange(in: store, info)
+    }
+
+    private static func postChange(in store: JSONFileStore, _ info: [String: Any]) {
+        var userInfo = info
+        userInfo[directoryKey] = store.directory
+        NotificationCenter.default.post(name: didChangeNotification, object: nil, userInfo: userInfo)
     }
 }
 

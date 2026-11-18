@@ -121,6 +121,8 @@ protocol WeatherCoordinateSource: AnyObject {
     /// 定位一次，返回粗略坐标或失败原因。`requestingAuthorization` 为 true（用户点了“使用当前位置”）且还没决定过权限时
     /// 先申请；为 false（自动刷新）时不弹授权框，按 `.notDetermined` 失败。
     func currentCoordinate(requestingAuthorization: Bool) async -> WeatherCoordinateResult
+    /// 本机是否已有定位权限（只读，不弹授权框）：iCloud 同步写回“使用当前位置”前判断（`SettingsSyncField.weather`）。
+    var isAuthorized: Bool { get }
 }
 
 /// 本月 WeatherKit 请求次数（R15 配额，`StoreKey.weatherRequestUsage`）：按公历年月计，换月从 0 开始。
