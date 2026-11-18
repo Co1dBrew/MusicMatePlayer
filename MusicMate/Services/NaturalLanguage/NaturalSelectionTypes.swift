@@ -12,9 +12,10 @@ protocol SelectionDraftGenerating: AnyObject {
     /// 当前能否使用。每次读取都重新判断（用户可能刚开启 Apple 智能，模型可能刚下载完）。
     var availability: NaturalSelectionAvailability { get }
 
-    /// 生成草稿。`text` 已去掉首尾空白、长度已检查；`genreHints` 是资料库里的流派名（可为空），提示模型原样使用。
-    /// 抛出的错误由调用方经 ``NaturalSelectionError/map(_:)`` 归类。
-    func generate(from text: String, genreHints: [String]) async throws -> SelectionDraft
+    /// 生成草稿。`text` 已去掉首尾空白、长度已检查；`genreHints` 是资料库里的流派名（可为空），提示模型原样使用；
+    /// `weatherContext` 是描述里提到天气且有当前天气时的天气上下文（如“当前天气：雨天；体感：冷；现在是夜晚。”，FR-WX-06），
+    /// 其余时候为 nil（提示与不看天气时完全相同）。抛出的错误由调用方经 ``NaturalSelectionError/map(_:)`` 归类。
+    func generate(from text: String, genreHints: [String], weatherContext: String?) async throws -> SelectionDraft
 
     /// 预热（打开输入界面时调用）：提前载入模型，缩短第一次生成的等待。默认什么都不做（模拟模型、测试替身）。
     func prewarm()
@@ -22,6 +23,60 @@ protocol SelectionDraftGenerating: AnyObject {
 
 extension SelectionDraftGenerating {
     func prewarm() {}
+}
+
+// MARK: - 天气（FR-WX-06）
+
+/// 自然语言选曲参考的当前天气：情境、温度带、昼夜给模型做上下文；类别与温度给审核页的说明（“已参考当前天气：小雨 14°”）。
+nonisolated struct NaturalSelectionCurrentWeather: Hashable, Sendable {
+    var scene: WeatherScene
+    var temperatureBand: TemperatureBand
+    var isDaylight: Bool
+    var category: WeatherCategory
+    /// 当前温度（摄氏度；审核说明按系统温度单位显示）。
+    var temperature: Double
+
+    /// 交给模型的上下文（Core `NaturalSelectionWeather.promptContext`）：只有情境、温度带、昼夜，不含地点与具体数值。
+    var promptContext: String {
+        NaturalSelectionWeather.promptContext(scene: scene, temperatureBand: temperatureBand, isDaylight: isDaylight)
+    }
+}
+
+/// 生成时读到的天气（``NaturalSelectionService`` 的 `weatherSource`；只在描述里有天气说法时才读）。
+nonisolated enum NaturalSelectionWeatherStatus: Hashable, Sendable {
+    case available(NaturalSelectionCurrentWeather)
+    /// 还没有设置天气位置。
+    case noLocation
+    /// 设了位置，但暂时取不到（还在加载、离线、请求或定位失败）。
+    case unavailable
+}
+
+extension NaturalSelectionWeatherStatus {
+    /// 从 `WeatherStore` 取：有当前天气（含此刻的情境）→ available；位置未设置或状态为“没有位置” → noLocation；其余 → unavailable。
+    /// 不看“推荐参考天气”开关：天气是用户自己在描述里提到的（与首页卡片的情境播放一样）。
+    @MainActor init(_ weather: WeatherStore) {
+        if let current = weather.current, let scene = weather.currentScene {
+            self = .available(NaturalSelectionCurrentWeather(
+                scene: scene,
+                temperatureBand: current.temperatureBand,
+                isDaylight: current.isDaylight,
+                category: current.category,
+                temperature: current.temperature
+            ))
+            return
+        }
+        switch (weather.settings.location, weather.state) {
+        case (.none, _), (_, .unavailable(.noLocation)): self = .noLocation
+        default: self = .unavailable
+        }
+    }
+}
+
+/// ``NaturalSelectionService/interpret(_:)`` 的结果：校验后的选曲 + 参考了的当前天气。
+nonisolated struct NaturalSelectionResult: Hashable, Sendable {
+    let selection: ValidatedSelection
+    /// 参考了的当前天气（审核页显示“已参考当前天气：小雨 14°”）；没参考天气时为 nil。
+    var weather: NaturalSelectionCurrentWeather? = nil
 }
 
 // MARK: - 可用性
@@ -97,6 +152,9 @@ nonisolated enum NaturalSelectionError: Error, Hashable, Sendable, LocalizedErro
     case cancelled
     /// 其他错误（`code` 为错误码）。
     case unknown(code: String)
+    /// 描述说的是“现在的天气”这类当前天气，但没有天气数据（FR-WX-06，不调用模型）：`noLocation` 为 true 时是还没有设置
+    /// 天气位置（失败页给“设置天气位置”），否则是设了位置但暂时取不到。“下雨天”这类字面说法没有天气时照常生成，不抛它。
+    case weatherUnavailable(noLocation: Bool)
 
     var message: String {
         switch self {
@@ -110,16 +168,20 @@ nonisolated enum NaturalSelectionError: Error, Hashable, Sendable, LocalizedErro
         case .notUnderstood: "没能理解这段描述，请换一种说法再试。"
         case .cancelled: "已取消。"
         case .unknown(let code): "出了点问题，请稍后再试（错误码：\(code)）。"
+        case .weatherUnavailable(noLocation: true): "还没有设置天气位置。设置后就能按现在的天气选曲，也可以换个说法，比如“下雨天听的歌”。"
+        case .weatherUnavailable(noLocation: false): "暂时取不到天气，可以换个说法，比如“下雨天听的歌”。"
         }
     }
 
     var errorDescription: String? { message }
 
-    /// 错误码：来源错误的类别（如 `guardrailViolation`、`rateLimited`）、不可用原因或未知错误的 `<domain>#<code>`；其余为 nil。
+    /// 错误码：来源错误的类别（如 `guardrailViolation`、`rateLimited`）、不可用原因、未知错误的 `<domain>#<code>`
+    /// 或缺天气的原因（`noLocation` / `unavailable`）；其余为 nil。
     var code: String? {
         switch self {
         case .contentNotAllowed(let code), .busy(let code), .notUnderstood(let code), .unknown(let code): code
         case .unavailable(let availability): availability.rawValue
+        case .weatherUnavailable(let noLocation): noLocation ? "noLocation" : "unavailable"
         case .emptyInput, .inputTooLong, .unsupportedLanguage, .descriptionTooLong, .cancelled: nil
         }
     }
@@ -137,6 +199,7 @@ nonisolated enum NaturalSelectionError: Error, Hashable, Sendable, LocalizedErro
         case .notUnderstood: "notUnderstood"
         case .cancelled: "cancelled"
         case .unknown: "unknown"
+        case .weatherUnavailable: "weatherUnavailable"
         }
         return code.map { "\(name):\($0)" } ?? name
     }

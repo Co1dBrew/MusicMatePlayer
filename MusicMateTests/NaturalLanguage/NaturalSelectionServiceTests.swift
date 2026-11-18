@@ -4,15 +4,26 @@ import MusicMateCore
 import Testing
 @testable import MusicMate
 
-/// 可控的生成器：记录调用，返回预设结果。
+/// 可控的生成器：记录调用（含天气上下文与据此拼出的提示），返回预设结果。
 @MainActor
 final class StubSelectionGenerator: SelectionDraftGenerating {
+    struct Call {
+        var text: String
+        var genreHints: [String]
+        var weatherContext: String?
+        /// 真实生成器会交给模型的那段提示（`NaturalSelectionPrompt.prompt`）。
+        var prompt: String
+    }
+
     var availability: NaturalSelectionAvailability = .available
     var result: Result<SelectionDraft, any Error> = .success(SelectionDraft())
-    private(set) var calls: [(text: String, genreHints: [String])] = []
+    private(set) var calls: [Call] = []
 
-    func generate(from text: String, genreHints: [String]) async throws -> SelectionDraft {
-        calls.append((text, genreHints))
+    func generate(from text: String, genreHints: [String], weatherContext: String?) async throws -> SelectionDraft {
+        calls.append(Call(
+            text: text, genreHints: genreHints, weatherContext: weatherContext,
+            prompt: NaturalSelectionPrompt.prompt(for: text, genreHints: genreHints, weatherContext: weatherContext)
+        ))
         return try result.get()
     }
 }
@@ -86,7 +97,7 @@ struct NaturalSelectionServiceTests {
         let text = String(repeating: "歌", count: NaturalSelectionService.maxInputLength)
         let result = try await makeService().interpret("  \(text)\n")
         #expect(generator.calls.map { $0.text } == [text])
-        #expect(result.searchTerms == ["lofi"])
+        #expect(result.selection.searchTerms == ["lofi"])
     }
 
     @Test func unavailableModelThrowsWithoutGenerating() async {
@@ -112,16 +123,16 @@ struct NaturalSelectionServiceTests {
             targetCount: 20
         ))
         let result = try await makeService().interpret("适合深夜写代码的歌")
-        #expect(result.summary == "深夜写代码")
-        #expect(result.predicates == [
+        #expect(result.selection.summary == "深夜写代码")
+        #expect(result.selection.predicates == [
             .genre(.contains, "Electronic"),
             .artist(.notEquals, "某艺人"),
             .notPlayedWithinLastDays(SelectionDraftValidator.dayRange.upperBound),
         ])
-        #expect(result.searchTerms == ["lofi"])
-        #expect(result.targetCount == 20)
+        #expect(result.selection.searchTerms == ["lofi"])
+        #expect(result.selection.targetCount == 20)
         // 天数钳制、无法识别的类型、含网址的搜索词各一条说明。
-        #expect(result.notes.count == 3)
+        #expect(result.selection.notes.count == 3)
     }
 
     @Test func passesOnlySanitizedCachedGenres() async throws {
@@ -156,9 +167,22 @@ struct NaturalSelectionServiceTests {
         _ = try await service.interpret("想听\(secret)")
         generator.result = .failure(URLError(.timedOut))
         _ = try? await service.interpret("想听\(secret)")
+
+        // 带天气的路径（FR-WX-06）：日志只多记“是否带天气上下文”，“现在的天气”取不到天气时只记错误码；天气上下文也不记。
+        let weather = StubWeatherSource(.available(try NaturalSelectionWeatherTests.lightRain()))
+        let weatherService = NaturalSelectionService(generator: generator, log: log, weatherSource: { weather.read() })
+        generator.result = .success(SelectionDraft(summary: secret, searchTerms: [secret]))
+        _ = try await weatherService.interpret("适合现在的天气听的\(secret)")
+        #expect(generator.calls.last?.weatherContext != nil)
+        weather.status = .noLocation
+        _ = try? await weatherService.interpret("适合现在的天气听的\(secret)")
+
         let messages = log.entries().map(\.message)
-        #expect(messages.count >= 4)
-        #expect(messages.allSatisfy { !$0.contains(secret) })
+        #expect(messages.count >= 7)
+        #expect(messages.allSatisfy { !$0.contains(secret) && !$0.contains("天气") })
+        #expect(messages.contains { $0.contains("weather context: no") })
+        #expect(messages.contains { $0.contains("weather context: yes") })
+        #expect(messages.contains { $0.contains("weatherUnavailable:noLocation") })
     }
 }
 
@@ -198,7 +222,7 @@ struct MockSelectionGeneratorTests {
         #expect(draft.searchTerms == MockSelectionGenerator.nostalgiaSearchTerms)
 
         let service = NaturalSelectionService(generator: MockSelectionGenerator(delay: .zero), log: AppLog())
-        let selection = try await service.interpret(text)
+        let selection = try await service.interpret(text).selection
         let review = NaturalSelectionReview(selection: selection)
         #expect(review.canPickFromLibrary && review.canSearch && review.canSaveAsRule)
     }
@@ -222,7 +246,7 @@ struct MockSelectionGeneratorTests {
         let mock = MockSelectionGenerator(delay: .zero)
         mock.availability = .modelNotReady
         await #expect(throws: NaturalSelectionError.unavailable(.modelNotReady)) {
-            try await mock.generate(from: "专注", genreHints: [])
+            try await mock.generate(from: "专注", genreHints: [], weatherContext: nil)
         }
         mock.availability = .available
         mock.failNextRequest(with: LanguageModelSession.GenerationError.rateLimited(.init(debugDescription: "test")))
@@ -231,8 +255,8 @@ struct MockSelectionGeneratorTests {
             try await service.interpret("专注")
         }
         let result = try await service.interpret("专注")
-        #expect(result.predicates == [.genre(.contains, "Ambient")])
-        #expect(result.searchTerms == ["lofi", "chillhop"])
+        #expect(result.selection.predicates == [.genre(.contains, "Ambient")])
+        #expect(result.selection.searchTerms == ["lofi", "chillhop"])
         #expect(mock.requestCount == 3)
         #expect(mock.lastGenreHints == ["Ambient"])
     }

@@ -34,11 +34,11 @@ final class FoundationModelsSelectionGenerator: SelectionDraftGenerating {
         preparedSession = session
     }
 
-    func generate(from text: String, genreHints: [String]) async throws -> SelectionDraft {
+    func generate(from text: String, genreHints: [String], weatherContext: String?) async throws -> SelectionDraft {
         let session = preparedSession ?? makeSession()
         preparedSession = nil
         let response = try await session.respond(
-            to: NaturalSelectionPrompt.prompt(for: text, genreHints: genreHints),
+            to: NaturalSelectionPrompt.prompt(for: text, genreHints: genreHints, weatherContext: weatherContext),
             generating: GeneratedSelection.self,
             includeSchemaInPrompt: true,
             options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: Self.maximumResponseTokens)

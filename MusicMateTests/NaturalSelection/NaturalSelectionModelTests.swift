@@ -9,7 +9,7 @@ import Testing
 private final class SuspendingSelectionGenerator: SelectionDraftGenerating {
     var availability: NaturalSelectionAvailability = .available
 
-    func generate(from text: String, genreHints: [String]) async throws -> SelectionDraft {
+    func generate(from text: String, genreHints: [String], weatherContext: String?) async throws -> SelectionDraft {
         try await Task.sleep(for: .seconds(60))
         return SelectionDraft(summary: "晚到的结果", conditions: [], searchTerms: ["late"], targetCount: nil)
     }
@@ -21,7 +21,7 @@ private final class PrewarmCountingGenerator: SelectionDraftGenerating {
     var availability: NaturalSelectionAvailability = .available
     private(set) var prewarmCount = 0
 
-    func generate(from text: String, genreHints: [String]) async throws -> SelectionDraft {
+    func generate(from text: String, genreHints: [String], weatherContext: String?) async throws -> SelectionDraft {
         SelectionDraft()
     }
 

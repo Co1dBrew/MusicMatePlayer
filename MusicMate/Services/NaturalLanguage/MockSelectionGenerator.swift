@@ -36,7 +36,7 @@ final class MockSelectionGenerator: SelectionDraftGenerating {
         pendingFailure = error
     }
 
-    func generate(from text: String, genreHints: [String]) async throws -> SelectionDraft {
+    func generate(from text: String, genreHints: [String], weatherContext: String?) async throws -> SelectionDraft {
         requestCount += 1
         lastGenreHints = genreHints
         if delay > .zero {

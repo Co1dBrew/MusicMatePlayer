@@ -140,10 +140,6 @@ final class AppEnvironment {
         self.librarySnapshot = librarySnapshot
         let liveSelectionGenerator = FoundationModelsSelectionGenerator()
         self.liveSelectionGenerator = liveSelectionGenerator
-        // 流派候选只用已有的缓存快照（按出现次数从多到少），不为此触发拉取。
-        self.naturalSelection = NaturalSelectionService(generator: liveSelectionGenerator, log: log) { [weak librarySnapshot] in
-            librarySnapshot?.snapshot?.genresByCount ?? []
-        }
         let liveWeatherProvider = WeatherKitWeatherProvider()
         self.liveWeatherProvider = liveWeatherProvider
         // 单测宿主里不发天气请求（状态只来自本地缓存），也就不会定位或弹定位授权框（CLLocationManager 第一次定位时才创建）。
@@ -155,6 +151,17 @@ final class AppEnvironment {
             allowsRequests: !Self.isRunningUnitTests
         )
         self.weather = weather
+        // 流派候选只用已有的缓存快照（按出现次数从多到少），不为此触发拉取。
+        // 描述里有天气说法时才读当前天气（FR-WX-06）：是用户自己提到的，不看“推荐参考天气”开关。
+        self.naturalSelection = NaturalSelectionService(
+            generator: liveSelectionGenerator,
+            log: log,
+            genreSource: { [weak librarySnapshot] in librarySnapshot?.snapshot?.genresByCount ?? [] },
+            weatherSource: { [weak weather] in
+                guard let weather else { return .unavailable }
+                return NaturalSelectionWeatherStatus(weather)
+            }
+        )
         // 单测宿主里不碰通知中心与后台任务。
         let weatherReminders = WeatherReminderScheduler(
             weather: weather,

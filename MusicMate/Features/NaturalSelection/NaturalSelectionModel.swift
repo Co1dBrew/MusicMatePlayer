@@ -4,6 +4,7 @@ import Observation
 
 /// 自然语言选曲（1.2，PRD FR-REC-04）的界面状态：输入描述 → 端上模型生成（可取消）→ 审核 / 失败。
 /// 模型只生成条件与搜索词；资料库挑选、搜索、保存规则、播放都要用户在审核页点按才执行（见 ``NaturalSelectionReview``）。
+/// 描述里提到天气时（FR-WX-06）：审核页带上参考了的当前天气；说“现在的天气”但没有天气时，失败页给设置入口或换个说法的提示。
 @Observable
 final class NaturalSelectionModel {
     enum Phase: Equatable {
@@ -11,10 +12,25 @@ final class NaturalSelectionModel {
         case editing
         /// 正在生成（可取消，取消回到输入、不提示错误）。
         case generating
-        /// 审核生成结果。
-        case review(ValidatedSelection)
-        /// 生成失败（显示 `message` 与“重试”）。
+        /// 审核生成结果（含参考了的当前天气）。
+        case review(NaturalSelectionResult)
+        /// 生成失败（显示 `message` 与主按钮 ``FailureAction``）。
         case failed(NaturalSelectionError)
+    }
+
+    /// 失败页的主按钮。
+    enum FailureAction: Equatable {
+        /// 再生成一次。
+        case retry
+        /// 描述说的是“现在的天气”但还没有设置天气位置：关闭面板，切到 设置 > 天气。
+        case openWeatherSettings
+
+        var title: String {
+            switch self {
+            case .retry: String(localized: "重试")
+            case .openWeatherSettings: String(localized: "设置天气位置")
+            }
+        }
     }
 
     /// 审核页“在资料库中挑选”的进度与结果。
@@ -79,9 +95,9 @@ final class NaturalSelectionModel {
         phase = .generating
         task = Task { [weak self] in
             do {
-                let selection = try await service.interpret(input)
+                let result = try await service.interpret(input)
                 guard let self, generation == self.generation else { return }
-                self.phase = .review(selection)
+                self.phase = .review(result)
             } catch {
                 guard let self, generation == self.generation else { return }
                 let mapped = (error as? NaturalSelectionError) ?? NaturalSelectionError.map(error)
@@ -114,11 +130,21 @@ final class NaturalSelectionModel {
     // MARK: 审核
 
     var review: NaturalSelectionReview? {
-        if case let .review(selection) = phase { NaturalSelectionReview(selection: selection) } else { nil }
+        if case let .review(result) = phase {
+            NaturalSelectionReview(selection: result.selection, weather: result.weather)
+        } else {
+            nil
+        }
     }
 
     var failure: NaturalSelectionError? {
         if case let .failed(error) = phase { error } else { nil }
+    }
+
+    /// 失败页的主按钮：还没有设置天气位置时去设置；其余重试（天气暂时取不到时，重试也可能成功）。
+    var failureAction: FailureAction? {
+        guard let failure else { return nil }
+        return failure == .weatherUnavailable(noLocation: true) ? .openWeatherSettings : .retry
     }
 
     var isPicking: Bool {
@@ -162,7 +188,11 @@ final class NaturalSelectionModel {
 /// 审核页的内容与可用操作：都由用户点按触发。
 struct NaturalSelectionReview: Equatable {
     let selection: ValidatedSelection
+    /// 参考了的当前天气（FR-WX-06）；没参考天气时为 nil。
+    var weather: NaturalSelectionCurrentWeather? = nil
 
+    /// 审核页顶部的“已参考当前天气：小雨 14°”（旁边显示 Apple 天气标识）；没参考天气时为 nil。
+    var weatherNote: String? { weather.map { NaturalSelectionText.weatherNote($0) } }
     /// 既没有条件也没有搜索词：提示换个说法。
     var isEmpty: Bool { selection.isEmpty }
     /// 只有搜索词、没有条件：只给搜索，并说明原因。
@@ -252,6 +282,12 @@ enum NaturalSelectionText {
     /// “12/200”。
     static func characterCount(_ count: Int) -> String {
         "\(count)/\(NaturalSelectionService.maxInputLength)"
+    }
+
+    /// “已参考当前天气：小雨 14°”：天气类别 + 当前温度（与首页天气卡片同一种温度写法，按系统温度单位）。
+    static func weatherNote(_ weather: NaturalSelectionCurrentWeather, locale: Locale = .autoupdatingCurrent) -> String {
+        let temperature = WeatherTemperatureText.string(celsius: weather.temperature, locale: locale)
+        return String(localized: "已参考当前天气：\(weather.category.displayName) \(temperature)")
     }
 
     /// 条件的显示文字：复用智能歌单的条件描述；排除某个流派 / 艺人（取反）显示为“不含…”。

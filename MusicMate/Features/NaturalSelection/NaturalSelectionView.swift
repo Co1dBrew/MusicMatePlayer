@@ -15,6 +15,8 @@ struct NaturalSelectionView: View {
     @State private var editor: SmartRuleEditorRequest?
     @State private var paywallFeature: ProFeature?
     @State private var didStart = false
+    /// 点了“设置天气位置”：面板消失后再切到 设置 > 天气（FR-WX-06）。
+    @State private var opensWeatherSettingsOnDisappear = false
     private let generatesOnAppear: Bool
 
     init(request: NaturalSelectionRequest) {
@@ -50,7 +52,13 @@ struct NaturalSelectionView: View {
                 model.generate(with: environment.naturalSelection)
             }
         }
-        .onDisappear { model.cancel() }
+        .onDisappear {
+            model.cancel()
+            if opensWeatherSettingsOnDisappear {
+                opensWeatherSettingsOnDisappear = false
+                router.openSettings(.weather)
+            }
+        }
     }
 
     @ViewBuilder
@@ -62,8 +70,10 @@ struct NaturalSelectionView: View {
             generatingView
         case let .failed(error):
             failureView(error)
-        case let .review(selection):
-            reviewList(NaturalSelectionReview(selection: selection))
+        case .review:
+            if let review = model.review {
+                reviewList(review)
+            }
         }
     }
 
@@ -145,13 +155,14 @@ struct NaturalSelectionView: View {
     }
 
     private func failureView(_ error: NaturalSelectionError) -> some View {
-        VStack(spacing: 8) {
+        let action = model.failureAction ?? .retry
+        return VStack(spacing: 8) {
             MusicStatusView(
-                systemImage: "exclamationmark.triangle",
+                systemImage: action == .openWeatherSettings ? "location.slash" : "exclamationmark.triangle",
                 title: String(localized: "没能生成"),
                 message: error.message,
-                actionTitle: String(localized: "重试"),
-                action: { model.generate(with: environment.naturalSelection) }
+                actionTitle: action.title,
+                action: { performFailureAction(action) }
             )
             Button("重新描述") { model.revise() }
                 .buttonStyle(.borderless)
@@ -160,11 +171,33 @@ struct NaturalSelectionView: View {
         .padding(24)
     }
 
+    /// 失败页主按钮：重试；或（还没有设置天气位置时）关闭面板，等面板消失后再切到 设置 > 天气（见 `.onDisappear`），
+    /// 不在关面板的同时切标签。
+    private func performFailureAction(_ action: NaturalSelectionModel.FailureAction) {
+        switch action {
+        case .retry:
+            model.generate(with: environment.naturalSelection)
+        case .openWeatherSettings:
+            opensWeatherSettingsOnDisappear = true
+            dismiss()
+        }
+    }
+
     // MARK: 审核
 
     private func reviewList(_ review: NaturalSelectionReview) -> some View {
         let selection = review.selection
         return List {
+            if let note = review.weatherNote {
+                // 参考了当前天气（FR-WX-06）：说明 + Apple 天气标识与法律说明链接（凡显示天气数据的地方都要有）。
+                Section {
+                    Label(note, systemImage: "cloud.sun")
+                        .themedFont(.subheadline, weight: .semibold)
+                        .foregroundStyle(theme.colors.textPrimary)
+                    WeatherAttributionView()
+                }
+                .themedListRowBackground()
+            }
             Section {
                 Label {
                     Text(NaturalSelectionText.disclaimer)
