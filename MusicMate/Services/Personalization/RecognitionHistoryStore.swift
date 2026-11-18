@@ -26,6 +26,10 @@ final class RecognitionHistoryStore {
     @ObservationIgnored private let log: AppLog
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let isEnabled: @MainActor () -> Bool
+    /// iCloud 同步（FR-SYNC-01，`HistorySyncAdapter` 设置）：每次写入成功后调用（含写回）；`clearAll()` 时附清除时间。
+    @ObservationIgnored var onSyncChange: (@MainActor (_ clearedAt: Date?) -> Void)?
+    /// 记录文件读得出来（或还没有）。读不了（如设备尚未解锁）时同步不比较、不写回；保存或清除成功后为 true。
+    @ObservationIgnored private var isReadable = true
     private nonisolated static let retention = HistoryRetention(maxCount: maxEntryCount, days: retentionDays)
 
     init(
@@ -38,7 +42,9 @@ final class RecognitionHistoryStore {
         self.log = log
         self.now = now
         self.isEnabled = isEnabled
-        let loaded = store.load(HistoryFile<RecognitionHistoryEntry>.self, forKey: .recognitionHistory)?.entries ?? []
+        let file = store.load(HistoryFile<RecognitionHistoryEntry>.self, forKey: .recognitionHistory)
+        isReadable = file != nil || !store.exists(forKey: .recognitionHistory)
+        let loaded = file?.entries ?? []
         let pruned = Self.retention.pruned(loaded, now: now(), date: \.date)
         entries = pruned
         if pruned.count != loaded.count {
@@ -56,16 +62,7 @@ final class RecognitionHistoryStore {
         var updated = entries
         let index = updated.firstIndex { $0.date <= entry.date } ?? updated.endIndex
         updated.insert(entry, at: index)
-        let pruned = Self.retention.pruned(updated, now: now(), date: \.date)
-        guard pruned != entries else { return }
-        do {
-            try store.save(HistoryFile(entries: pruned), forKey: .recognitionHistory, excludedFromBackup: true)
-        } catch {
-            log.error(.store, "recognitionHistory save failed: \(AppLog.code(of: error))")
-            return
-        }
-        entries = pruned
-        changeToken &+= 1
+        commit(updated)
     }
 
     /// 删除全部识曲记录（不看开关），成功后一并删除由它算出的每日推荐缓存。失败时记错误码并抛出，内存保持原样。
@@ -78,8 +75,46 @@ final class RecognitionHistoryStore {
         }
         DailyRecommendationsCache.discard(in: store, log: log)
         entries = []
+        isReadable = true
         changeToken &+= 1
         log.info(.store, "recognitionHistory cleared")
+        onSyncChange?(now())
+    }
+
+    // MARK: iCloud 同步（FR-SYNC-01）
+
+    /// 同步用的本机记录（时间取整到秒）；文件读不了时为 nil。
+    var syncEntries: [RecognitionHistoryEntry]? {
+        isReadable ? entries.map(\.syncNormalized) : nil
+    }
+
+    /// 写回别的设备的记录（不看开关）：与本机记录合并（按识别时间 + 歌名 + 艺人去重），去掉早于 `clearedBefore` 的
+    /// （有设备清除过），照本机规则修剪后保存。文件读不了时不写，免得盖掉读不出来的记录。
+    func applySynced(_ synced: [RecognitionHistoryEntry], clearedBefore: Date?) {
+        guard isReadable else { return }
+        var merged = SyncAppendOnlySet(entries.map(\.syncNormalized), clearedBefore: clearedBefore)
+        for entry in synced {
+            merged.insert(entry)
+        }
+        commit(merged.newestFirst)
+    }
+
+    // MARK: 内部
+
+    /// 修剪后保存，成功才更新内存、加 `changeToken` 并通知同步；修剪后与现有记录相同时什么也不做。
+    private func commit(_ updated: [RecognitionHistoryEntry]) {
+        let pruned = Self.retention.pruned(updated, now: now(), date: \.date)
+        guard pruned != entries else { return }
+        do {
+            try store.save(HistoryFile(entries: pruned), forKey: .recognitionHistory, excludedFromBackup: true)
+        } catch {
+            log.error(.store, "recognitionHistory save failed: \(AppLog.code(of: error))")
+            return
+        }
+        entries = pruned
+        isReadable = true
+        changeToken &+= 1
+        onSyncChange?(nil)
     }
 }
 

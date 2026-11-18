@@ -6,9 +6,24 @@
   - com.apple.security.application-groups：与小组件扩展（MusicMateWidgets）共享天气缓存（PRD FR-WX-13）。组标识随
     BUNDLE_ID_PREFIX 展开为 group.<前缀>.musicmate，与小组件的 entitlements、两边 Info.plist 的 MMAppGroupIdentifier
     保持一致；App ID 也要勾选这个 App Group。
+  - com.apple.developer.icloud-container-identifiers / icloud-services：iCloud 同步（PRD FR-SYNC-01，CloudKit 私有库，
+    CKSyncEngine）。容器随 BUNDLE_ID_PREFIX 展开为 iCloud.<前缀>.musicmate，与 Info.plist 的 MMCloudKitContainerIdentifier
+    保持一致；App ID 也要开启 iCloud（CloudKit）并勾选这个容器。
+  - aps-environment：CKSyncEngine 靠静默推送得知别的设备的改动（还要 Info.plist 的后台模式 remote-notification）；
+    App ID 也要开启 Push Notifications。这里写 development，提审 / TestFlight 导出时 Xcode 按发布描述文件换成 production。
 -->
 <plist version="1.0">
 <dict>
+	<key>aps-environment</key>
+	<string>development</string>
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.$(BUNDLE_ID_PREFIX).musicmate</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
 	<key>com.apple.developer.weatherkit</key>
 	<true/>
 	<key>com.apple.security.application-groups</key>

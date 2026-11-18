@@ -138,18 +138,28 @@ final class AppEnvironment {
         self.smartRules = smartRules
         let localPlaylists = LocalPlaylistStore(store: store, log: log)
         self.localPlaylists = localPlaylists
+        // FR-SYNC-01 的传输：模拟器构建不签名、没有 iCloud entitlement（一创建 CKContainer 就崩），调试包用内存里的 Mock；
+        // 真机 Info.plist 配了容器标识（MMCloudKitContainerIdentifier）就用 CloudKit。
+        #if targetEnvironment(simulator)
         #if DEBUG_PANEL
-        let sync = SyncCoordinator(store: store, transport: MockSyncTransport(cloud: MockCloud()), log: log)
+        let syncTransport: any SyncTransport = MockSyncTransport(cloud: MockCloud())
         #else
-        let sync = SyncCoordinator(store: store, transport: UnavailableSyncTransport(), log: log)
+        let syncTransport: any SyncTransport = UnavailableSyncTransport()
         #endif
+        #else
+        let syncTransport: any SyncTransport = CloudKitSyncTransport.isConfigured
+            ? CloudKitSyncTransport(store: store, log: log)
+            : UnavailableSyncTransport()
+        #endif
+        let sync = SyncCoordinator(store: store, transport: syncTransport, log: log)
         self.sync = sync
         let personalization = PersonalizationSettings(store: store, log: log)
         self.personalization = personalization
         let recordsSignals: @MainActor () -> Bool = { [weak personalization] in
             personalization?.recommendationSignalsEnabled ?? false
         }
-        self.searchHistory = SearchHistoryStore(store: store, log: log, isEnabled: recordsSignals)
+        let searchHistory = SearchHistoryStore(store: store, log: log, isEnabled: recordsSignals)
+        self.searchHistory = searchHistory
         let recognitionHistory = RecognitionHistoryStore(store: store, log: log, isEnabled: recordsSignals)
         self.recognitionHistory = recognitionHistory
         self.recognitionBubble = MusicRecognitionBubbleSettings(store: store, log: log)
@@ -170,6 +180,9 @@ final class AppEnvironment {
             _ = smartSync?.removeSyncRecords(forRule: ruleID)
         }))
         sync.register(PlaylistSyncRecordSyncAdapter(store: syncRecords))
+        // 搜索与识曲记录：只追加、按记录去重，清除在所有设备生效；写回不看“记录搜索与识曲记录”开关。
+        sync.register(HistorySyncAdapter(store: searchHistory, recordID: .searchHistory))
+        sync.register(HistorySyncAdapter(store: recognitionHistory, recordID: .recognitionHistory))
         let liveSelectionGenerator = FoundationModelsSelectionGenerator()
         self.liveSelectionGenerator = liveSelectionGenerator
         let liveWeatherProvider = WeatherKitWeatherProvider()
@@ -225,6 +238,8 @@ final class AppEnvironment {
             weatherAt: { [weak weather] date in weather?.listeningWeather(at: date) }
         )
         self.listening = listening
+        // 收听日志（含天气字段）：每月一条记录 + 全局清除时间；清除在所有设备生效，本机修剪不算删除。
+        sync.register(ListeningSyncAdapter(recorder: listening, fileStore: store))
         let themes = ThemeStore(store: store, log: log)
         // 紧接着同步已导入主题：启动时选中的导入主题靠它恢复（在此之前按默认主题渲染）。
         // 主题库不可用时不同步，保留用户的选择。

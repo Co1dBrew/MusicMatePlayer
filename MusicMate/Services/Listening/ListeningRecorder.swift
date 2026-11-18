@@ -21,7 +21,7 @@ final class ListeningRecorder {
     private(set) var isEnabled: Bool
     /// 最近一次写入或清除失败的错误码；之后成功时清空。
     private(set) var lastErrorCode: String?
-    /// 日志内容或开关变了就加 1：`clearAll()` 成功、`setEnabled` 改变开关、（DEBUG_PANEL）`appendSampleEvents` 写完；平常播放的写入不计。
+    /// 日志内容或开关变了就加 1：`clearAll()` 成功、`setEnabled` 改变开关、（DEBUG_PANEL）`appendSampleEvents` 写完、iCloud 同步写回（`applySynced` 写入了、`applySyncedClear`）；平常播放的写入不计。
     /// 依赖日志的界面（推荐页的本地推荐）观察它，变了就重读日志重算。
     private(set) var changeToken = 0
 
@@ -38,6 +38,9 @@ final class ListeningRecorder {
     @ObservationIgnored private var isInBackground = false
     /// 最后排队的写入；新的写入等它完成再做，保证顺序。
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
+    /// iCloud 同步（FR-SYNC-01，`ListeningSyncAdapter` 设置）：本机新记下的事件（写入成功后）与本机清除（`clearAll()` 成功后，
+    /// 附清除时间），在主线程上调用。写回别的设备的记录（`applySynced` / `applySyncedClear`）不通知。
+    @ObservationIgnored var onSyncChange: (@MainActor (ListeningLogChange) -> Void)?
 
     /// - Parameter weatherAt: 写入前按记录的开始时间取天气（情境、昼夜、温度带），附加到记录上；默认不附加。
     init(
@@ -155,6 +158,7 @@ final class ListeningRecorder {
             if lastErrorCode != nil { lastErrorCode = nil }
             changeToken &+= 1
             log.info(.listening, "cleared")
+            onSyncChange?(.cleared(at: now()))
         } catch {
             let code = AppLog.code(of: error)
             lastErrorCode = code
@@ -166,6 +170,44 @@ final class ListeningRecorder {
     /// 等待已排队的写入完成（读取前调用；单测也用）。
     func waitForPendingWrites() async {
         await lastWrite?.value
+    }
+
+    // MARK: iCloud 同步写回（FR-SYNC-01：不看开关，不通知 `onSyncChange`）
+
+    /// 写入别的设备的事件（排在已排队的写入之后）：本机已有的跳过，保留期限与条数上限照本机规则；写入了就加 `changeToken`。
+    func applySynced(_ events: [ListeningEvent]) {
+        guard let logStore, !events.isEmpty else { return }
+        enqueueSyncWrite("apply synced") { try await logStore.appendSynced(events) > 0 }
+    }
+
+    /// 别的设备清除了收听日志：删掉开始时间早于 `date` 的事件（排在已排队的写入之后），加 `changeToken`；
+    /// 与本机清除一样，成功后一并删除每日推荐缓存与“猜你喜欢”的跨会话记忆。
+    func applySyncedClear(before date: Date) {
+        guard let logStore else { return }
+        enqueueSyncWrite("apply synced clear", afterSuccess: { [store, log] in
+            DailyRecommendationsCache.discard(in: store, log: log)
+            GuessYouLikeMemoryStore.discard(in: store, log: log)
+        }) {
+            try await logStore.removeEvents(before: date)
+            return true
+        }
+    }
+
+    private func enqueueSyncWrite(
+        _ label: String,
+        afterSuccess: (@MainActor () -> Void)? = nil,
+        _ body: @escaping @Sendable () async throws -> Bool
+    ) {
+        let previous = lastWrite
+        lastWrite = Task { [weak self, log = self.log] in
+            await previous?.value
+            do {
+                if try await body() { self?.changeToken &+= 1 }
+                afterSuccess?()
+            } catch {
+                log.error(.listening, "\(label) failed: \(AppLog.code(of: error))")
+            }
+        }
     }
 
     #if DEBUG_PANEL
@@ -188,6 +230,7 @@ final class ListeningRecorder {
             if lastErrorCode != nil { lastErrorCode = nil }
             changeToken &+= 1
             log.info(.listening, "sample events appended: \(events.count)")
+            onSyncChange?(.appended(events))
         } catch {
             let code = AppLog.code(of: error)
             lastErrorCode = code
@@ -215,6 +258,7 @@ final class ListeningRecorder {
             do {
                 try await logStore.append(event)
                 if self?.lastErrorCode != nil { self?.lastErrorCode = nil }
+                self?.onSyncChange?(.appended([event]))
             } catch {
                 let code = AppLog.code(of: error)
                 log.error(.listening, "append failed: \(code)")
@@ -228,6 +272,14 @@ final class ListeningRecorder {
         ref.isrc == nil && ref.catalogId == nil
             && ref.libraryId?.hasPrefix(PlayerCoordinator.unknownTrackPrefix) == true
     }
+}
+
+/// 收听日志的本机变化（iCloud 同步用，见 `ListeningRecorder.onSyncChange`）。
+enum ListeningLogChange {
+    /// 新记下的事件（已写入）。
+    case appended([ListeningEvent])
+    /// 用户清除了收听日志，附清除时间。
+    case cleared(at: Date)
 }
 
 #if DEBUG_PANEL

@@ -45,6 +45,8 @@
 	<false/>
 	<key>MMAppGroupIdentifier</key>
 	<string>group.$(BUNDLE_ID_PREFIX).musicmate</string>
+	<key>MMCloudKitContainerIdentifier</key>
+	<string>iCloud.$(BUNDLE_ID_PREFIX).musicmate</string>
 	<key>MMPrivacyPolicyURL</key>
 	<string>$(PRIVACY_POLICY_URL)</string>
 	<key>MMSupportURL</key>
@@ -55,6 +57,7 @@
 	<array>
 		<string>audio</string>
 		<string>fetch</string>
+		<string>remote-notification</string>
 	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>

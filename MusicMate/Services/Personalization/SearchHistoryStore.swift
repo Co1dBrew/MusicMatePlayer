@@ -28,6 +28,10 @@ final class SearchHistoryStore {
     @ObservationIgnored private let log: AppLog
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let isEnabled: @MainActor () -> Bool
+    /// iCloud 同步（FR-SYNC-01，`HistorySyncAdapter` 设置）：每次写入成功后调用（含写回）；`clearAll()` 时附清除时间。
+    @ObservationIgnored var onSyncChange: (@MainActor (_ clearedAt: Date?) -> Void)?
+    /// 记录文件读得出来（或还没有）。读不了（如设备尚未解锁）时同步不比较、不写回；保存或清除成功后为 true。
+    @ObservationIgnored private var isReadable = true
     private nonisolated static let retention = HistoryRetention(maxCount: maxEntryCount, days: retentionDays)
 
     init(
@@ -40,7 +44,9 @@ final class SearchHistoryStore {
         self.log = log
         self.now = now
         self.isEnabled = isEnabled
-        let loaded = store.load(HistoryFile<SearchHistoryEntry>.self, forKey: .searchHistory)?.entries ?? []
+        let file = store.load(HistoryFile<SearchHistoryEntry>.self, forKey: .searchHistory)
+        isReadable = file != nil || !store.exists(forKey: .searchHistory)
+        let loaded = file?.entries ?? []
         let pruned = Self.retention.pruned(loaded, now: now(), date: \.date)
         entries = pruned
         if pruned.count != loaded.count {
@@ -103,8 +109,28 @@ final class SearchHistoryStore {
         }
         DailyRecommendationsCache.discard(in: store, log: log)
         entries = []
+        isReadable = true
         changeToken &+= 1
         log.info(.store, "searchHistory cleared")
+        onSyncChange?(now())
+    }
+
+    // MARK: iCloud 同步（FR-SYNC-01）
+
+    /// 同步用的本机记录（时间取整到秒）；文件读不了时为 nil。
+    var syncEntries: [SearchHistoryEntry]? {
+        isReadable ? entries.map(\.syncNormalized) : nil
+    }
+
+    /// 写回别的设备的记录（不看开关）：与本机记录合并（同一个词取较新的），去掉早于 `clearedBefore` 的（有设备清除过），
+    /// 照本机规则修剪后保存。文件读不了时不写，免得盖掉读不出来的记录。
+    func applySynced(_ synced: [SearchHistoryEntry], clearedBefore: Date?) {
+        guard isReadable else { return }
+        var merged = SyncAppendOnlySet(entries.map(\.syncNormalized), clearedBefore: clearedBefore)
+        for entry in synced {
+            merged.insert(entry)
+        }
+        commit(merged.newestFirst)
     }
 
     // MARK: 内部
@@ -120,7 +146,9 @@ final class SearchHistoryStore {
             return
         }
         entries = pruned
+        isReadable = true
         changeToken &+= 1
+        onSyncChange?(nil)
     }
 
     private nonisolated static func trimmed(_ query: String) -> String {

@@ -153,3 +153,51 @@ struct ListeningLogStoreTests {
         #expect(fileNames(in: directory).contains("notes.txt"))
     }
 }
+
+// MARK: - iCloud 同步写回（FR-SYNC-01）
+
+extension ListeningLogStoreTests {
+    @Test func appendSyncedSkipsKnownEventsAndKeepsLimits() async throws {
+        let directory = makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = makeStore(directory, retentionDays: 30, maxEventCount: 3)
+        let local = event(Self.date(2026, 11, 10), "i.local")
+        try await store.append(local)
+        var remote = event(Self.date(2026, 11, 11), "i.remote")
+        remote.weather = ListeningWeather(scene: .rainy, isDaylight: false, temperatureBand: .cold)
+        let expired = event(Self.date(2026, 9, 1), "i.expired")
+
+        // 本机已有的、同一批里重复的、超出保留期的都不写；天气字段原样写入。
+        #expect(try await store.appendSynced([local, remote, remote, expired]) == 1)
+        #expect(await store.events(since: .distantPast) == [local, remote])
+        #expect(try await store.appendSynced([remote]) == 0)
+
+        // 条数上限照旧：超出时删最旧的。
+        let newer = [event(Self.date(2026, 11, 12), "i.a"), event(Self.date(2026, 11, 12, hour: 13), "i.b")]
+        #expect(try await store.appendSynced(newer) == 2)
+        #expect(await store.events(since: .distantPast) == [remote] + newer)
+        #expect(await store.count == 3)
+    }
+
+    @Test func removeEventsBeforeDateKeepsLaterOnes() async throws {
+        let directory = makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = makeStore(directory)
+        let october = event(Self.date(2026, 10, 20), "i.oct")
+        let early = event(Self.date(2026, 11, 2), "i.early")
+        let late = event(Self.date(2026, 11, 9), "i.late")
+        for item in [october, early, late] {
+            try await store.append(item)
+        }
+
+        try await store.removeEvents(before: Self.date(2026, 11, 5))
+        #expect(await store.events(since: .distantPast) == [late])
+        #expect(await store.count == 1)
+        #expect(fileNames(in: directory) == ["2026-11.jsonl"])
+
+        // 之后的写入照常。
+        let next = event(Self.date(2026, 11, 3), "i.next")
+        try await store.append(next)
+        #expect(await store.events(since: .distantPast) == [next, late])
+    }
+}

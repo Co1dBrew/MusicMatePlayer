@@ -103,6 +103,51 @@ public actor ListeningLogStore {
         summary = Summary(count: 0, oldestStartAt: nil, cutoff: retentionCutoff())
     }
 
+    // MARK: - iCloud 同步（FR-SYNC-01）
+
+    /// 写入别的设备同步来的事件：本机已有同一 `syncID` 的跳过（同一批里重复的也只写一条）；开始时间早于保留期限的不写；
+    /// 超出条数上限时照旧删最旧的。返回实际写入的条数。
+    @discardableResult
+    public func appendSynced(_ events: [ListeningEvent]) throws -> Int {
+        let cutoff = retentionCutoff()
+        let candidates = events.filter { $0.startAt >= cutoff }
+        guard !candidates.isEmpty else { return 0 }
+        var current = refreshedSummary(cutoff: cutoff)
+        var written = 0
+        let byFile = Dictionary(grouping: candidates) { Self.fileName(for: $0.startAt) }
+        for (name, group) in byFile.sorted(by: { $0.key < $1.key }) {
+            let url = directory.appending(path: name)
+            var known = Set(readEvents(at: url).map(\.syncID))
+            var lines = Data()
+            for event in group.sorted(by: { $0.startAt < $1.startAt }) where known.insert(event.syncID).inserted {
+                lines.append(try encoder.encode(event))
+                lines.append(Self.newline)
+                current.count += 1
+                current.oldestStartAt = min(current.oldestStartAt ?? event.startAt, event.startAt)
+                written += 1
+            }
+            guard !lines.isEmpty else { continue }
+            try prepareDirectory()
+            try appendLine(lines, to: url)
+            summary = current
+        }
+        guard current.count > maxEventCount else { return written }
+        do {
+            current.oldestStartAt = try removeOldest(current.count - maxEventCount)
+            current.count = maxEventCount
+            summary = current
+        } catch {
+            summary = nil // 裁剪失败：事件已写入，下次访问时重新扫描
+        }
+        return written
+    }
+
+    /// 删除开始时间早于 `date` 的事件（别的设备清除了收听日志）；之后的写入不受影响。
+    public func removeEvents(before date: Date) throws {
+        summary = nil // 下次访问时重新扫描
+        try removeExpired(before: date)
+    }
+
     // MARK: - 摘要与清理
 
     private struct Summary {
