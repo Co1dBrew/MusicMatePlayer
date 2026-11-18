@@ -126,13 +126,16 @@ final class AppEnvironment {
         )
         self.liveWriteClient = liveWriteClient
         self.playlistGateway = playlistGateway
-        self.smartSync = SmartPlaylistSyncService(
+        let syncRecords = PlaylistSyncRecordStore(fileStore: store)
+        let smartSync = SmartPlaylistSyncService(
             gateway: playlistGateway,
-            records: PlaylistSyncRecordStore(fileStore: store),
+            records: syncRecords,
             branchPolicy: syncBranch,
             log: log
         )
-        self.smartRules = SmartRuleStore(fileStore: store)
+        self.smartSync = smartSync
+        let smartRules = SmartRuleStore(fileStore: store)
+        self.smartRules = smartRules
         let localPlaylists = LocalPlaylistStore(store: store, log: log)
         self.localPlaylists = localPlaylists
         #if DEBUG_PANEL
@@ -162,6 +165,11 @@ final class AppEnvironment {
             guard let snapshot = librarySnapshot?.snapshot, !snapshot.isTruncated else { return nil }
             return snapshot.items.map(\.ref)
         }))
+        // 智能歌单规则与“同步到 Apple Music 的记录”：规则在别的设备上删除时，照本机删除规则的做法清掉它的同步记录。
+        sync.register(SmartRuleSyncAdapter(store: smartRules, removeSyncRecords: { [weak smartSync] ruleID in
+            _ = smartSync?.removeSyncRecords(forRule: ruleID)
+        }))
+        sync.register(PlaylistSyncRecordSyncAdapter(store: syncRecords))
         let liveSelectionGenerator = FoundationModelsSelectionGenerator()
         self.liveSelectionGenerator = liveSelectionGenerator
         let liveWeatherProvider = WeatherKitWeatherProvider()

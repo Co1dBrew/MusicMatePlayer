@@ -77,18 +77,34 @@ extension StoreKey {
 /// - 读取：文件损坏时回退为空，损坏文件由 `JSONFileStore` 隔离保留；文件读不了时也返回空。
 /// - 写入：读改写在锁内完成；文件存在却读不了时抛 ``RuleStoreError/unreadable``，绝不覆盖原文件。
 /// - 同步文件 I/O（规则很少），可在任意线程调用。
+/// - iCloud 同步（FR-SYNC-01）：每次写入成功后经 ``onChange`` 通知（含同步写回）；别的设备来的规则经 ``applySynced(_:)``
+///   写入，删除照常用 ``delete(id:)``；差分用 ``allIfReadable()``，免得把读不了当成规则都被删了。
 public final class SmartRuleStore: @unchecked Sendable {
     private let file: VersionedListFile<SmartRule>
     private let lock = NSLock()
+    private var changeHandler: (@Sendable (_ ruleIDs: [UUID]) -> Void)?
 
     public init(fileStore: JSONFileStore) {
         file = VersionedListFile(fileStore: fileStore, key: .smartRules, version: 1)
+    }
+
+    /// 规则写入成功后调用（新增、修改、删除、同步写回），参数是变了的规则 id。在执行写入的线程上、锁外调用。
+    public var onChange: (@Sendable (_ ruleIDs: [UUID]) -> Void)? {
+        get { lock.withLock { changeHandler } }
+        set { lock.withLock { changeHandler = newValue } }
     }
 
     /// 全部规则，按 `createdAt` 升序（相同时按 id）。
     public func all() -> [SmartRule] {
         lock.withLock {
             file.read().sorted { ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString) }
+        }
+    }
+
+    /// 同 ``all()``，但文件存在却读不了（如设备尚未解锁）时为 `nil`：同步差分用，读不了不能当成规则都被删了。
+    public func allIfReadable() -> [SmartRule]? {
+        lock.withLock {
+            file.readIfAvailable()?.sorted { ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString) }
         }
     }
 
@@ -105,6 +121,7 @@ public final class SmartRuleStore: @unchecked Sendable {
                 rules.append(rule)
             }
         }
+        notifyChange([rule.id])
     }
 
     /// 按 id 整体替换规则；找不到时抛 ``RuleStoreError/notFound``。
@@ -115,18 +132,45 @@ public final class SmartRuleStore: @unchecked Sendable {
                 rules[index] = rule
             }
         }
+        notifyChange([rule.id])
     }
 
     /// 删除规则，返回是否确有删除。不会连带删除同步记录，见 ``PlaylistSyncRecordStore/removeAll(forRule:)``。
     @discardableResult
     public func delete(id: UUID) throws -> Bool {
-        try lock.withLock {
+        let removed = try lock.withLock {
             try file.modify { rules in
                 let countBefore = rules.count
                 rules.removeAll { $0.id == id }
                 return rules.count != countBefore
             }
         }
+        if removed {
+            notifyChange([id])
+        }
+        return removed
+    }
+
+    /// 写入别的设备同步来的规则（FR-SYNC-01）：没有就新增，有就整条替换，但保留本机的 `lastEvaluatedAt`
+    /// （求值时间各设备各记各的，不同步）。
+    public func applySynced(_ rule: SmartRule) throws {
+        try lock.withLock {
+            try file.modify { rules in
+                if let index = rules.firstIndex(where: { $0.id == rule.id }) {
+                    var synced = rule
+                    synced.lastEvaluatedAt = rules[index].lastEvaluatedAt
+                    rules[index] = synced
+                } else {
+                    rules.append(rule)
+                }
+            }
+        }
+        notifyChange([rule.id])
+    }
+
+    private func notifyChange(_ ruleIDs: [UUID]) {
+        guard !ruleIDs.isEmpty, let handler = onChange else { return }
+        handler(ruleIDs)
     }
 }
 
@@ -144,6 +188,14 @@ struct VersionedListFile<Element: Codable & Sendable>: Sendable {
     /// 全部条目；文件不存在、读不了或已损坏（已被隔离）时为空。
     func read() -> [Element] {
         fileStore.load(Payload.self, forKey: key)?.items ?? []
+    }
+
+    /// 同 `read()`，但文件存在却读不了时为 `nil`（不当成空列表）。
+    func readIfAvailable() -> [Element]? {
+        if let payload = fileStore.load(Payload.self, forKey: key) {
+            return payload.items
+        }
+        return fileStore.exists(forKey: key) ? nil : []
     }
 
     /// 读出、修改、写回。文件存在却读不了时抛 ``RuleStoreError/unreadable``、不覆盖；`body` 抛错时不写回。

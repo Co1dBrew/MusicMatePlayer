@@ -244,12 +244,24 @@ struct TrackRefIndex {
 
 /// 同步记录的本地存储（经 ``JSONFileStore``，键 ``StoreKey/playlistSyncRecords``），每个（规则, 目标歌单）一条。
 /// 读写语义同 ``SmartRuleStore``：损坏回退为空并隔离，读不了时拒绝覆盖。
+/// iCloud 同步（FR-SYNC-01）：每次写入成功后经 ``onChange`` 通知变了的键（含同步写回）；别的设备来的记录照常用
+/// ``save(_:)`` / ``remove(ruleID:destinationPlaylistID:)`` 写回；差分用 ``allIfReadable()``。
 public final class PlaylistSyncRecordStore: @unchecked Sendable {
+    /// 一条记录的键。
+    public typealias Key = (ruleID: UUID, destinationPlaylistID: String)
+
     private let file: VersionedListFile<PlaylistSyncRecord>
     private let lock = NSLock()
+    private var changeHandler: (@Sendable (_ keys: [Key]) -> Void)?
 
     public init(fileStore: JSONFileStore) {
         file = VersionedListFile(fileStore: fileStore, key: .playlistSyncRecords, version: 1)
+    }
+
+    /// 记录写入成功后调用（保存、删除、同步写回），参数是变了的记录的键。在执行写入的线程上、锁外调用。
+    public var onChange: (@Sendable (_ keys: [Key]) -> Void)? {
+        get { lock.withLock { changeHandler } }
+        set { lock.withLock { changeHandler = newValue } }
     }
 
     /// 全部记录，最近同步的在前。
@@ -259,6 +271,20 @@ public final class PlaylistSyncRecordStore: @unchecked Sendable {
                 ($0.lastSyncAt, $0.destinationPlaylistID) > ($1.lastSyncAt, $1.destinationPlaylistID)
             }
         }
+    }
+
+    /// 同 ``all()``，但文件存在却读不了时为 `nil`：同步差分用，读不了不能当成记录都被删了。
+    public func allIfReadable() -> [PlaylistSyncRecord]? {
+        lock.withLock {
+            file.readIfAvailable()?.sorted {
+                ($0.lastSyncAt, $0.destinationPlaylistID) > ($1.lastSyncAt, $1.destinationPlaylistID)
+            }
+        }
+    }
+
+    private func notifyChange(_ keys: [Key]) {
+        guard !keys.isEmpty, let handler = onChange else { return }
+        handler(keys)
     }
 
     /// 某规则的全部记录，最近同步的在前。
@@ -283,29 +309,36 @@ public final class PlaylistSyncRecordStore: @unchecked Sendable {
                 records.append(record)
             }
         }
+        notifyChange([(record.ruleID, record.destinationPlaylistID)])
     }
 
     /// 删除一条记录（如目标歌单已不存在），返回是否确有删除。
     @discardableResult
     public func remove(ruleID: UUID, destinationPlaylistID: String) throws -> Bool {
-        try lock.withLock {
+        let removed = try lock.withLock {
             try file.modify { records in
                 let countBefore = records.count
                 records.removeAll { $0.ruleID == ruleID && $0.destinationPlaylistID == destinationPlaylistID }
                 return records.count != countBefore
             }
         }
+        if removed {
+            notifyChange([(ruleID, destinationPlaylistID)])
+        }
+        return removed
     }
 
     /// 删除某规则的全部记录（删除规则时调用），返回删除条数。
     @discardableResult
     public func removeAll(forRule ruleID: UUID) throws -> Int {
-        try lock.withLock {
+        let removedKeys: [Key] = try lock.withLock {
             try file.modify { records in
-                let countBefore = records.count
+                let keys = records.filter { $0.ruleID == ruleID }.map { ($0.ruleID, $0.destinationPlaylistID) }
                 records.removeAll { $0.ruleID == ruleID }
-                return countBefore - records.count
+                return keys
             }
         }
+        notifyChange(removedKeys)
+        return removedKeys.count
     }
 }

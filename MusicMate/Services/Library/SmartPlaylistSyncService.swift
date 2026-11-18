@@ -418,9 +418,11 @@ final class SmartPlaylistSyncService {
         return result
     }
 
-    /// 新建歌单成功后：该规则只保留指向新歌单的记录。
+    /// 新建歌单成功后：该规则只保留指向新歌单的记录。只清本机登记为本 App 创建的歌单的记录：别的设备写入的歌单
+    /// （iCloud 同步来的记录，FR-SYNC-01）本机不当作目标，也不清掉，否则会经同步删掉那台设备的记录，让它下次再新建一个歌单。
     private func removeRecords(ofRule ruleID: UUID, except playlistID: String) {
-        for record in records.records(forRule: ruleID) where record.destinationPlaylistID != playlistID {
+        for record in records.records(forRule: ruleID)
+        where record.destinationPlaylistID != playlistID && gateway.isAppCreated(record.destinationPlaylistID) {
             _ = try? records.remove(ruleID: ruleID, destinationPlaylistID: record.destinationPlaylistID)
         }
     }
