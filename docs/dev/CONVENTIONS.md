@@ -107,6 +107,7 @@ docs/                       文档；docs/dev/ 为开发内部文档
 - 导航用标准容器（`TabView` + `.sidebarAdaptable`、`NavigationSplitView`、`NavigationStack`），不按机型/固定宽度判断布局；不把 regular size class 等同于 Duo 内屏。
 - 标签导航栈里推入的新页面（`NavigationLink` / `navigationDestination` 的目的页，不是 label），必须在页面自己的根视图挂 `.extendsToDockedPlayer()`（挂在 NavigationStack 外层无效；sheet / fullScreenCover 里的页面不用挂）：Duo 内屏横持显示常驻“正在播放”栏时，导航栈会把竖向标签栏的 trailing 安全区（约 84 pt）传给栈里每个页面，不挂则内容停在常驻栏左侧约 84 pt 处。
 - List 的一行里不要放多个 `NavigationLink`（专辑网格、横向货架等一行多张卡片）：List 把整行当成一个可点的单元格，点其中一张会把行里每个链接都推入，返回时一页页倒退（`.buttonStyle(.plain)` 也挡不住）。这种行里的卡片用 `MusicDetailButton`，在页面上（List 外层、不随结果切换的视图）挂一次 `.musicDetailDestination(_:)` 推入（`Features/Detail/MusicDetailRoute.swift`）；一行只有一个链接，或 ScrollView 里的货架，照常用 `NavigationLink`。
+- 大页面（设置首页这类多分节的 List、长表单）的分节写成独立的 `View` 结构体，不要写成返回 `some View` 的计算属性：计算属性会把整节内容内联进同一个 `body` 类型，body 值越长越大；SwiftUI 更新时按嵌套层逐层在栈上放这个值，真机主线程栈只有 1 MB，超大 body 会在 `___chkstk_darwin` 栈溢出（1.4 设置首页 body 56 KB 时真机一点“设置”就崩）。上限见 `MusicMateTests/App/ViewBodySizeTests.swift`，新页面或页面变大后在那里加一行。
 - 不使用真实专辑封面做示例、预览、Mock：Mock 封面用代码生成的渐变占位图。
 - 产品名、文案不出现 "Apple Music" 作为本 App 名称（可以说"来自 Apple Music"描述数据来源）。
 

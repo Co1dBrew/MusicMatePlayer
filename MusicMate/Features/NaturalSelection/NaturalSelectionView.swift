@@ -4,6 +4,10 @@ import SwiftUI
 /// 自然语言选曲（1.2，PRD FR-REC-04；sheet，自带 NavigationStack，由搜索页的入口卡片打开）：
 /// 输入描述 → 端上模型生成（“正在理解…”，可取消）→ 审核（摘要、条件、搜索词、目标数量、提示）→
 /// 用户点按才执行：在资料库中挑选（免费）/ 搜索 Apple Music（关闭面板、切到搜索标签）/ 保存为智能歌单（Pro）/ 重新描述。
+///
+/// 输入页、审核页和审核页里的大分组是独立的 View 结构体，避免全部内联进 `body` 的类型（F1d：body 值过大会在
+/// 真机上栈溢出，上限见 `ViewBodySizeTests`）。要关闭面板、弹出编辑器或购买页的操作留在本视图，经
+/// `NaturalSelectionReviewActions` 传给审核页。
 struct NaturalSelectionView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(EntitlementStore.self) private var entitlements
@@ -65,72 +69,16 @@ struct NaturalSelectionView: View {
     private var content: some View {
         switch model.phase {
         case .editing:
-            inputForm
+            NaturalSelectionInputForm(model: model)
         case .generating:
             generatingView
         case let .failed(error):
             failureView(error)
         case .review:
             if let review = model.review {
-                reviewList(review)
+                NaturalSelectionReviewList(review: review, model: model, actions: reviewActions)
             }
         }
-    }
-
-    // MARK: 输入
-
-    private var inputForm: some View {
-        Form {
-            Section {
-                TextField(text: $model.text, prompt: Text("例如：适合深夜写代码的歌"), axis: .vertical) {
-                    Text("描述想听的音乐")
-                }
-                .lineLimit(3 ... 8)
-                .themedFont(.body)
-                Text(verbatim: NaturalSelectionText.characterCount(model.characterCount))
-                    .themedFont(.caption)
-                    .foregroundStyle(model.isOverLimit ? theme.colors.danger : theme.colors.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .accessibilityLabel(Text("已输入 \(model.characterCount) 个字，最多 \(NaturalSelectionService.maxInputLength) 个字"))
-            } header: {
-                Text("想听什么样的音乐？")
-            } footer: {
-                if model.isOverLimit {
-                    Text("描述最多 \(NaturalSelectionService.maxInputLength) 个字，请精简一些。")
-                        .foregroundStyle(theme.colors.danger)
-                }
-            }
-            .themedListRowBackground()
-
-            Section {
-                NaturalSelectionChipRow(
-                    titles: NaturalSelectionModel.examples,
-                    systemImage: "text.quote",
-                    hint: Text("填入这句示例")
-                ) { model.applyExample($0) }
-                    .listRowInsets(EdgeInsets())
-            } header: {
-                Text("试试这样说")
-            }
-            .themedListRowBackground()
-
-            Section {
-                Button {
-                    model.generate(with: environment.naturalSelection)
-                } label: {
-                    Label("生成", systemImage: "sparkles")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.themedPrimary)
-                .disabled(!model.canGenerate)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-            } footer: {
-                Text("描述只在这台设备上处理，不会上传。模型只给出筛选条件和搜索词，挑选、搜索和播放都由你确认后再进行。")
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .scrollDismissesKeyboard(.interactively)
     }
 
     // MARK: 生成中 / 失败
@@ -183,9 +131,132 @@ struct NaturalSelectionView: View {
         }
     }
 
-    // MARK: 审核
+    // MARK: 操作（都由用户点按触发）
 
-    private func reviewList(_ review: NaturalSelectionReview) -> some View {
+    private var reviewActions: NaturalSelectionReviewActions {
+        NaturalSelectionReviewActions(
+            pick: { refresh in Task { await pick(refresh: refresh) } },
+            search: { search($0) },
+            play: { play($0, shuffled: $1) },
+            save: { save($0) }
+        )
+    }
+
+    private func pick(refresh: Bool) async {
+        let provider = environment.librarySnapshot
+        let repository = environment.repository
+        await model.pickFromLibrary {
+            refresh ? await provider.refresh(from: repository) : await provider.load(from: repository)
+        }
+    }
+
+    /// 关闭面板，切到搜索标签并在曲库中搜索（`AppRouter.pendingSearchQuery`，由 `SearchView` 取走）。
+    private func search(_ term: String) {
+        router.requestSearch(term)
+        dismiss()
+    }
+
+    /// 先关闭面板再播放：播放失败、需要订阅时的提示由主界面的反馈宿主展示。
+    private func play(_ tracks: [TrackItem], shuffled: Bool) {
+        dismiss()
+        Task { await TrackListPlayback.play(tracks, shuffled: shuffled, player: player, router: router) }
+    }
+
+    private func save(_ review: NaturalSelectionReview) {
+        switch review.saveRoute(isUnlocked: entitlements.isUnlocked(.smartRules)) {
+        case .paywall?:
+            paywallFeature = .smartRules
+        case let .editor(template)?:
+            editor = SmartRuleEditorRequest(template: template)
+        case nil:
+            break
+        }
+    }
+}
+
+// MARK: - 输入
+
+private struct NaturalSelectionInputForm: View {
+    @Bindable var model: NaturalSelectionModel
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Form {
+            Section {
+                TextField(text: $model.text, prompt: Text("例如：适合深夜写代码的歌"), axis: .vertical) {
+                    Text("描述想听的音乐")
+                }
+                .lineLimit(3 ... 8)
+                .themedFont(.body)
+                Text(verbatim: NaturalSelectionText.characterCount(model.characterCount))
+                    .themedFont(.caption)
+                    .foregroundStyle(model.isOverLimit ? theme.colors.danger : theme.colors.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .accessibilityLabel(Text("已输入 \(model.characterCount) 个字，最多 \(NaturalSelectionService.maxInputLength) 个字"))
+            } header: {
+                Text("想听什么样的音乐？")
+            } footer: {
+                if model.isOverLimit {
+                    Text("描述最多 \(NaturalSelectionService.maxInputLength) 个字，请精简一些。")
+                        .foregroundStyle(theme.colors.danger)
+                }
+            }
+            .themedListRowBackground()
+
+            Section {
+                NaturalSelectionChipRow(
+                    titles: NaturalSelectionModel.examples,
+                    systemImage: "text.quote",
+                    hint: Text("填入这句示例")
+                ) { model.applyExample($0) }
+                    .listRowInsets(EdgeInsets())
+            } header: {
+                Text("试试这样说")
+            }
+            .themedListRowBackground()
+
+            Section {
+                Button {
+                    model.generate(with: environment.naturalSelection)
+                } label: {
+                    Label("生成", systemImage: "sparkles")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.themedPrimary)
+                .disabled(!model.canGenerate)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            } footer: {
+                Text("描述只在这台设备上处理，不会上传。模型只给出筛选条件和搜索词，挑选、搜索和播放都由你确认后再进行。")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+    }
+}
+
+// MARK: - 审核
+
+/// 审核页上由用户点按触发的操作；实现在 `NaturalSelectionView`（要关闭面板、弹出编辑器或购买页）。
+private struct NaturalSelectionReviewActions {
+    /// 在资料库中挑选；`refresh` 为 true 时重新读取资料库。
+    let pick: (_ refresh: Bool) -> Void
+    /// 关闭面板，在 Apple Music 中搜索这个词。
+    let search: (_ term: String) -> Void
+    /// 关闭面板后播放挑出的歌曲。
+    let play: (_ tracks: [TrackItem], _ shuffled: Bool) -> Void
+    /// 保存为智能歌单（未解锁时打开购买页）。
+    let save: (_ review: NaturalSelectionReview) -> Void
+}
+
+private struct NaturalSelectionReviewList: View {
+    let review: NaturalSelectionReview
+    let model: NaturalSelectionModel
+    let actions: NaturalSelectionReviewActions
+    @Environment(\.theme) private var theme
+
+    var body: some View {
         let selection = review.selection
         return List {
             if let note = review.weatherNote {
@@ -198,33 +269,7 @@ struct NaturalSelectionView: View {
                 }
                 .themedListRowBackground()
             }
-            Section {
-                Label {
-                    Text(NaturalSelectionText.disclaimer)
-                        .themedFont(.footnote, weight: .semibold)
-                        .foregroundStyle(theme.colors.textPrimary)
-                } icon: {
-                    Image(systemName: "sparkles")
-                        .foregroundStyle(theme.colors.accent)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: "“\(model.submittedText)”")
-                        .themedFont(.subheadline)
-                        .foregroundStyle(theme.colors.textSecondary)
-                    if !selection.summary.isEmpty {
-                        Text(verbatim: selection.summary)
-                            .themedFont(.headline)
-                            .foregroundStyle(theme.colors.textPrimary)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                if review.isEmpty {
-                    Label(NaturalSelectionText.emptyResult, systemImage: "questionmark.bubble")
-                        .themedFont(.subheadline)
-                        .foregroundStyle(theme.colors.danger)
-                }
-            }
-            .themedListRowBackground()
+            NaturalSelectionSummarySection(review: review, model: model)
 
             if !selection.predicates.isEmpty {
                 Section {
@@ -255,7 +300,7 @@ struct NaturalSelectionView: View {
                         titles: selection.searchTerms,
                         systemImage: "magnifyingglass",
                         hint: Text("关闭面板，在 Apple Music 中搜索这个词")
-                    ) { search($0) }
+                    ) { actions.search($0) }
                         .listRowInsets(EdgeInsets())
                 } header: {
                     Text("搜索词")
@@ -278,13 +323,59 @@ struct NaturalSelectionView: View {
                 .themedListRowBackground()
             }
 
-            actionsSection(review)
-            pickSection
+            NaturalSelectionActionsSection(review: review, model: model, actions: actions)
+            NaturalSelectionPickSection(model: model, actions: actions)
         }
         .scrollContentBackground(.hidden)
     }
+}
 
-    private func actionsSection(_ review: NaturalSelectionReview) -> some View {
+/// 审核页顶部：说明、原始描述与摘要；没有可用结果时给出提示。
+private struct NaturalSelectionSummarySection: View {
+    let review: NaturalSelectionReview
+    let model: NaturalSelectionModel
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let selection = review.selection
+        return Section {
+            Label {
+                Text(NaturalSelectionText.disclaimer)
+                    .themedFont(.footnote, weight: .semibold)
+                    .foregroundStyle(theme.colors.textPrimary)
+            } icon: {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(theme.colors.accent)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: "“\(model.submittedText)”")
+                    .themedFont(.subheadline)
+                    .foregroundStyle(theme.colors.textSecondary)
+                if !selection.summary.isEmpty {
+                    Text(verbatim: selection.summary)
+                        .themedFont(.headline)
+                        .foregroundStyle(theme.colors.textPrimary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            if review.isEmpty {
+                Label(NaturalSelectionText.emptyResult, systemImage: "questionmark.bubble")
+                    .themedFont(.subheadline)
+                    .foregroundStyle(theme.colors.danger)
+            }
+        }
+        .themedListRowBackground()
+    }
+}
+
+private struct NaturalSelectionActionsSection: View {
+    let review: NaturalSelectionReview
+    let model: NaturalSelectionModel
+    let actions: NaturalSelectionReviewActions
+    @Environment(EntitlementStore.self) private var entitlements
+    @Environment(\.theme) private var theme
+
+    var body: some View {
         Section {
             if review.isSearchOnly {
                 Label(NaturalSelectionText.searchOnlyReason, systemImage: "info.circle")
@@ -293,13 +384,13 @@ struct NaturalSelectionView: View {
             }
             if review.canPickFromLibrary {
                 actionButton(String(localized: "在资料库中挑选"), systemImage: "music.note.list") {
-                    Task { await pick(refresh: false) }
+                    actions.pick(false)
                 }
                 .disabled(model.isPicking)
             }
             if let term = review.primarySearchTerm {
                 actionButton(String(localized: "搜索 Apple Music：\(term)"), systemImage: "magnifyingglass") {
-                    search(term)
+                    actions.search(term)
                 }
             }
             if review.canSaveAsRule {
@@ -308,7 +399,7 @@ struct NaturalSelectionView: View {
                     systemImage: "wand.and.stars",
                     locked: !entitlements.isUnlocked(.smartRules)
                 ) {
-                    save(review)
+                    actions.save(review)
                 }
             }
             if let title = model.savedRuleTitle {
@@ -327,67 +418,6 @@ struct NaturalSelectionView: View {
             }
         }
         .themedListRowBackground()
-    }
-
-    @ViewBuilder
-    private var pickSection: some View {
-        switch model.pick {
-        case .idle:
-            EmptyView()
-        case .loadingLibrary, .libraryUnavailable, .computing:
-            Section {
-                SmartRuleLibraryStatusView(provider: environment.librarySnapshot) {
-                    Task { await pick(refresh: true) }
-                }
-            } header: {
-                Text("资料库中的歌曲")
-            }
-            .themedListRowBackground()
-        case let .ready(result):
-            Section {
-                Text(NaturalSelectionText.pickSummary(result))
-                    .themedFont(.headline)
-                    .foregroundStyle(theme.colors.textPrimary)
-                if let note = NaturalSelectionText.unknownNote(result) {
-                    Text(note)
-                        .themedFont(.footnote)
-                        .foregroundStyle(theme.colors.textSecondary)
-                }
-                SmartRuleLibraryFooterRow(library: result.library, isLoading: environment.librarySnapshot.isLoading) {
-                    Task { await pick(refresh: true) }
-                }
-                HStack(spacing: 12) {
-                    Button {
-                        play(result.tracks, shuffled: false)
-                    } label: {
-                        Label("播放", systemImage: "play.fill").frame(maxWidth: .infinity)
-                    }
-                    Button {
-                        play(result.tracks, shuffled: true)
-                    } label: {
-                        Label("随机播放", systemImage: "shuffle").frame(maxWidth: .infinity)
-                    }
-                }
-                .buttonStyle(.themedPrimary)
-                .disabled(result.tracks.isEmpty)
-                if result.tracks.isEmpty {
-                    Text("资料库里没有符合这些条件的歌曲。")
-                        .themedFont(.subheadline)
-                        .foregroundStyle(theme.colors.textSecondary)
-                }
-                ForEach(result.tracks.indices, id: \.self) { index in
-                    let track = result.tracks[index]
-                    TrackRowLabel(track: track, playability: player.playability(of: track), detail: .artist) {
-                        EmptyView()
-                    }
-                }
-            } header: {
-                Text("资料库中的歌曲")
-            } footer: {
-                Text("轻点“播放”或“随机播放”后才会开始播放。")
-            }
-            .themedListRowBackground()
-        }
     }
 
     private func actionButton(
@@ -413,37 +443,73 @@ struct NaturalSelectionView: View {
         .buttonStyle(.borderless)
         .accessibilityHint(locked ? Text("Pro 功能，轻点查看购买页") : Text(verbatim: ""))
     }
+}
 
-    // MARK: 操作（都由用户点按触发）
+/// 审核页底部：在资料库中挑选的进度与结果。
+private struct NaturalSelectionPickSection: View {
+    let model: NaturalSelectionModel
+    let actions: NaturalSelectionReviewActions
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(PlayerCoordinator.self) private var player
+    @Environment(\.theme) private var theme
 
-    private func pick(refresh: Bool) async {
-        let provider = environment.librarySnapshot
-        let repository = environment.repository
-        await model.pickFromLibrary {
-            refresh ? await provider.refresh(from: repository) : await provider.load(from: repository)
-        }
-    }
-
-    /// 关闭面板，切到搜索标签并在曲库中搜索（`AppRouter.pendingSearchQuery`，由 `SearchView` 取走）。
-    private func search(_ term: String) {
-        router.requestSearch(term)
-        dismiss()
-    }
-
-    /// 先关闭面板再播放：播放失败、需要订阅时的提示由主界面的反馈宿主展示。
-    private func play(_ tracks: [TrackItem], shuffled: Bool) {
-        dismiss()
-        Task { await TrackListPlayback.play(tracks, shuffled: shuffled, player: player, router: router) }
-    }
-
-    private func save(_ review: NaturalSelectionReview) {
-        switch review.saveRoute(isUnlocked: entitlements.isUnlocked(.smartRules)) {
-        case .paywall?:
-            paywallFeature = .smartRules
-        case let .editor(template)?:
-            editor = SmartRuleEditorRequest(template: template)
-        case nil:
-            break
+    var body: some View {
+        switch model.pick {
+        case .idle:
+            EmptyView()
+        case .loadingLibrary, .libraryUnavailable, .computing:
+            Section {
+                SmartRuleLibraryStatusView(provider: environment.librarySnapshot) {
+                    actions.pick(true)
+                }
+            } header: {
+                Text("资料库中的歌曲")
+            }
+            .themedListRowBackground()
+        case let .ready(result):
+            Section {
+                Text(NaturalSelectionText.pickSummary(result))
+                    .themedFont(.headline)
+                    .foregroundStyle(theme.colors.textPrimary)
+                if let note = NaturalSelectionText.unknownNote(result) {
+                    Text(note)
+                        .themedFont(.footnote)
+                        .foregroundStyle(theme.colors.textSecondary)
+                }
+                SmartRuleLibraryFooterRow(library: result.library, isLoading: environment.librarySnapshot.isLoading) {
+                    actions.pick(true)
+                }
+                HStack(spacing: 12) {
+                    Button {
+                        actions.play(result.tracks, false)
+                    } label: {
+                        Label("播放", systemImage: "play.fill").frame(maxWidth: .infinity)
+                    }
+                    Button {
+                        actions.play(result.tracks, true)
+                    } label: {
+                        Label("随机播放", systemImage: "shuffle").frame(maxWidth: .infinity)
+                    }
+                }
+                .buttonStyle(.themedPrimary)
+                .disabled(result.tracks.isEmpty)
+                if result.tracks.isEmpty {
+                    Text("资料库里没有符合这些条件的歌曲。")
+                        .themedFont(.subheadline)
+                        .foregroundStyle(theme.colors.textSecondary)
+                }
+                ForEach(result.tracks.indices, id: \.self) { index in
+                    let track = result.tracks[index]
+                    TrackRowLabel(track: track, playability: player.playability(of: track), detail: .artist) {
+                        EmptyView()
+                    }
+                }
+            } header: {
+                Text("资料库中的歌曲")
+            } footer: {
+                Text("轻点“播放”或“随机播放”后才会开始播放。")
+            }
+            .themedListRowBackground()
         }
     }
 }

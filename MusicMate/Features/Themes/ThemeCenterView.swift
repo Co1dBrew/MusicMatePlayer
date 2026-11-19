@@ -16,14 +16,12 @@ struct ThemePreviewTarget: Identifiable, Hashable {
 /// 主题中心（PRD 4 节）：当前主题、内置 / 已导入主题网格、导入主题包、外观模式、App 图标入口、恢复默认主题。
 /// 点卡片打开预览（`ThemePreviewView`），应用、重命名、删除都在预览里。导入面板由根视图的 `.themeImportPresenter()` 弹出。
 /// 自身不带 NavigationStack：由设置标签推入（设置 > 外观 > 主题，`SettingsRoute`；主题不是单独的标签）。
+///
+/// 提示、当前主题、主题网格、已导入主题、App 图标这几块是独立的 View 结构体，避免全部内联进 `body` 的类型
+/// （F1d：body 值过大会在真机上栈溢出，上限见 `ViewBodySizeTests`）；预览与导入面板的状态在本视图，经 Binding 传入。
 struct ThemeCenterView: View {
     @Environment(ThemeStore.self) private var themes
-    @Environment(EntitlementStore.self) private var entitlements
     @Environment(ThemeImportCoordinator.self) private var themeImport
-    @Environment(AppIconManager.self) private var icons
-    @Environment(\.theme) private var theme
-    @Environment(\.colorScheme) private var colorScheme
-    @ScaledMetric(relativeTo: .body) private var cardMinWidth: CGFloat = 150
 
     /// 推入后立即打开预览的主题（`SettingsRoute.themePreview`）；nil 不打开。
     private let initialPreviewThemeID: String?
@@ -38,12 +36,12 @@ struct ThemeCenterView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                notices
-                currentThemeSection
+                ThemeCenterNotices()
+                ThemeCenterCurrentThemeSection(previewTarget: $previewTarget)
                 builtInSection
-                importedSection
+                ThemeCenterImportedSection(previewTarget: $previewTarget, isPickingFile: $isPickingFile)
                 appearanceSection
-                iconSection
+                ThemeCenterIconSection()
                 restoreSection
             }
             .padding()
@@ -73,10 +71,60 @@ struct ThemeCenterView: View {
         }
     }
 
-    // MARK: 提示
+    // MARK: 主题网格
 
-    @ViewBuilder
-    private var notices: some View {
+    private var builtInSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ThemeSectionHeader(title: "内置主题")
+            ThemeCenterGrid(themes.builtInThemes, previewTarget: $previewTarget)
+        }
+    }
+
+    // MARK: 外观、恢复默认
+
+    private var appearanceSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ThemeSectionHeader(title: "外观模式")
+            Picker(selection: appearanceBinding) {
+                Text("跟随系统").tag(AppearanceMode.system)
+                Text("浅色").tag(AppearanceMode.light)
+                Text("深色").tag(AppearanceMode.dark)
+            } label: {
+                Text("外观模式")
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    private var restoreSection: some View {
+        Button {
+            _ = themes.apply(themeID: BuiltInThemes.defaultID)
+        } label: {
+            Label("恢复默认主题", systemImage: "arrow.uturn.backward")
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .disabled(themes.activeThemeID == BuiltInThemes.defaultID)
+    }
+
+    // MARK: 辅助
+
+    private var appearanceBinding: Binding<AppearanceMode> {
+        Binding(
+            get: { themes.appearanceMode },
+            set: { themes.setAppearanceMode($0) }
+        )
+    }
+}
+
+// MARK: - 提示
+
+/// 主题与 App 图标的提示横幅，可关闭；没有提示时不占位置。
+private struct ThemeCenterNotices: View {
+    @Environment(ThemeStore.self) private var themes
+    @Environment(AppIconManager.self) private var icons
+
+    var body: some View {
         if let notice = themes.notice {
             ThemeNoticeBanner(message: notice.message, systemImage: "exclamationmark.triangle.fill") {
                 themes.dismissNotice()
@@ -88,10 +136,18 @@ struct ThemeCenterView: View {
             }
         }
     }
+}
 
-    // MARK: 当前主题
+// MARK: - 当前主题
 
-    private var currentThemeSection: some View {
+private struct ThemeCenterCurrentThemeSection: View {
+    @Binding var previewTarget: ThemePreviewTarget?
+    @Environment(ThemeStore.self) private var themes
+    @Environment(EntitlementStore.self) private var entitlements
+    @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
         let definition = themes.activeTheme
         let state = cardState(definition)
         return VStack(alignment: .leading, spacing: 12) {
@@ -135,43 +191,33 @@ struct ThemeCenterView: View {
         }
     }
 
-    // MARK: 主题网格
-
-    private var builtInSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ThemeSectionHeader(title: "内置主题")
-            themeGrid(themes.builtInThemes)
-        }
+    private func cardState(_ definition: ThemeDefinition) -> ThemeCardState {
+        ThemeCardState(theme: definition, activeThemeID: themes.activeThemeID, isPro: entitlements.isPro)
     }
 
-    private var importedSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ThemeSectionHeader(title: "已导入主题")
-            if themes.installedThemes.isEmpty {
-                Text("还没有导入的主题。主题包是 .mtheme 文件，可以在这里导入，也可以在“文件”App 里点按主题包打开。")
-                    .themedFont(.subheadline)
-                    .foregroundStyle(theme.colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                themeGrid(themes.installedThemes)
-            }
-            ProLockedButton(.importThemes) {
-                isPickingFile = true
-            } label: {
-                Label("导入主题包", systemImage: "square.and.arrow.down")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.themedPrimary)
-            .disabled(!themeImport.isAvailable || themeImport.phase.isBusy)
-            if !themeImport.isAvailable {
-                Text("主题库暂时不可用，无法导入主题包；内置主题不受影响。")
-                    .themedFont(.footnote)
-                    .foregroundStyle(theme.colors.textSecondary)
-            }
-        }
+    /// 按当前外观策略解析该主题（不改全局主题）。
+    private func tokens(for definition: ThemeDefinition) -> ResolvedThemeTokens {
+        themes.resolvedTokens(for: definition, systemIsDark: colorScheme == .dark)
+    }
+}
+
+// MARK: - 主题网格与已导入主题
+
+/// 主题卡片网格（内置主题、已导入主题），点卡片打开预览。
+private struct ThemeCenterGrid: View {
+    private let definitions: [ThemeDefinition]
+    @Binding private var previewTarget: ThemePreviewTarget?
+    @Environment(ThemeStore.self) private var themes
+    @Environment(EntitlementStore.self) private var entitlements
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var cardMinWidth: CGFloat = 150
+
+    init(_ definitions: [ThemeDefinition], previewTarget: Binding<ThemePreviewTarget?>) {
+        self.definitions = definitions
+        _previewTarget = previewTarget
     }
 
-    private func themeGrid(_ definitions: [ThemeDefinition]) -> some View {
+    var body: some View {
         LazyVGrid(
             columns: [GridItem(.adaptive(minimum: cardMinWidth), spacing: 12, alignment: .top)],
             alignment: .leading,
@@ -189,23 +235,58 @@ struct ThemeCenterView: View {
         }
     }
 
-    // MARK: 外观、图标、恢复默认
-
-    private var appearanceSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ThemeSectionHeader(title: "外观模式")
-            Picker(selection: appearanceBinding) {
-                Text("跟随系统").tag(AppearanceMode.system)
-                Text("浅色").tag(AppearanceMode.light)
-                Text("深色").tag(AppearanceMode.dark)
-            } label: {
-                Text("外观模式")
-            }
-            .pickerStyle(.segmented)
-        }
+    private func cardState(_ definition: ThemeDefinition) -> ThemeCardState {
+        ThemeCardState(theme: definition, activeThemeID: themes.activeThemeID, isPro: entitlements.isPro)
     }
 
-    private var iconSection: some View {
+    /// 按当前外观策略解析该主题（不改全局主题）。
+    private func tokens(for definition: ThemeDefinition) -> ResolvedThemeTokens {
+        themes.resolvedTokens(for: definition, systemIsDark: colorScheme == .dark)
+    }
+}
+
+private struct ThemeCenterImportedSection: View {
+    @Binding var previewTarget: ThemePreviewTarget?
+    @Binding var isPickingFile: Bool
+    @Environment(ThemeStore.self) private var themes
+    @Environment(ThemeImportCoordinator.self) private var themeImport
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ThemeSectionHeader(title: "已导入主题")
+            if themes.installedThemes.isEmpty {
+                Text("还没有导入的主题。主题包是 .mtheme 文件，可以在这里导入，也可以在“文件”App 里点按主题包打开。")
+                    .themedFont(.subheadline)
+                    .foregroundStyle(theme.colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ThemeCenterGrid(themes.installedThemes, previewTarget: $previewTarget)
+            }
+            ProLockedButton(.importThemes) {
+                isPickingFile = true
+            } label: {
+                Label("导入主题包", systemImage: "square.and.arrow.down")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.themedPrimary)
+            .disabled(!themeImport.isAvailable || themeImport.phase.isBusy)
+            if !themeImport.isAvailable {
+                Text("主题库暂时不可用，无法导入主题包；内置主题不受影响。")
+                    .themedFont(.footnote)
+                    .foregroundStyle(theme.colors.textSecondary)
+            }
+        }
+    }
+}
+
+// MARK: - App 图标
+
+private struct ThemeCenterIconSection: View {
+    @Environment(AppIconManager.self) private var icons
+    @Environment(\.theme) private var theme
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ThemeSectionHeader(title: "App 图标")
             NavigationLink(value: ThemeCenterRoute.appIcon) {
@@ -228,35 +309,6 @@ struct ThemeCenterView: View {
             }
             .buttonStyle(.plain)
         }
-    }
-
-    private var restoreSection: some View {
-        Button {
-            _ = themes.apply(themeID: BuiltInThemes.defaultID)
-        } label: {
-            Label("恢复默认主题", systemImage: "arrow.uturn.backward")
-                .frame(maxWidth: .infinity, minHeight: 44)
-        }
-        .buttonStyle(.bordered)
-        .disabled(themes.activeThemeID == BuiltInThemes.defaultID)
-    }
-
-    // MARK: 辅助
-
-    private var appearanceBinding: Binding<AppearanceMode> {
-        Binding(
-            get: { themes.appearanceMode },
-            set: { themes.setAppearanceMode($0) }
-        )
-    }
-
-    private func cardState(_ definition: ThemeDefinition) -> ThemeCardState {
-        ThemeCardState(theme: definition, activeThemeID: themes.activeThemeID, isPro: entitlements.isPro)
-    }
-
-    /// 按当前外观策略解析该主题（不改全局主题）。
-    private func tokens(for definition: ThemeDefinition) -> ResolvedThemeTokens {
-        themes.resolvedTokens(for: definition, systemIsDark: colorScheme == .dark)
     }
 }
 

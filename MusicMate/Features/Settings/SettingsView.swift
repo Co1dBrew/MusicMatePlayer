@@ -6,15 +6,11 @@ import SwiftUI
 /// iCloud（iCloud 同步，行尾显示关闭 / 已开启 / 同步中 / 不可用）、收听日志与隐私（收听日志，行尾显示已开启 / 已关闭）、存储与缓存、帮助（使用帮助、诊断信息）、关于（版本、隐私说明）。
 /// Pro 状态只影响 Pro 分组自身的显示，播放相关功能不受影响。
 /// DEBUG_PANEL 构建里版本号行 3 秒内连点 7 次进入调试面板；Release 构建里没有任何点按处理（编译期排除）。
+///
+/// 每个分组是独立的 View 结构体（`MusicSettingsSection` 等），各自从 Environment 取用到的服务，本视图的状态经
+/// Binding / 回调传入。不要把分组改回计算属性：那样所有分组都内联进 `body` 的类型，body 值曾大到 56 KB，
+/// 真机主线程栈在 `___chkstk_darwin` 溢出（F1d，上限见 `ViewBodySizeTests`）。
 struct SettingsView: View {
-    @Environment(AppEnvironment.self) private var environment
-    @Environment(MusicAuthService.self) private var auth
-    @Environment(EntitlementStore.self) private var entitlements
-    @Environment(ThemeStore.self) private var themes
-    @Environment(AppRouter.self) private var router
-    @Environment(\.openURL) private var openURL
-    @Environment(\.theme) private var theme
-
     /// 可清理缓存的字节数；nil = 还没算。
     @State private var cacheBytes: Int64?
     #if DEBUG_PANEL
@@ -25,21 +21,24 @@ struct SettingsView: View {
     @State private var didApplyDemoScreen = false
     #endif
 
-    private let version = AppVersionInfo.current
     private let cache = CacheMaintenance()
 
     var body: some View {
         List {
-            musicSection
-            appearanceSection
-            proSection
-            favoritesSection
-            weatherSection
-            iCloudSection
-            listeningLogSection
-            storageSection
-            helpSection
-            aboutSection
+            MusicSettingsSection()
+            AppearanceSettingsSection()
+            ProSettingsSection()
+            FavoritesSettingsSection()
+            WeatherSettingsSection()
+            ICloudSettingsSection()
+            ListeningLogSettingsSection()
+            StorageSettingsSection(cacheBytes: $cacheBytes, cache: cache)
+            HelpSettingsSection()
+            #if DEBUG_PANEL
+            AboutSettingsSection(onVersionTap: { registerVersionTap() })
+            #else
+            AboutSettingsSection()
+            #endif
         }
         .scrollContentBackground(.hidden)
         .themedBackground()
@@ -62,9 +61,38 @@ struct SettingsView: View {
         #endif
     }
 
-    // MARK: Apple Music
+    // MARK: 调试（只在 DEBUG_PANEL 构建里编译）
 
-    private var musicSection: some View {
+    #if DEBUG_PANEL
+    /// 版本号行的隐藏入口：3 秒内连点 7 次进入调试面板。
+    private func registerVersionTap() {
+        if hiddenTaps.registerTap(at: ProcessInfo.processInfo.systemUptime) {
+            isShowingDebugPanel = true
+        }
+    }
+
+    /// `-MMDemoScreen diagnostics | debugPanel | listeningLog`：设置页第一次出现时推入诊断信息 / 调试面板 / 收听日志页。
+    private func applyDemoScreen() {
+        guard !didApplyDemoScreen else { return }
+        didApplyDemoScreen = true
+        switch AppDemoScreen.fromLaunchArguments() {
+        case .diagnostics?: isShowingDemoDiagnostics = true
+        case .debugPanel?: isShowingDebugPanel = true
+        case .listeningLog?, .listeningLogList?, .listeningLogListWeather?: isShowingDemoListeningLog = true
+        default: break
+        }
+    }
+    #endif
+}
+
+// MARK: - Apple Music
+
+private struct MusicSettingsSection: View {
+    @Environment(MusicAuthService.self) private var auth
+    @Environment(AppRouter.self) private var router
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
         Section {
             SettingsValueRow(
                 "授权状态",
@@ -88,7 +116,7 @@ struct SettingsView: View {
         } header: {
             Text("Apple Music")
         } footer: {
-            sectionFooter("搜索、播放与浏览资料库需要访问 Apple Music；资料库只在本机处理。")
+            SettingsSectionFooter("搜索、播放与浏览资料库需要访问 Apple Music；资料库只在本机处理。")
         }
     }
 
@@ -102,10 +130,15 @@ struct SettingsView: View {
             router.presentSubscriptionOffer(itemID: nil, message: .join)
         }
     }
+}
 
-    // MARK: 外观
+// MARK: - 外观
 
-    private var appearanceSection: some View {
+private struct AppearanceSettingsSection: View {
+    @Environment(ThemeStore.self) private var themes
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
         Section {
             // 主题中心只从这里进（主题不是单独的标签）。经路由推入（`.pendingSettingsRoute()`），与别处打开主题中心共用一个目的地。
             Button {
@@ -143,13 +176,18 @@ struct SettingsView: View {
         } header: {
             Text("外观")
         } footer: {
-            sectionFooter("天气背景效果：在背景上叠一层随天气变化的轻量效果，不影响封面与文字。")
+            SettingsSectionFooter("天气背景效果：在背景上叠一层随天气变化的轻量效果，不影响封面与文字。")
         }
     }
+}
 
-    // MARK: Pro
+// MARK: - Pro
 
-    private var proSection: some View {
+private struct ProSettingsSection: View {
+    @Environment(EntitlementStore.self) private var entitlements
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
         Section {
             SettingsValueRow(
                 "状态",
@@ -178,15 +216,12 @@ struct SettingsView: View {
             .disabled(entitlements.isRestoring)
             .themedListRowBackground()
             if let message = entitlements.restoreMessage {
-                Text(message)
-                    .themedFont(.footnote)
-                    .foregroundStyle(theme.colors.textSecondary)
-                    .themedListRowBackground()
+                RestoreMessageRow(message: message)
             }
         } header: {
             Text("Pro")
         } footer: {
-            sectionFooter("Pro 一次购买、永久解锁：导入主题、Pro 主题与备用图标。播放、搜索与资料库浏览永久免费，不受 Pro 影响。")
+            SettingsSectionFooter("Pro 一次购买、永久解锁：导入主题、Pro 主题与备用图标。播放、搜索与资料库浏览永久免费，不受 Pro 影响。")
         }
     }
 
@@ -197,10 +232,28 @@ struct SettingsView: View {
             router.showNotice(String(localized: "已恢复 Pro"), systemImage: "checkmark.seal")
         }
     }
+}
 
-    // MARK: 快速收藏
+/// 恢复购买按钮下方的说明（没找到购买或失败时）。
+private struct RestoreMessageRow: View {
+    let message: String
+    @Environment(\.theme) private var theme
 
-    private var favoritesSection: some View {
+    var body: some View {
+        Text(message)
+            .themedFont(.footnote)
+            .foregroundStyle(theme.colors.textSecondary)
+            .themedListRowBackground()
+    }
+}
+
+// MARK: - 快速收藏
+
+private struct FavoritesSettingsSection: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
         let store = environment.localPlaylists
         return Section {
             Picker(selection: favoritesBinding) {
@@ -216,7 +269,7 @@ struct SettingsView: View {
         } header: {
             Text("快速收藏")
         } footer: {
-            sectionFooter("正在播放页的星标按钮会把当前歌曲加入这个歌单，再点一下移出。歌单只保存在 MusicMate 里，不会出现在“音乐”App；可在 资料库 > 歌单 > MusicMate 歌单 里新建和管理。")
+            SettingsSectionFooter("正在播放页的星标按钮会把当前歌曲加入这个歌单，再点一下移出。歌单只保存在 MusicMate 里，不会出现在“音乐”App；可在 资料库 > 歌单 > MusicMate 歌单 里新建和管理。")
         }
     }
 
@@ -232,11 +285,16 @@ struct SettingsView: View {
             }
         )
     }
+}
 
-    // MARK: 收听日志与隐私
+// MARK: - 天气
 
-    /// 天气（1.4）：“天气与通知”经路由推入（`.pendingSettingsRoute()`），与“天气与音乐”页的“天气设置”共用一个目的地，栈里只有一份。
-    private var weatherSection: some View {
+/// 天气（1.4）：“天气与通知”经路由推入（`.pendingSettingsRoute()`），与“天气与音乐”页的“天气设置”共用一个目的地，栈里只有一份。
+private struct WeatherSettingsSection: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
         Section {
             Button {
                 router.openSettings(.weather)
@@ -253,13 +311,20 @@ struct SettingsView: View {
         } header: {
             Text("天气")
         } footer: {
-            sectionFooter("位置只用来取当地天气；手选城市不需要定位权限。")
+            SettingsSectionFooter("位置只用来取当地天气；手选城市不需要定位权限。")
         }
     }
+}
 
-    /// iCloud（FR-SYNC-01）：“iCloud 同步”经路由推入（`.pendingSettingsRoute()`，截图钩子 `icloudSync` 也经这里），
-    /// 行尾显示关闭 / 已开启 / 同步中 / 不可用（`ICloudSyncText.summary`）。
-    private var iCloudSection: some View {
+// MARK: - iCloud
+
+/// iCloud（FR-SYNC-01）：“iCloud 同步”经路由推入（`.pendingSettingsRoute()`，截图钩子 `icloudSync` 也经这里），
+/// 行尾显示关闭 / 已开启 / 同步中 / 不可用（`ICloudSyncText.summary`）。
+private struct ICloudSettingsSection: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
         Section {
             Button {
                 router.openSettings(.iCloudSync)
@@ -277,8 +342,14 @@ struct SettingsView: View {
             Text("iCloud")
         }
     }
+}
 
-    private var listeningLogSection: some View {
+// MARK: - 收听日志与隐私
+
+private struct ListeningLogSettingsSection: View {
+    @Environment(AppEnvironment.self) private var environment
+
+    var body: some View {
         Section {
             NavigationLink {
                 ListeningLogSettingsView()
@@ -294,13 +365,20 @@ struct SettingsView: View {
         } header: {
             Text("收听日志与隐私")
         } footer: {
-            sectionFooter("收听日志默认关闭；开启后保存在本机（开启 iCloud 同步时存到你自己的 iCloud），不会上传给开发者，可随时关闭或清除。")
+            SettingsSectionFooter("收听日志默认关闭；开启后保存在本机（开启 iCloud 同步时存到你自己的 iCloud），不会上传给开发者，可随时关闭或清除。")
         }
     }
+}
 
-    // MARK: 存储与缓存
+// MARK: - 存储与缓存
 
-    private var storageSection: some View {
+/// 缓存大小由 `SettingsView` 在出现时计算（`cacheBytes`），清除后在这里重算。
+private struct StorageSettingsSection: View {
+    @Binding var cacheBytes: Int64?
+    let cache: CacheMaintenance
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
         Section {
             SettingsValueRow(
                 "可清理的缓存",
@@ -315,7 +393,7 @@ struct SettingsView: View {
         } header: {
             Text("存储与缓存")
         } footer: {
-            sectionFooter("只清除图片缓存，需要时会重新加载；已导入的主题和设置不受影响。")
+            SettingsSectionFooter("只清除图片缓存，需要时会重新加载；已导入的主题和设置不受影响。")
         }
     }
 
@@ -324,10 +402,12 @@ struct SettingsView: View {
         cacheBytes = cache.usage()
         router.showNotice(String(localized: "缓存已清除"), systemImage: "checkmark.circle")
     }
+}
 
-    // MARK: 帮助
+// MARK: - 帮助
 
-    private var helpSection: some View {
+private struct HelpSettingsSection: View {
+    var body: some View {
         Section {
             NavigationLink {
                 HelpView()
@@ -355,20 +435,22 @@ struct SettingsView: View {
             Text("帮助")
         }
     }
+}
 
-    // MARK: 关于
+// MARK: - 关于
 
-    private var aboutSection: some View {
+private struct AboutSettingsSection: View {
+    #if DEBUG_PANEL
+    /// 版本号行的点按：隐藏的调试面板入口（计数与导航状态在 `SettingsView`）。
+    let onVersionTap: () -> Void
+    #endif
+
+    private var version: AppVersionInfo { .current }
+
+    var body: some View {
         Section {
             versionRow
-            Label {
-                Text("资料库与听歌数据在本机处理（开启 iCloud 同步时存到你自己的 iCloud），不会上传给开发者或出售。")
-            } icon: {
-                Image(systemName: "lock.shield")
-            }
-            .themedFont(.subheadline)
-            .foregroundStyle(theme.colors.textSecondary)
-            .themedListRowBackground()
+            PrivacySummaryRow()
             NavigationLink {
                 PrivacyStatementView()
                     .extendsToDockedPlayer()
@@ -387,40 +469,43 @@ struct SettingsView: View {
         #if DEBUG_PANEL
         SettingsValueRow("版本", value: version.displayText, systemImage: "info.circle")
             .contentShape(Rectangle())
-            .onTapGesture(perform: registerVersionTap)
+            .onTapGesture(perform: onVersionTap)
         #else
         SettingsValueRow("版本", value: version.displayText, systemImage: "info.circle")
         #endif
     }
+}
 
-    private func sectionFooter(_ text: LocalizedStringKey) -> some View {
+/// 关于分组里的隐私摘要（只读）。
+private struct PrivacySummaryRow: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Label {
+            Text("资料库与听歌数据在本机处理（开启 iCloud 同步时存到你自己的 iCloud），不会上传给开发者或出售。")
+        } icon: {
+            Image(systemName: "lock.shield")
+        }
+        .themedFont(.subheadline)
+        .foregroundStyle(theme.colors.textSecondary)
+        .themedListRowBackground()
+    }
+}
+
+/// 设置页分组的说明文字（Section 的 footer）。
+private struct SettingsSectionFooter: View {
+    private let text: LocalizedStringKey
+    @Environment(\.theme) private var theme
+
+    init(_ text: LocalizedStringKey) {
+        self.text = text
+    }
+
+    var body: some View {
         Text(text)
             .themedFont(.footnote)
             .foregroundStyle(theme.colors.textSecondary)
     }
-
-    // MARK: 调试（只在 DEBUG_PANEL 构建里编译）
-
-    #if DEBUG_PANEL
-    /// 版本号行的隐藏入口：3 秒内连点 7 次进入调试面板。
-    private func registerVersionTap() {
-        if hiddenTaps.registerTap(at: ProcessInfo.processInfo.systemUptime) {
-            isShowingDebugPanel = true
-        }
-    }
-
-    /// `-MMDemoScreen diagnostics | debugPanel | listeningLog`：设置页第一次出现时推入诊断信息 / 调试面板 / 收听日志页。
-    private func applyDemoScreen() {
-        guard !didApplyDemoScreen else { return }
-        didApplyDemoScreen = true
-        switch AppDemoScreen.fromLaunchArguments() {
-        case .diagnostics?: isShowingDemoDiagnostics = true
-        case .debugPanel?: isShowingDebugPanel = true
-        case .listeningLog?, .listeningLogList?, .listeningLogListWeather?: isShowingDemoListeningLog = true
-        default: break
-        }
-    }
-    #endif
 }
 
 /// 设置页的只读“名称 — 值”行。
