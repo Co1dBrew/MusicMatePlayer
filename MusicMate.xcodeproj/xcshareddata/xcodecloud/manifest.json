@@ -1,0 +1,9 @@
+{
+  "id" : "d6691e54-bea8-49be-9351-e0729e054c0b",
+  "targets" : [
+    {
+      "id" : "a1b9eb0b-277c-4c1a-9457-e42340e01f42",
+      "name" : "MusicMate"
+    }
+  ]
+}
