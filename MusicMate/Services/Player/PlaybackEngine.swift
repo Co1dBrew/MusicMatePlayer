@@ -16,7 +16,8 @@ nonisolated enum EngineStatus: Hashable, Sendable {
 /// 引擎队列里的一项。
 ///
 /// `id` 在队列内唯一（同一首歌出现两次时 id 不同），删除、移动条目都用它；
-/// `trackID` 是对应的 `TrackItem.id`，引擎认不出来源时为 `nil`。
+/// `trackID` 是对应的 `TrackItem.id`，引擎认不出来源（电台推送）时为 `nil`。歌曲队列里对不上交给引擎的曲目的条目
+/// （系统重建队列后等）可以报歌曲自己的 id（`i.` 开头为资料库 id，否则为曲库 id），协调器按它构造能收藏的曲目（F3）。
 nonisolated struct EngineQueueEntry: Identifiable, Hashable, Sendable {
     let id: String
     let trackID: String?

@@ -88,8 +88,7 @@ final class MusicKitPlaybackEngine: PlaybackEngine {
             guard let song else { continue }
             let entry = MusicKit.MusicPlayer.Queue.Entry(song)
             entries.append(entry)
-            entryMap[entry.id] = item.id
-            itemMap[song.id] = item.id
+            Self.register(item, entryID: entry.id, songID: song.id, entries: &entryMap, items: &itemMap)
             if index == start { startEntry = entry }
         }
         guard let startEntry, let startSong = songs[start] else {
@@ -285,8 +284,7 @@ final class MusicKitPlaybackEngine: PlaybackEngine {
             guard let song else { continue }
             let entry = MusicKit.MusicPlayer.Queue.Entry(song)
             newEntries.append(entry)
-            entryTrackIDs[entry.id] = item.id
-            itemTrackIDs[song.id] = item.id
+            Self.register(item, entryID: entry.id, songID: song.id, entries: &entryTrackIDs, items: &itemTrackIDs)
         }
         guard let first = newEntries.first else {
             log.error(.player, "insert failed: no playable items")
@@ -419,9 +417,35 @@ final class MusicKitPlaybackEngine: PlaybackEngine {
     }
 
     private func trackID(for entry: MusicKit.MusicPlayer.Queue.Entry) -> String? {
-        if let id = entryTrackIDs[entry.id] { return id }
-        if let itemID = entry.item?.id { return itemTrackIDs[itemID] }
-        return nil
+        Self.trackID(
+            entryID: entry.id, itemID: entry.item?.id, inStationQueue: queueStation != nil,
+            entries: entryTrackIDs, items: itemTrackIDs
+        )
+    }
+
+    /// 登记交给播放器的一首：条目 id 与歌曲的各个 id 都对到 `item.id`。系统重建队列后条目 id 会变，只能按条目里的歌曲认；
+    /// 那首歌可能报解析出的歌曲 id，也可能报它的另一个 id（资料库 id ↔ 曲库 id），所以曲目自己的资料库 / 曲库 id 也登记（F3）。
+    nonisolated static func register(
+        _ item: TrackItem, entryID: String, songID: MusicItemID,
+        entries: inout [String: String], items: inout [MusicItemID: String]
+    ) {
+        entries[entryID] = item.id
+        for id in [item.ref.catalogId, item.ref.libraryId, item.id, songID.rawValue].compactMap({ $0 }) {
+            items[MusicItemID(id)] = item.id
+        }
+    }
+
+    /// 条目 → `TrackItem.id`：先按条目 id，再按条目里歌曲的 id。都对不上时：歌曲队列里报歌曲自己的 id（`i.` 开头为资料库 id，
+    /// 否则为曲库 id），协调器据此当作能收藏、能记收听日志的歌曲（F3：原来报 nil，被当成电台推送的歌、不能收藏）；
+    /// 电台推送的条目与没有歌曲的条目报 nil（认不出来源）。
+    nonisolated static func trackID(
+        entryID: String, itemID: MusicItemID?, inStationQueue: Bool,
+        entries: [String: String], items: [MusicItemID: String]
+    ) -> String? {
+        if let id = entries[entryID] { return id }
+        guard let itemID else { return nil }
+        if let id = items[itemID] { return id }
+        return inStationQueue ? nil : itemID.rawValue
     }
 
     private func hasQueue(_ player: ApplicationMusicPlayer) -> Bool {

@@ -6,6 +6,9 @@ import SwiftUI
 // 标签组正上方（各页面同一位置），有正在播放且放得下时“收藏 / 添加到歌单”组合在它上面；与导航栏按钮之间留不出间距时
 // 先不放收藏组合，再放不下就不显示。导航栏按钮数由页面出现时登记（`sideBarToolbarItems(_:in:)`）；推入的页面不登记，
 // 按推入页最多的按钮数估计。尺寸常量按模拟器 iPhone Duo 外屏（466×678，竖持 / 横持）截图量出。
+// 只登记真在竖条里的按钮（F3）：Duo 内屏横持时内容区的导航栏是横的（页面层 `toolbarVerticalEdge` 为 nil），竖条里只有标签组，
+// 登记 0 个，并按标签记住“不在竖条”，推入的页面也按 0 个算。原来照登记完整按钮数、推入页按最多估计，被判放不下，
+// 识曲按钮与收藏组合都撤掉了（用户 11-19 真机截图）。
 
 // MARK: - 纯函数
 
@@ -71,8 +74,11 @@ nonisolated struct MusicRecognitionSideBarLayout: Equatable, Sendable {
 
 /// 竖向栏时当前页面在竖条里有几个导航栏按钮：页面出现时登记、消失时注销（`sideBarToolbarItems(_:in:)`），
 /// 主界面的听歌识曲按钮据此避开。推入页面时根页面会消失、注销，推入的页面不登记，`visibleItemCount(in:)` 为 nil（按最多估计）。
+/// 只登记真在竖条里的按钮（F3）：页面的导航栏不在竖条里（Duo 内屏横持，内容区的导航栏是横的）时按 0 个登记，并按标签记住
+/// “不在竖条”（注销时不清掉）：推入的页面没有登记时按 0 个算，不按最多估计。
 /// 只算选中标签里的页面：切标签时旧标签的页面若没收到消失回调，残留的登记不算（截图钩子切标签时实测会残留）。
-/// 由 `MainTabView` 持有并放进环境。
+/// 由 `MainTabView` 持有并放进环境。写入只来自页面出现、消失与环境值变化（`SideBarToolbarRegistration`），相同的值不写；
+/// 布局结果不回写页面（见 `MusicRecognitionButtonPlacement` 里的说明）。
 @Observable
 final class SideBarToolbarRegistry {
     private struct Entry: Equatable {
@@ -81,34 +87,74 @@ final class SideBarToolbarRegistry {
     }
 
     private var entries: [UUID: Entry] = [:]
+    /// 各标签的导航栏在不在竖条里（最近一次登记或环境值变化时记下）。注销时不清掉：推入的页面不登记，靠它区分“0 个”与“不知道”。
+    private var toolbarInSideBar: [AppTab: Bool] = [:]
 
-    /// `tab` 里登记中的页面最多的按钮数（过渡中两个页面可能同时在场，取大的）；没有页面登记（或 `tab` 为 nil）为 nil。
+    /// `tab` 里登记中的页面最多的按钮数（过渡中两个页面可能同时在场，取大的）。没有页面登记时：已知 `tab` 的导航栏不在竖条里
+    /// 为 0，否则为 nil（按最多估计）；`tab` 为 nil 时为 nil。
     func visibleItemCount(in tab: AppTab?) -> Int? {
-        entries.values.filter { $0.tab == tab }.map(\.count).max()
+        guard let tab else { return nil }
+        if let count = entries.values.filter({ $0.tab == tab }).map(\.count).max() { return count }
+        return toolbarInSideBar[tab] == false ? 0 : nil
     }
 
-    func register(_ count: Int, in tab: AppTab, for id: UUID) {
-        let entry = Entry(tab: tab, count: count)
+    /// - Parameter inSideBar: 本页的导航栏在不在竖条里（页面层 `toolbarVerticalEdge` 非 nil）；不在时按 0 个登记。
+    func register(_ count: Int, in tab: AppTab, for id: UUID, inSideBar: Bool = true) {
+        let entry = Entry(tab: tab, count: inSideBar ? count : 0)
         if entries[id] != entry { entries[id] = entry }
+        noteToolbar(inSideBar: inSideBar, in: tab)
     }
 
     func unregister(_ id: UUID) {
-        entries[id] = nil
+        if entries[id] != nil { entries[id] = nil }
+    }
+
+    /// 只记下 `tab` 的导航栏在不在竖条里、不动登记：页面被推入的页面盖住期间环境值变了（折叠、旋转）时用。
+    func noteToolbar(inSideBar: Bool, in tab: AppTab) {
+        if toolbarInSideBar[tab] != inSideBar { toolbarInSideBar[tab] = inSideBar }
     }
 }
 
 extension View {
-    /// 告诉主界面本页在竖向栏的竖条里有几个导航栏按钮（含系统搜索按钮），只在本页显示期间算数。
-    /// 挂在页面根视图上（导航栈里）；没有环境里的 `SideBarToolbarRegistry` 时什么也不做。
+    /// 告诉主界面本页在竖向栏的竖条里有几个导航栏按钮（含系统搜索按钮），只在本页显示期间算数；本页的导航栏不在竖条里
+    /// （页面层 `toolbarVerticalEdge` 为 nil，如 Duo 内屏横持）时按 0 个算。
+    /// 挂在页面根视图上（导航栈里，读到页面层的环境）；没有环境里的 `SideBarToolbarRegistry` 时什么也不做。
     /// `tab` 是本页所在的标签（只算选中标签里的页面）。
     func sideBarToolbarItems(_ count: Int, in tab: AppTab) -> some View {
         modifier(SideBarToolbarItemsReporter(count: count, tab: tab))
     }
 }
 
+/// 读页面层的 `toolbarVerticalEdge`（iOS 27.1+；更早的系统没有竖向栏，按不在竖条），交给 `SideBarToolbarRegistration` 登记。
 private struct SideBarToolbarItemsReporter: ViewModifier {
     let count: Int
     let tab: AppTab
+
+    func body(content: Content) -> some View {
+        if #available(iOS 27.1, *) {
+            content.modifier(EdgeAware(count: count, tab: tab))
+        } else {
+            content.modifier(SideBarToolbarRegistration(count: count, tab: tab, inSideBar: false))
+        }
+    }
+
+    @available(iOS 27.1, *)
+    private struct EdgeAware: ViewModifier {
+        let count: Int
+        let tab: AppTab
+        @Environment(\.toolbarVerticalEdge) private var verticalEdge
+
+        func body(content: Content) -> some View {
+            content.modifier(SideBarToolbarRegistration(count: count, tab: tab, inSideBar: verticalEdge != nil))
+        }
+    }
+}
+
+/// 页面出现时登记、消失时注销；显示期间按钮数或导航栏位置变了再登记。只在这几处写入，相同的值登记表不写。
+private struct SideBarToolbarRegistration: ViewModifier {
+    let count: Int
+    let tab: AppTab
+    let inSideBar: Bool
 
     @Environment(SideBarToolbarRegistry.self) private var registry: SideBarToolbarRegistry?
     @State private var id = UUID()
@@ -118,15 +164,23 @@ private struct SideBarToolbarItemsReporter: ViewModifier {
         content
             .onAppear {
                 isVisible = true
-                registry?.register(count, in: tab, for: id)
+                registry?.register(count, in: tab, for: id, inSideBar: inSideBar)
             }
             .onDisappear {
                 isVisible = false
                 registry?.unregister(id)
             }
-            // 只在显示期间更新：离开本页时（例如推入页面后退出选择模式）不再登记回去。
+            // 只在显示期间更新按钮数：离开本页时（例如推入页面后退出选择模式）不再登记回去。
             .onChange(of: count) { _, newCount in
-                if isVisible { registry?.register(newCount, in: tab, for: id) }
+                if isVisible { registry?.register(newCount, in: tab, for: id, inSideBar: inSideBar) }
+            }
+            // 导航栏进出竖条（折叠、旋转）：显示期间重新登记；被推入的页面盖住时只记下位置，推入的页面据此估计。
+            .onChange(of: inSideBar) { _, newValue in
+                if isVisible {
+                    registry?.register(count, in: tab, for: id, inSideBar: newValue)
+                } else {
+                    registry?.noteToolbar(inSideBar: newValue, in: tab)
+                }
             }
     }
 }

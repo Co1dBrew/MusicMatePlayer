@@ -1146,9 +1146,14 @@ final class PlayerCoordinator {
         if shuffle != enabled { shuffle = enabled }
     }
 
-    /// 引擎条目 → 曲目：认得出的用已知的 `TrackItem`，认不出的用条目自己的显示信息构造最小曲目。
+    /// 引擎条目 → 曲目：认得出的用已知的 `TrackItem`；引擎报了歌曲 id 却没登记过的（系统重建队列后对不上等，F3）按这个 id
+    /// 构造能收藏、能记收听日志的曲目（`unregisteredTrack`）；认不出来源的（电台推送，trackID 为 nil）用条目自己的显示信息
+    /// 构造占位曲目（`unknownTrackPrefix`，不能收藏、不记收听日志、不写入快照）。
     private func track(for entry: EngineQueueEntry) -> TrackItem {
-        if let trackID = entry.trackID, let track = knownTracks[trackID] { return track }
+        if let trackID = entry.trackID {
+            if let track = knownTracks[trackID] { return track }
+            if let track = Self.unregisteredTrack(id: trackID, entry: entry) { return track }
+        }
         let id = Self.unknownTrackPrefix + entry.id
         return TrackItem(
             id: id,
@@ -1159,6 +1164,22 @@ final class PlayerCoordinator {
             duration: entry.duration,
             artwork: entry.artwork,
             source: .catalog
+        )
+    }
+
+    /// 引擎报来、没登记过的歌曲 id → 曲目，显示信息取自条目。`i.` 开头为资料库 id，否则为曲库 id（与 `MusicKitRepository` 一致）；
+    /// id 为空时为 nil。
+    private nonisolated static func unregisteredTrack(id: String, entry: EngineQueueEntry) -> TrackItem? {
+        let isLibrary = id.hasPrefix("i.")
+        guard let ref = isLibrary ? TrackRef(libraryId: id) : TrackRef(catalogId: id) else { return nil }
+        return TrackItem(
+            id: id,
+            ref: ref,
+            title: entry.title,
+            artistName: entry.subtitle ?? "",
+            duration: entry.duration,
+            artwork: entry.artwork,
+            source: isLibrary ? .library : .catalog
         )
     }
 

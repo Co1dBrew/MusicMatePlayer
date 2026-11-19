@@ -178,4 +178,31 @@ struct MusicKitPlaybackEngineMappingTests {
             _ = try await MusicKitPlaybackEngine.resolveAligned([Self.track(1)], using: resolver)
         }
     }
+
+    // MARK: 条目 → TrackItem.id（F3）
+
+    @Test func trackIDSurvivesRebuiltQueueEntries() {
+        // 资料库歌曲按曲库版本交给播放器：系统重建队列后条目 id 变了，条目里的歌曲可能报曲库 id，也可能报资料库 id。
+        let item = TrackItem(
+            id: "i.lib1", ref: TrackRef(libraryId: "i.lib1", catalogId: "100")!,
+            title: "Song", artistName: "Artist", duration: 200, source: .library
+        )
+        var entries: [String: String] = [:]
+        var items: [MusicItemID: String] = [:]
+        MusicKitPlaybackEngine.register(item, entryID: "e1", songID: MusicItemID("100"), entries: &entries, items: &items)
+        func lookup(_ entryID: String, _ itemID: String?, station: Bool = false) -> String? {
+            MusicKitPlaybackEngine.trackID(
+                entryID: entryID, itemID: itemID.map { MusicItemID($0) }, inStationQueue: station,
+                entries: entries, items: items
+            )
+        }
+        #expect(lookup("e1", nil) == "i.lib1")
+        #expect(lookup("rebuilt", "100") == "i.lib1")
+        #expect(lookup("rebuilt", "i.lib1") == "i.lib1")
+        // 对不上的歌：歌曲队列里报歌曲自己的 id（协调器当作能收藏的歌）；电台推送的条目、没有歌曲的条目报 nil。
+        #expect(lookup("rebuilt", "200") == "200")
+        #expect(lookup("rebuilt", "i.other") == "i.other")
+        #expect(lookup("rebuilt", "200", station: true) == nil)
+        #expect(lookup("rebuilt", nil) == nil)
+    }
 }

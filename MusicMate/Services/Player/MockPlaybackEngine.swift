@@ -65,6 +65,16 @@ final class MockPlaybackEngine: PlaybackEngine {
         let track: TrackItem
         /// 电台推送的条目报告 trackID 为 nil（与真实引擎一致：认不出来源）。
         var reportsTrackID = true
+        /// 系统改动后报告的 trackID（`simulateReportedTrackID`），优先于上面的规则。
+        var reportedTrackID: String?
+    }
+
+    /// 模拟系统改动了条目的来源：真实引擎在系统重建队列后对不上交给它的曲目时，报歌曲自己的 id（F3）。
+    /// 之后第 `index` 条报告 `trackID`。
+    func simulateReportedTrackID(_ trackID: String, forEntryAt index: Int) {
+        guard entries.indices.contains(index) else { return }
+        entries[index].reportedTrackID = trackID
+        publish()
     }
 
     /// 电台模式（`setQueue(station:)` 之后、下一次建立歌曲队列之前）：当前条目之后总保留 `stationLookahead` 条，
@@ -545,7 +555,7 @@ final class MockPlaybackEngine: PlaybackEngine {
             entries: entries.map { entry in
                 EngineQueueEntry(
                     id: entry.id,
-                    trackID: entry.reportsTrackID ? entry.track.id : nil,
+                    trackID: entry.reportedTrackID ?? (entry.reportsTrackID ? entry.track.id : nil),
                     title: entry.track.title,
                     subtitle: entry.track.artistName,
                     artwork: entry.track.artwork,

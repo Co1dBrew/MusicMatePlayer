@@ -336,5 +336,40 @@ struct PlayerCoordinatorStreamTests {
         #expect(relaunched.player.currentStream == nil)
         #expect(relaunched.player.queueEditingPolicy.allows(.insert))
     }
+
+    /// F3：系统重建队列后真实引擎对不上交给它的曲目，报歌曲自己的 id：仍是能收藏、能记收听日志的歌，不是“电台推送”的占位。
+    @Test func unregisteredSongIDFromEngineStaysSaveable() async throws {
+        final class ActivityLog { var items: [PlaybackActivity] = [] }
+        let harness = StreamHarness()
+        let log = ActivityLog()
+        harness.player.onPlaybackActivity = { log.items.append($0) }
+        await harness.player.play(stream: FakeStreamProvider([song(1), song(2)]))
+        await harness.settle()
+
+        harness.engine.simulateReportedTrackID("1440818839", forEntryAt: 0)
+        let catalog = try #require(harness.player.nowPlaying)
+        #expect(catalog.id == "1440818839")
+        #expect(catalog.ref == TrackRef(catalogId: "1440818839"))
+        #expect(catalog.source == .catalog)
+        #expect(catalog.title == "Stream 1")
+        #expect(catalog.artistName == "Artist")
+        #expect(!catalog.isPlaybackPlaceholder)
+        #expect(LocalPlaylistStore.canSave(catalog))
+        #expect(harness.player.currentStream != nil)
+
+        // 资料库 id（`i.` 开头）；暂停后继续，收听日志收到的是这首歌。
+        harness.engine.simulateReportedTrackID("i.AbC123", forEntryAt: 0)
+        let library = try #require(harness.player.nowPlaying)
+        #expect(library.ref == TrackRef(libraryId: "i.AbC123"))
+        #expect(library.source == .library)
+        #expect(LocalPlaylistStore.canSave(library))
+        await harness.player.togglePlayPause()
+        await harness.player.togglePlayPause()
+        guard case .resumed(let resumed, _)? = log.items.last else {
+            Issue.record("expected resumed, got \(String(describing: log.items.last))")
+            return
+        }
+        #expect(resumed.id == "i.AbC123")
+    }
 }
 #endif

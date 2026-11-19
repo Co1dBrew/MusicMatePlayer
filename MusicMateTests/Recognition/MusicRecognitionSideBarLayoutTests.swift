@@ -110,4 +110,32 @@ struct SideBarToolbarRegistryTests {
         registry.register(3, in: .library, for: library)
         #expect(registry.visibleItemCount(in: .library) == 3)
     }
+
+    /// F3：Duo 内屏横持时内容区的导航栏是横的，竖条里只有标签组：资料库显示完整 5 个按钮，但竖条里一个也没有。
+    @Test func toolbarOutsideSideBarCountsAsZeroAndIsRemembered() {
+        let registry = SideBarToolbarRegistry()
+        let library = UUID(), settings = UUID()
+        registry.register(5, in: .library, for: library, inSideBar: false)
+        registry.register(0, in: .settings, for: settings, inSideBar: false)
+        #expect(registry.visibleItemCount(in: .library) == 0)
+        // 推入页面后根页面注销：已知导航栏不在竖条里，推入页按 0 个算（不按最多估计）。
+        registry.unregister(library)
+        registry.unregister(settings)
+        #expect(registry.visibleItemCount(in: .library) == 0)
+        #expect(registry.visibleItemCount(in: .settings) == 0)
+        // 没登记过的标签仍是不知道。
+        #expect(registry.visibleItemCount(in: .search) == nil)
+        // 被盖住期间导航栏进了竖条（折到外屏）：推入页又按最多估计。
+        registry.noteToolbar(inSideBar: true, in: .library)
+        #expect(registry.visibleItemCount(in: .library) == nil)
+        // 回到根页面、导航栏在竖条里：按登记的按钮数；之后再推入，按最多估计（外屏行为不变）。
+        registry.register(3, in: .library, for: library, inSideBar: true)
+        #expect(registry.visibleItemCount(in: .library) == 3)
+        registry.unregister(library)
+        #expect(registry.visibleItemCount(in: .library) == nil)
+        // 显示期间导航栏离开竖条：重新登记为 0。
+        registry.register(3, in: .library, for: library, inSideBar: true)
+        registry.register(3, in: .library, for: library, inSideBar: false)
+        #expect(registry.visibleItemCount(in: .library) == 0)
+    }
 }

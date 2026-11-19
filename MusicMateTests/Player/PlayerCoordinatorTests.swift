@@ -418,9 +418,10 @@ struct PlayerCoordinatorTests {
         #expect(harness.player.queue.count == 4)
     }
 
-    @Test func unknownEngineEntriesUseTheirOwnDisplayInfo() async throws {
+    @Test func unregisteredEngineEntriesBecomeSongsByTheirOwnID() async throws {
         let harness = Harness()
-        // 引擎里已有协调器认不出来源的条目（例如系统改动产生的）
+        // 引擎里已有协调器没登记过的条目（例如系统改动产生的），引擎报了歌曲 id：按这个 id 当作能收藏、能记收听日志的歌，
+        // 显示信息取自条目（F3：原来当成“电台推送”的占位，不能收藏）。trackID 为 nil 的电台条目仍是占位（见电台的测试）。
         let foreign = MockPlaybackEngine(autoAdvance: false)
         try await foreign.setQueue([catalogTrack(7)], startAt: 0, position: 0)
         let player = PlayerCoordinator(
@@ -435,14 +436,17 @@ struct PlayerCoordinatorTests {
         let item = try #require(player.queue.first)
         #expect(item.track.title == "Song 7")
         #expect(item.track.artistName == "Artist")
-        #expect(item.track.id.hasPrefix(PlayerCoordinator.unknownTrackPrefix))
+        #expect(item.track.id == "t7")
+        #expect(item.track.ref == TrackRef(catalogId: "t7"))
+        #expect(!item.track.isPlaybackPlaceholder)
+        #expect(LocalPlaylistStore.canSave(item.track))
         #expect(player.nowPlaying?.title == "Song 7")
         #expect(player.status == .paused)
 
-        // 认不出来源的曲目不写入快照
+        // 是真正的歌：写入快照（冷启动按 id 解析恢复）
         player.persistNow()
-        #expect(!harness.store.exists(forKey: .queueSnapshot))
-        // 仍可继续播放（只检查授权）
+        #expect(harness.store.load(QueueSnapshot.self, forKey: .queueSnapshot)?.entries.map(\.title) == ["Song 7"])
+        // 仍可继续播放（没登记过的曲目只检查授权）
         await player.togglePlayPause()
         #expect(player.status == .playing)
     }
