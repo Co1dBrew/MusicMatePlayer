@@ -82,10 +82,6 @@ final class SideBarToolbarRegistry {
 
     private var entries: [UUID: Entry] = [:]
 
-    /// 主界面竖条里放不下识曲按钮（`MusicRecognitionSideBarLayout.resolve` 为 nil，主界面写入）：
-    /// 资料库的“更多”菜单此时多一项“听歌识曲”。
-    var isRecognitionButtonHidden = false
-
     /// `tab` 里登记中的页面最多的按钮数（过渡中两个页面可能同时在场，取大的）；没有页面登记（或 `tab` 为 nil）为 nil。
     func visibleItemCount(in tab: AppTab?) -> Int? {
         entries.values.filter { $0.tab == tab }.map(\.count).max()

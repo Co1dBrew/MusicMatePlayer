@@ -94,12 +94,8 @@ private struct MusicRecognitionButtonPlacement: ViewModifier {
                             sideBar: layout, onMeasure: updateWindow
                         )
                     }
-                    // 竖条里放不下时，资料库把“听歌识曲”放进“更多”菜单。
-                    .onChange(of: usesSideBar && layout == nil, initial: true) { _, hidden in
-                        if sideBarToolbars?.isRecognitionButtonHidden != hidden {
-                            sideBarToolbars?.isRecognitionButtonHidden = hidden
-                        }
-                    }
+                    // 放不下时不把“已隐藏”写回给页面：资料库“更多”菜单若随之增减一项，工具栏重建又改动登记与布局，
+                    // 同一帧里来回触发（真机 Duo 横持栈溢出）。资料库竖向栏下的“更多”菜单始终带“听歌识曲”。
             } else {
                 let layer = MusicRecognitionButtonLayer(
                     scope: scope, verticalEdge: verticalEdge, isShown: isShown, showsRecognition: showsRecognition

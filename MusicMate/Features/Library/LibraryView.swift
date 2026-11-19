@@ -17,14 +17,13 @@ import SwiftUI
 ///   切换种类、离开本页（切标签、推入其他页、失去权限）、换数据仓库时退出选择模式并清空。
 /// - 竖向栏时（iOS 27.1+ `toolbarVerticalEdge` 非 nil，导航栏按钮与标签栏排进屏幕一侧的竖条，F2）：智能歌单、查找重复歌曲、
 ///   排序、选择 / 新建歌单收进“更多”菜单，竖条里只留“更多”和系统搜索；选择模式只留“全选”“完成”和搜索。
-///   竖条里的按钮数登记给主界面（`sideBarToolbarItems(_:in:)`），听歌识曲按钮据此避开；竖条放不下识曲按钮时“更多”里多一项“听歌识曲”。
+///   竖条里的按钮数登记给主界面（`sideBarToolbarItems(_:in:)`），听歌识曲按钮据此避开；“更多”里始终有一项“听歌识曲”（竖条放不下识曲按钮时也能识曲）。
 ///   没有竖向栏时工具栏不变。
 struct LibraryView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(EntitlementStore.self) private var entitlements
     @Environment(AppRouter.self) private var router
     @Environment(MusicRecognitionService.self) private var recognition: MusicRecognitionService?
-    @Environment(SideBarToolbarRegistry.self) private var sideBarToolbars: SideBarToolbarRegistry?
     @Environment(\.theme) private var theme
     @State private var model = LibraryModel()
     @State private var selection = TrackSelectionModel()
@@ -194,7 +193,8 @@ struct LibraryView: View {
                     Label("查找重复歌曲", systemImage: "square.on.square")
                 }
             }
-            if sideBarToolbars?.isRecognitionButtonHidden == true, let recognition {
+            // 始终带上（不看竖条里的识曲按钮是否放得下）：随它增减会和竖条布局互相触发。
+            if let recognition {
                 Section {
                     Button { router.startRecognition(with: recognition) } label: {
                         Label("听歌识曲", systemImage: "shazam.logo.fill")
