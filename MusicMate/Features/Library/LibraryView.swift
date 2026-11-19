@@ -15,8 +15,16 @@ import SwiftUI
 /// - 1.1 起歌曲种类右上角“选择”进入多选（`TrackSelectionModel`，不是 Pro）：点行只勾选不播放，工具栏变为“全选”“完成”，
 ///   底部操作栏“播放下一首 / 稍后播放 / 加入歌单…”（`TrackSelectionBar`，加入歌单经 `AddToPlaylistSheet` → `PlaylistWriteGateway`）。
 ///   切换种类、离开本页（切标签、推入其他页、失去权限）、换数据仓库时退出选择模式并清空。
+/// - 竖向栏时（iOS 27.1+ `toolbarVerticalEdge` 非 nil，导航栏按钮与标签栏排进屏幕一侧的竖条，F2）：智能歌单、查找重复歌曲、
+///   排序、选择 / 新建歌单收进“更多”菜单，竖条里只留“更多”和系统搜索；选择模式只留“全选”“完成”和搜索。
+///   竖条里的按钮数登记给主界面（`sideBarToolbarItems(_:in:)`），听歌识曲按钮据此避开；竖条放不下识曲按钮时“更多”里多一项“听歌识曲”。
+///   没有竖向栏时工具栏不变。
 struct LibraryView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(EntitlementStore.self) private var entitlements
+    @Environment(AppRouter.self) private var router
+    @Environment(MusicRecognitionService.self) private var recognition: MusicRecognitionService?
+    @Environment(SideBarToolbarRegistry.self) private var sideBarToolbars: SideBarToolbarRegistry?
     @Environment(\.theme) private var theme
     @State private var model = LibraryModel()
     @State private var selection = TrackSelectionModel()
@@ -25,12 +33,16 @@ struct LibraryView: View {
     @State private var isShowingAddToPlaylist = false
     @State private var isShowingSmartRules = false
     @State private var isShowingDuplicates = false
+    /// “更多”菜单里的智能歌单未解锁时弹出的 Pro 购买页（菜单项里挂的弹窗不会弹出，由本页弹，行为同 `ProLockedButton`）。
+    @State private var smartRulesPaywall: ProFeature?
     /// 本机歌单的新建 / 重命名 / 删除弹窗状态。
     @State private var localPlaylistEditing = LocalPlaylistEditing()
 
     var body: some View {
         MusicAccessGate(requirement: .library) {
-            content
+            VerticalTabBarReader { hasVerticalBar in
+                content(compactToolbar: hasVerticalBar)
+            }
                 .onAppear {
                     model.setRepository(environment.repository)
                     model.activate()
@@ -60,7 +72,8 @@ struct LibraryView: View {
         #endif
     }
 
-    private var content: some View {
+    /// - Parameter compactToolbar: 竖向栏时为 true：次要按钮收进“更多”菜单（见类型说明）。
+    private func content(compactToolbar: Bool) -> some View {
         // 头部与列表上下排开：头部不在滚动区里，列表只在自己的区域内滚动（不会滚到标题下面）。
         VStack(spacing: 0) {
             header
@@ -80,7 +93,9 @@ struct LibraryView: View {
         .toolbar(removing: .title)
         .searchable(text: $model.filterText, prompt: Text("筛选\(model.selectedKind.displayName)"))
         .searchToolbarBehavior(.minimize)
-        .toolbar { toolbarContent }
+        .toolbar { toolbarContent(compact: compactToolbar) }
+        .sideBarToolbarItems(toolbarItemCount(compact: compactToolbar), in: .library)
+        .proPaywall(feature: $smartRulesPaywall)
         .localPlaylistEditing($localPlaylistEditing)
         .navigationDestination(isPresented: $isShowingSmartRules) {
             SmartRuleListView(presentsSampleEditor: presentsSampleEditor)
@@ -93,12 +108,14 @@ struct LibraryView: View {
     }
 
     @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            SmartRulesEntryButton(isShowingRules: $isShowingSmartRules)
-        }
-        ToolbarItem(placement: .topBarLeading) {
-            DuplicateTracksEntryButton(isShowingDuplicates: $isShowingDuplicates)
+    private func toolbarContent(compact: Bool) -> some ToolbarContent {
+        if !compact {
+            ToolbarItem(placement: .topBarLeading) {
+                SmartRulesEntryButton(isShowingRules: $isShowingSmartRules)
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                DuplicateTracksEntryButton(isShowingDuplicates: $isShowingDuplicates)
+            }
         }
         if selection.isSelecting {
             ToolbarItem(placement: .topBarTrailing) {
@@ -108,6 +125,8 @@ struct LibraryView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("完成") { selection.end() }
             }
+        } else if compact {
+            ToolbarItem(placement: .topBarTrailing) { moreMenu }
         } else {
             if model.selectedKind == .songs {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -128,6 +147,64 @@ struct LibraryView: View {
         }
         // 搜索固定为右上角按钮（iPad 原本如此）：iPhone 默认放在导航栏抽屉里，会排到固定的“资料库”标题上面。
         DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+    }
+
+    /// 竖条里的导航栏按钮数（含系统搜索按钮），与 `toolbarContent(compact:)` 一致。
+    private func toolbarItemCount(compact: Bool) -> Int {
+        let search = 1
+        if selection.isSelecting { return (compact ? 0 : 2) + 2 + search }
+        if compact { return 1 + search }
+        let selectOrCreate = model.selectedKind == .songs || model.selectedKind == .playlists ? 1 : 0
+        return 2 + selectOrCreate + 1 + search
+    }
+
+    /// 竖向栏时的“更多”菜单：选择 / 新建歌单、排序（子菜单）、智能歌单、查找重复歌曲；竖条放不下识曲按钮时再加“听歌识曲”。
+    /// 选择模式下不显示（这些项在选择模式里原本就没有，或会离开本页、结束选择）。
+    private var moreMenu: some View {
+        Menu {
+            Section {
+                if model.selectedKind == .songs {
+                    Button { selection.begin() } label: {
+                        Label("选择", systemImage: "checkmark.circle")
+                    }
+                    .disabled(model.songs.items.isEmpty)
+                }
+                if model.selectedKind == .playlists {
+                    Button { localPlaylistEditing.beginCreating() } label: {
+                        Label("新建 MusicMate 歌单", systemImage: "plus")
+                    }
+                }
+                sortMenu
+            }
+            Section {
+                let isLocked = SmartRulesEntry.isLocked(entitlements)
+                Button {
+                    // 同 `SmartRulesEntryButton`（`ProLockedButton`）：已解锁推入智能歌单，未解锁弹出 Pro 购买页。
+                    if SmartRulesEntry.isLocked(entitlements) {
+                        smartRulesPaywall = .smartRules
+                    } else {
+                        isShowingSmartRules = true
+                    }
+                } label: {
+                    Label("智能歌单", systemImage: "wand.and.stars")
+                    if isLocked { Text("需要 Pro") }
+                }
+                .accessibilityHint(isLocked ? Text("需要 Pro，轻点查看购买选项") : Text(verbatim: ""))
+                Button { isShowingDuplicates = true } label: {
+                    Label("查找重复歌曲", systemImage: "square.on.square")
+                }
+            }
+            if sideBarToolbars?.isRecognitionButtonHidden == true, let recognition {
+                Section {
+                    Button { router.startRecognition(with: recognition) } label: {
+                        Label("听歌识曲", systemImage: "shazam.logo.fill")
+                    }
+                }
+            }
+        } label: {
+            Label("更多", systemImage: "ellipsis.circle")
+        }
+        .accessibilityLabel(Text("更多"))
     }
 
     /// 固定头部：大号标题、分段栏、流派条（歌曲种类且有已知流派时）。不参与列表滚动，选择模式下照常显示。

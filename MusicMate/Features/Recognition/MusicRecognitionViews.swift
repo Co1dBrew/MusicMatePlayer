@@ -29,7 +29,8 @@ nonisolated enum MusicRecognitionEntryPolicy {
 }
 
 extension View {
-    /// 叠一个“听歌识曲”按钮（独立于标签栏）：`.window` 层是竖条里约三分之一高度处的圆按钮，`.content` 层是贴边的侧边气泡。
+    /// 叠一个“听歌识曲”按钮（独立于标签栏）：`.window` 层是竖条里标签组正上方的圆按钮（避开当前页面的导航栏按钮，
+    /// 放不下不显示，见 `MusicRecognitionSideBarLayout`），`.content` 层是贴边的侧边气泡。
     /// 有竖向栏时只有 `.window` 那一层显示（在竖条里），没有时只有 `.content` 那一层显示（内容区边缘），两层都要挂。
     /// 标签栏里显示识曲圆钮时（`MusicRecognitionEntryPolicy.showsRecognitionTab`），`.content` 层由调用方传 `isShown: false`。
     /// 点按都走 `AppRouter.startRecognition(with:)`，面板由 `.musicRecognitionSheetHost()` 统一弹出。
@@ -43,8 +44,8 @@ extension View {
         modifier(MusicRecognitionSheetHost())
     }
 
-    /// 全屏播放页：有竖向栏时把“收藏 / 添加到歌单”组合放进竖条，位置与主界面相同（听歌识曲按钮所在位置的下方）。
-    /// 全屏播放页的竖条里那个位置上方是收起按钮，这里不再放听歌识曲按钮。
+    /// 全屏播放页：有竖向栏时把“收藏 / 添加到歌单”组合放进竖条，约 1/3 高度处留出的空位下方（空位上方是收起按钮），
+    /// 这里不放听歌识曲按钮。主界面的按钮组 F2 起改为贴在标签组上方（`MusicRecognitionSideBarLayout`），两处不再同一位置。
     func nowPlayingSideBarSaveGroup(isEnabled: Bool = true) -> some View {
         modifier(MusicRecognitionButtonPlacement(scope: .window, isShown: isEnabled, showsRecognition: false))
     }
@@ -71,22 +72,75 @@ private struct MusicRecognitionButtonPlacement: ViewModifier {
         let isShown: Bool
         let showsRecognition: Bool
         @Environment(\.toolbarVerticalEdge) private var verticalEdge
+        @Environment(\.layoutDirection) private var layoutDirection
+        @Environment(SideBarToolbarRegistry.self) private var sideBarToolbars: SideBarToolbarRegistry?
+        @Environment(AppRouter.self) private var router: AppRouter?
+        @Environment(PlayerCoordinator.self) private var player: PlayerCoordinator?
+        /// 主界面：图层量到的窗口几何（算 `sideBarLayout` 用）。
+        @State private var window = SideBarWindowGeometry()
 
         @ViewBuilder
         func body(content: Content) -> some View {
-            let layer = MusicRecognitionButtonLayer(
-                scope: scope, verticalEdge: verticalEdge, isShown: isShown, showsRecognition: showsRecognition
-            )
-            if scope == .window {
-                // 有竖向栏时收藏按钮在竖条里，告诉里面的曲目信息不用再放。
+            if scope == .window, showsRecognition {
+                // 主界面：按钮组贴在标签组上方、避开当前页面的导航栏按钮，放不下就不显示（`MusicRecognitionSideBarLayout`）。
+                let usesSideBar = isShown && verticalEdge != nil
+                let layout = usesSideBar ? sideBarLayout : nil
                 content
-                    .environment(\.nowPlayingSaveButtonsInSideBar, isShown && verticalEdge != nil)
-                    .overlay { layer }
+                    // 收藏组合在竖条里时，告诉里面的曲目信息不用再放；放不下收藏组合时仍由曲目信息放。
+                    .environment(\.nowPlayingSaveButtonsInSideBar, layout?.showsSaveGroup == true)
+                    .overlay {
+                        MusicRecognitionButtonLayer(
+                            scope: scope, verticalEdge: verticalEdge, isShown: isShown, showsRecognition: true,
+                            sideBar: layout, onMeasure: updateWindow
+                        )
+                    }
+                    // 竖条里放不下时，资料库把“听歌识曲”放进“更多”菜单。
+                    .onChange(of: usesSideBar && layout == nil, initial: true) { _, hidden in
+                        if sideBarToolbars?.isRecognitionButtonHidden != hidden {
+                            sideBarToolbars?.isRecognitionButtonHidden = hidden
+                        }
+                    }
             } else {
-                content.overlay { layer }
+                let layer = MusicRecognitionButtonLayer(
+                    scope: scope, verticalEdge: verticalEdge, isShown: isShown, showsRecognition: showsRecognition
+                )
+                if scope == .window {
+                    // 全屏播放页：有竖向栏时收藏组合在竖条里（收起按钮下方），告诉里面的曲目信息不用再放。
+                    content
+                        .environment(\.nowPlayingSaveButtonsInSideBar, isShown && verticalEdge != nil)
+                        .overlay { layer }
+                } else {
+                    content.overlay { layer }
+                }
             }
         }
+
+        private var sideBarLayout: MusicRecognitionSideBarLayout? {
+            guard verticalEdge != nil, window.height > 0 else { return nil }
+            return MusicRecognitionSideBarLayout.resolve(
+                containerHeight: window.height,
+                statusBarInSideBar: window.statusBarInSideBar,
+                toolbarItems: sideBarToolbars?.visibleItemCount(in: router?.selectedTab),
+                hasNowPlaying: player?.nowPlaying != nil
+            )
+        }
+
+        /// 记下图层量到的窗口高度，并重读竖条顶部有没有状态栏：竖向栏时状态栏矩形不是竖条里那一块（模拟器 Duo 外屏竖持读到
+        /// 466×2、横持隐藏状态栏读到 0×0），只能看它空不空；取不到按有。相同的值不写回，免得几何回调与重绘互相触发。
+        private func updateWindow(size: CGSize, insets _: EdgeInsets) {
+            let measured = SideBarWindowGeometry(
+                height: size.height,
+                statusBarInSideBar: SceneStatusBar.frame().map { !$0.isEmpty } ?? true
+            )
+            if window != measured { window = measured }
+        }
     }
+}
+
+/// 主界面竖条图层量到的窗口几何：铺满窗口的高度、竖条顶部有没有状态栏。
+private nonisolated struct SideBarWindowGeometry: Equatable, Sendable {
+    var height: CGFloat = 0
+    var statusBarInSideBar = true
 }
 
 private struct MusicRecognitionButtonLayer: View {
@@ -96,6 +150,10 @@ private struct MusicRecognitionButtonLayer: View {
     let isShown: Bool
     /// 是否放听歌识曲按钮；否则只留出它的位置（全屏播放页）。
     let showsRecognition: Bool
+    /// 主界面（`showsRecognition`）竖条里按钮组的纵向位置；nil 时不放（放不下，或还没量到窗口）。
+    var sideBar: MusicRecognitionSideBarLayout?
+    /// 主界面：把量到的窗口尺寸（铺满窗口）与安全区交回去算 `sideBar`。
+    var onMeasure: ((CGSize, EdgeInsets) -> Void)?
 
     var body: some View {
         if isShown, scope == .content, verticalEdge == nil {
@@ -107,27 +165,48 @@ private struct MusicRecognitionButtonLayer: View {
                 GeometryReader { full in
                     let center = Self.center(container: full.size, insets: insets, verticalEdge: verticalEdge)
                     let side = MusicRecognitionButton.side
-                    VStack(spacing: 10) {
+                    ZStack(alignment: .topLeading) {
+                        Color.clear
+                            .onChange(of: WindowMetrics(size: full.size, insets: insets), initial: true) { _, metrics in
+                                onMeasure?(metrics.size, metrics.insets)
+                            }
                         if showsRecognition {
-                            MusicRecognitionButton()
+                            // 主界面：识曲按钮固定在标签组正上方（各页面同一位置），有正在播放且放得下时“收藏 / 添加到歌单”
+                            // 组合在它上面。按按钮下沿对齐（高 0 的框、底对齐）：收藏组合随字号变高时向上长，按钮不动。
+                            if let sideBar {
+                                VStack(spacing: MusicRecognitionSideBarLayout.saveGroupSpacing) {
+                                    if sideBar.showsSaveGroup {
+                                        NowPlayingSaveGroup()
+                                    }
+                                    MusicRecognitionButton()
+                                }
+                                .frame(width: side, height: 0, alignment: .bottom)
+                                .offset(x: center.x - side / 2, y: sideBar.buttonCenterY + side / 2)
+                            }
                         } else {
-                            Color.clear.frame(width: side, height: side).allowsHitTesting(false)
-                        }
-                        // 有竖向栏时，“收藏 / 添加到歌单”组合紧跟在下面（没有竖向栏时这两个按钮在播放器的曲目信息里）。
-                        if scope == .window {
-                            NowPlayingSaveGroup()
+                            // 全屏播放页：留出按钮的位置（上方是收起按钮），收藏组合在下面。
+                            VStack(spacing: MusicRecognitionSideBarLayout.saveGroupSpacing) {
+                                Color.clear.frame(width: side, height: side).allowsHitTesting(false)
+                                NowPlayingSaveGroup()
+                            }
+                            .frame(width: side)
+                            .offset(x: center.x - side / 2, y: center.y - side / 2)
                         }
                     }
-                    .frame(width: side)
-                    .offset(x: center.x - side / 2, y: center.y - side / 2)
                 }
                 .ignoresSafeArea()
             }
         }
     }
 
+    private nonisolated struct WindowMetrics: Equatable {
+        var size: CGSize
+        var insets: EdgeInsets
+    }
+
     /// 按钮中心（铺满窗口 / 内容区的容器本地坐标）。有竖向栏且那条竖条够宽时在竖条正中，否则贴着安全区的后缘。
-    /// 高度取容器的三分之一，且不高于顶部 100 pt（竖条顶部是时钟与状态图标）。
+    /// 主界面只用其中的 x（y 由 `MusicRecognitionSideBarLayout` 给出）；全屏播放页的 y 取容器的三分之一，
+    /// 且不高于顶部 100 pt（竖条顶部是时钟与状态图标）。
     static func center(container: CGSize, insets: EdgeInsets, verticalEdge: HorizontalEdge?) -> CGPoint {
         let side = MusicRecognitionButton.side
         let y = max(container.height / 3, 100 + side / 2)
@@ -158,7 +237,7 @@ private struct MusicRecognitionSheetHost: ViewModifier {
 
 /// 圆形的“听歌识曲”按钮：点一下开始识别周围正在播放的音乐，并弹出识别面板（`AppRouter.startRecognition(with:)`）。
 struct MusicRecognitionButton: View {
-    static let side: CGFloat = 52
+    static let side: CGFloat = MusicRecognitionSideBarLayout.buttonSide
 
     @Environment(MusicRecognitionService.self) private var recognition: MusicRecognitionService?
     @Environment(AppRouter.self) private var router: AppRouter?

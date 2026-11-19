@@ -22,6 +22,8 @@ struct MainTabView: View {
     /// 是否显示常驻栏：量到新宽度时按 `AdaptiveLayoutPolicy.showsDockedPlayer(availableWidth:isShown:)` 带滞回判定（SEEK3），
     /// 迷你播放条与各标签的容器共用这一个值。
     @State private var showsDockedPlayer = false
+    /// 竖向栏时当前页面在竖条里有几个导航栏按钮（页面出现时登记），竖条里的听歌识曲按钮据此避开（F2）。
+    @State private var sideBarToolbars = SideBarToolbarRegistry()
 
     var body: some View {
         @Bindable var router = router
@@ -35,8 +37,10 @@ struct MainTabView: View {
                 )
             )
         }
-            // 有竖向标签栏（Duo 内屏横持等）时，听歌识曲按钮放在屏幕一侧的竖条里、标签栏上方。
+            // 有竖向标签栏（Duo 内屏横持等）时，听歌识曲按钮放在屏幕一侧的竖条里、标签栏上方，避开当前页面的导航栏按钮
+            // （`MusicRecognitionSideBarLayout`；页面登记的按钮数经环境里的 `SideBarToolbarRegistry` 传来）。
             .musicRecognitionButton(scope: .window)
+            .environment(sideBarToolbars)
             // 竖条按钮与侧边气泡共用的识别面板（全局一个）。
             .musicRecognitionSheetHost()
             .miniPlayerAccessory(isSuppressed: showsDockedPlayer)
@@ -65,14 +69,17 @@ struct MainTabView: View {
             Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: AppTab.home) {
                 // TODO(U6): 首页内容在 Features/Home/HomeView.swift。
                 tabContent(.home, showsRecognitionTab: showsRecognitionTab) {
-                    NavigationStack { HomeView().extendsToDockedPlayer().pendingMusicDetail(for: .home) }.id(router.homeRootResetCount)
+                    // 根页面登记竖条里的导航栏按钮数（首页、设置没有；搜索算上搜索栏，宁多勿少），资料库在 `LibraryView` 里按模式登记。
+                    NavigationStack {
+                        HomeView().extendsToDockedPlayer().pendingMusicDetail(for: .home).sideBarToolbarItems(0, in: .home)
+                    }.id(router.homeRootResetCount)
                 }
             }
             Tab(AppTab.search.title, systemImage: AppTab.search.systemImage, value: AppTab.search) {
                 // TODO(U2): 搜索在 Features/Search/SearchView.swift。若改用 `role: .search`，
                 // iOS 26 会把搜索标签单独放到标签栏末端（顺序变化），先确认用户文档。
                 tabContent(.search, showsRecognitionTab: showsRecognitionTab) {
-                    NavigationStack { SearchView().extendsToDockedPlayer().pendingMusicDetail(for: .search) }
+                    NavigationStack { SearchView().extendsToDockedPlayer().pendingMusicDetail(for: .search).sideBarToolbarItems(1, in: .search) }
                 }
             }
             Tab(AppTab.library.title, systemImage: AppTab.library.systemImage, value: AppTab.library) {
@@ -84,7 +91,7 @@ struct MainTabView: View {
             Tab(AppTab.settings.title, systemImage: AppTab.settings.systemImage, value: AppTab.settings) {
                 // TODO(D1): 设置在 Features/Settings/SettingsView.swift。
                 tabContent(.settings, showsRecognitionTab: showsRecognitionTab) {
-                    NavigationStack { SettingsView().extendsToDockedPlayer().pendingSettingsRoute() }
+                    NavigationStack { SettingsView().extendsToDockedPlayer().pendingSettingsRoute().sideBarToolbarItems(0, in: .settings) }
                 }
             }
             if #available(iOS 27.0, *) {
@@ -137,8 +144,8 @@ struct MainTabView: View {
 
 /// 读 iOS 27.1+ 的 `toolbarVerticalEdge`（系统是否把标签栏摆成竖向栏），交给 `content`；更早的系统没有竖向栏，给 false。
 /// 读的是 TabView 外层的环境（竖向栏由系统按窗口场景给出，与 `TabBarMinimizeBehaviorModifier` 读到同一值）；
-/// 值变化只换参数，TabView 不重建。
-private struct VerticalTabBarReader<Content: View>: View {
+/// 值变化只换参数，TabView 不重建。资料库页也用它决定竖向栏时把次要按钮收进“更多”菜单。
+struct VerticalTabBarReader<Content: View>: View {
     @ViewBuilder let content: (Bool) -> Content
 
     var body: some View {
