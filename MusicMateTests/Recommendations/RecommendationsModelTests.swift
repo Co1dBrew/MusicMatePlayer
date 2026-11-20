@@ -70,7 +70,8 @@ private final class FakeRecommendationSource {
 
 @MainActor
 private func waitUntil(_ condition: () -> Bool) async {
-    let deadline = ContinuousClock.now + .seconds(3)
+    // 条件满足就返回；上限放宽到 10 秒：整套测试并行跑、机器忙时，失败分支偶尔要 3 秒以上才走完（曾多次偶发失败）。
+    let deadline = ContinuousClock.now + .seconds(10)
     while !condition(), ContinuousClock.now < deadline {
         try? await Task.sleep(for: .milliseconds(2))
     }
