@@ -18,14 +18,20 @@ public struct PersonalStreamCandidate: Sendable, Hashable {
     public var baseScore: Double
     /// 推荐理由：给界面 / 日志的一句中文。
     public var reason: String
-    /// 来源：第 ``PersonalStreamConfig/catalogStartPick`` 首之前只挑资料库候选。
+    /// 来源：第 ``PersonalStreamConfig/catalogStartPick`` 首之前只挑资料库候选（情境会话除外）。
     public var source: Source
+    /// 用情境连续播放所选情境的搜索词（``WeatherMapping/searchTerms(for:)``）从曲库搜来时为那个搜索词，由 App 填；
+    /// 情境会话据此把它算作强相关（``WeatherSceneRelevance/strong``）。其余为 nil。
+    public var sceneSearchTerm: String?
 
-    public init(track: RuleTrack, baseScore: Double, reason: String, source: Source = .library) {
+    public init(
+        track: RuleTrack, baseScore: Double, reason: String, source: Source = .library, sceneSearchTerm: String? = nil
+    ) {
         self.track = track
         self.baseScore = baseScore
         self.reason = reason
         self.source = source
+        self.sceneSearchTerm = sceneSearchTerm
     }
 
     /// 资料库候选：沿用"猜你喜欢"的分数与理由（``RecommendationReason/message``）。
@@ -95,6 +101,36 @@ public struct PersonalStreamConfig: Sendable, Hashable {
     public init() {}
 }
 
+// MARK: - 情境
+
+/// 情境连续播放的情境（F4a 情境优先），交给 ``PersonalStreamSession/init(profile:config:memory:scene:)``；"猜你喜欢"不传。
+public struct PersonalStreamScene: Sendable {
+    /// 情境与习惯：传 App 给候选分数加情境偏置的那一份（``WeatherMappingConfig/sceneStream``），
+    /// 中 / 负按它的 ``RecommendationWeather/affinity(of:)`` 分。
+    public var weather: RecommendationWeather
+    /// 每首歌在这个情境下的播放次数（``WeatherScenePlayCounts/init(scene:events:within:)``）。
+    public var playCounts: WeatherScenePlayCounts
+    public var config: WeatherSceneStreamConfig
+
+    public init(
+        weather: RecommendationWeather, playCounts: WeatherScenePlayCounts = WeatherScenePlayCounts(),
+        config: WeatherSceneStreamConfig = WeatherSceneStreamConfig()
+    ) {
+        self.weather = weather
+        self.playCounts = playCounts
+        self.config = config
+    }
+
+    /// 候选的相关度（``WeatherSceneRelevance/classify(_:scene:affinity:sceneSearchTerm:scenePlayCount:config:)``）。
+    public func relevance(of candidate: PersonalStreamCandidate) -> WeatherSceneRelevance {
+        WeatherSceneRelevance.classify(
+            candidate.track, scene: weather.scene, affinity: weather.affinity(of: candidate.track),
+            sceneSearchTerm: candidate.sceneSearchTerm, scenePlayCount: playCounts.count(for: candidate.track.ref),
+            config: config
+        )
+    }
+}
+
 // MARK: - 跨会话记忆
 
 /// "猜你喜欢"的跨会话记忆（PRD FR-REC-05 第 4 条）：最近几次会话的第一首，与最近几次会话交出过的歌。
@@ -150,6 +186,13 @@ public struct PersonalStreamMemory: Sendable, Codable, Equatable {
 ///   再缩放到每个来源的权重之和等于它在前段里的首数；前 freshPicks 首再乘记忆降权系数（``PersonalStreamConfig/recentDeliveryWeights``）。
 /// - 反馈：快速跳过 → 该艺人 × quickSkipArtistFactor、该曲各流派 × quickSkipGenreFactor；播完 → 该艺人 × completedArtistFactor；
 ///   都限制在 minimumFactor...maximumFactor。艺人、流派按 ``PreferenceProfile/nameKey(_:)`` 归并，艺人名为空的不冷却、不调系数。
+/// - 情境会话（建会话时传 ``PersonalStreamScene``，F4a 情境优先；不传时以上规则完全不变）：候选加入时按
+///   ``WeatherSceneRelevance`` 分级，第 1、2 步换成按相关度分层（曲库从第一首起就能选）：
+///   - 第一首与配额要的那些首（前 ``WeatherSceneStreamConfig/quotaMinimumRelated`` 首都要，之后保证每连续
+///     ``WeatherSceneStreamConfig/quotaWindow`` 首里至少 quotaMinimumRelated 首强 / 中）依次从 强 → 中 → 无 里挑：
+///     某层的候选全选完或艺人都在冷却中才用下一层；其余各首从 强 / 中 / 无 合起来的一层里按偏好挑。
+///   - 负只在非负的一首不剩时才选。每一组层先找不在冷却中的，都在冷却中才照选（同第 1 步让步）。
+///   - 第一首在选中的那一层里先挑资料库的，没有才挑曲库的。层内照常走第 3–5 步与抽样（跳过降权、记忆降权都在）。
 ///
 /// 值类型；不依赖字典 / 集合的遍历顺序，同样的输入、记忆配同一种子的 ``SeededRandomNumberGenerator`` 总是选出同样的序列。
 public struct PersonalStreamSession: Sendable {
@@ -158,6 +201,8 @@ public struct PersonalStreamSession: Sendable {
     public let config: PersonalStreamConfig
     /// 建会话时的跨会话记忆（``updatedMemory`` 以它为底）。
     public let memory: PersonalStreamMemory
+    /// 情境连续播放的情境（情境优先）；"猜你喜欢"为 nil。
+    public let scene: PersonalStreamScene?
 
     /// 候选池，按加入顺序。
     private var pool: [Entry] = []
@@ -176,11 +221,12 @@ public struct PersonalStreamSession: Sendable {
 
     public init(
         profile: PreferenceProfile, config: PersonalStreamConfig = PersonalStreamConfig(),
-        memory: PersonalStreamMemory = PersonalStreamMemory()
+        memory: PersonalStreamMemory = PersonalStreamMemory(), scene: PersonalStreamScene? = nil
     ) {
         self.profile = profile
         self.config = config
         self.memory = memory
+        self.scene = scene
         ignoredGenreKeys = Set(config.ignoredGenreNames.map(PreferenceProfile.nameKey))
         var ages = TrackRefLookup<Int>()
         for (age, group) in memory.recentSessions.prefix(max(0, config.rememberedSessions)).enumerated() {
@@ -215,6 +261,7 @@ public struct PersonalStreamSession: Sendable {
             var entry = Entry(candidate, ignoredGenreKeys: ignoredGenreKeys)
             entry.memoryAge = deliveredAges.value(matching: ref)
             entry.wasRecentFirst = recentFirsts.value(matching: ref) != nil
+            entry.relevance = scene?.relevance(of: candidate)
             pool.append(entry)
             added += 1
         }
@@ -227,9 +274,15 @@ public struct PersonalStreamSession: Sendable {
         let pick = picked.count + 1
         let fresh = pick <= config.freshPicks
         let cooling = coolingArtistKeys()
-        var eligible = Self.narrowed(Array(pool.indices)) { !cooling.contains(pool[$0].artistKey) }
-        if pick < config.catalogStartPick {
-            eligible = Self.narrowed(eligible) { pool[$0].candidate.source == .library }
+        var eligible: [Int]
+        if let scene {
+            eligible = sceneEligible(scene.config, cooling: cooling)
+            if pick == 1 { eligible = Self.narrowed(eligible) { pool[$0].candidate.source == .library } }
+        } else {
+            eligible = Self.narrowed(Array(pool.indices)) { !cooling.contains(pool[$0].artistKey) }
+            if pick < config.catalogStartPick {
+                eligible = Self.narrowed(eligible) { pool[$0].candidate.source == .library }
+            }
         }
         if fresh, picked.filter({ $0.memoryAge == 0 }).count >= config.maxRepeatsFromLastSession {
             eligible = Self.narrowed(eligible) { pool[$0].memoryAge != 0 }
@@ -282,6 +335,17 @@ public struct PersonalStreamSession: Sendable {
     public func adjustedScore(of candidate: PersonalStreamCandidate) -> Double {
         adjustedScore(Entry(candidate, ignoredGenreKeys: ignoredGenreKeys))
     }
+
+    /// 候选在本会话情境下的相关度；不是情境会话时为 nil。
+    public func relevance(of candidate: PersonalStreamCandidate) -> WeatherSceneRelevance? {
+        scene?.relevance(of: candidate)
+    }
+
+    /// 候选池里某个相关度（`source` 不为 nil 时再限定来源）还剩几首；不是情境会话时为 0。
+    /// App 可据此决定情境会话的第一首要不要等曲库（资料库里没有强相关的时候）。
+    public func remainingCount(of relevance: WeatherSceneRelevance, source: PersonalStreamCandidate.Source? = nil) -> Int {
+        pool.filter { $0.relevance == relevance && (source == nil || $0.candidate.source == source) }.count
+    }
 }
 
 extension PersonalStreamSession {
@@ -294,6 +358,8 @@ extension PersonalStreamSession {
         var memoryAge: Int?
         /// 是否为记忆里最近几次会话的第一首。
         var wasRecentFirst = false
+        /// 情境会话里的相关度；不是情境会话时为 nil。
+        var relevance: WeatherSceneRelevance?
 
         init(_ candidate: PersonalStreamCandidate, ignoredGenreKeys: Set<String>) {
             self.candidate = candidate
@@ -324,6 +390,38 @@ extension PersonalStreamSession {
     fileprivate func coolingArtistKeys() -> Set<String> {
         guard config.artistCooldown > 0 else { return [] }
         return Set(picked.suffix(config.artistCooldown).map(\.artistKey).filter { !$0.isEmpty })
+    }
+
+    /// 情境会话这一首的可选候选（见类型说明"情境会话"），池非空时结果非空。配额要这一首强 / 中时按 强 → 中 → 无 分层，
+    /// 否则 强、中、无 合为一层；负单独一组排在最后。每组先依次找各层不在冷却中的，没有再取第一个非空的层。
+    fileprivate func sceneEligible(_ sceneConfig: WeatherSceneStreamConfig, cooling: Set<String>) -> [Int] {
+        func members(_ levels: Set<WeatherSceneRelevance>) -> [Int] {
+            pool.indices.filter { levels.contains(pool[$0].relevance ?? .neutral) }
+        }
+        let preferred = sceneSlotIsFree(sceneConfig)
+            ? [members([.strong, .medium, .neutral])]
+            : [members([.strong]), members([.medium]), members([.neutral])]
+        for tiers in [preferred, [members([.negative])]] {
+            for tier in tiers {
+                let open = tier.filter { !cooling.contains(pool[$0].artistKey) }
+                if !open.isEmpty { return open }
+            }
+            if let tier = tiers.first(where: { !$0.isEmpty }) { return tier }
+        }
+        return Array(pool.indices)
+    }
+
+    /// 配额是否允许这一首不论相关度（只排除负）：第一首与前 quotaMinimumRelated 首总要按相关度挑；之后最近
+    /// quotaWindow − 1 首里不是强 / 中的少于 quotaWindow − quotaMinimumRelated 首时允许，于是任意连续 quotaWindow 首里
+    /// 不是强 / 中的不超过 quotaWindow − quotaMinimumRelated 首（强 / 中已经没有时除外）。不设配额时第二首起都允许。
+    fileprivate func sceneSlotIsFree(_ sceneConfig: WeatherSceneStreamConfig) -> Bool {
+        guard !picked.isEmpty else { return false }
+        let window = sceneConfig.quotaWindow
+        let minimum = min(sceneConfig.quotaMinimumRelated, window)
+        guard window > 0, minimum > 0 else { return true }
+        guard picked.count >= minimum else { return false }
+        let misses = picked.suffix(window - 1).filter { !($0.relevance?.isSceneRelated ?? false) }.count
+        return misses < window - minimum
     }
 
     fileprivate func artistFactor(key: String) -> Double {
@@ -410,8 +508,8 @@ extension PersonalStreamSession {
 // MARK: - 按"同一首歌"查找
 
 /// 按 ``TrackRef/match(_:)`` 为 `.same` 查找的引用表：`.same` 必有一种 ID 的键相同（``DailyMixComposer/idKeys(_:)``），
-/// 按键找即可。会话内去重与跨会话记忆用同一套判断。
-private struct TrackRefLookup<Value: Sendable>: Sendable {
+/// 按键找即可。会话内去重、跨会话记忆、情境播放次数（``WeatherScenePlayCounts``）用同一套判断。
+struct TrackRefLookup<Value: Sendable>: Sendable {
     private var refs: [TrackRef] = []
     private var values: [Value] = []
     private var index: [String: [Int]] = [:]
@@ -430,5 +528,14 @@ private struct TrackRefLookup<Value: Sendable>: Sendable {
             earliest = min(earliest ?? found, found)
         }
         return earliest.map { values[$0] }
+    }
+
+    /// 与 `ref` 是同一首歌的所有条目的值，按插入顺序（同一首歌因 ID 种类不同而分开记下时会有多条）。
+    func values(matching ref: TrackRef) -> [Value] {
+        var positions = Set<Int>()
+        for key in DailyMixComposer.idKeys(ref) {
+            for position in index[key] ?? [] where refs[position].match(ref) == .same { positions.insert(position) }
+        }
+        return positions.sorted().map { values[$0] }
     }
 }
