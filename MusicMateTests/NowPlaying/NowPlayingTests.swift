@@ -413,9 +413,9 @@ struct NowPlayingTests {
 
     // MARK: 整页滚动（F7，Duo 外屏）
 
-    /// 只有实时模式的 compact 形态、窄屏（compact）且有竖向栏（Duo 外屏）时整页滚动；普通 iPhone（没有竖向栏）、
-    /// Duo 内屏横持（regular，有常驻栏）、iPad、wide / halfFold 形态与主题预览的示例页照旧用队列按钮。
-    @Test func scrollsIntoQueueOnlyOnCompactWidthWithVerticalBar() {
+    /// 实时模式的 compact（单栏）形态，在窄屏有竖向栏（Duo 外屏）或宽屏（Duo 内屏竖持）时整页滚动；普通 iPhone 竖屏
+    /// （窄屏、没有竖向栏）、wide / halfFold 形态与主题预览的示例页照旧用队列按钮。
+    @Test func scrollsIntoQueueOnCoverScreenAndInnerPortrait() {
         func scrolls(
             isLive: Bool = true, form: NowPlayingForm = .compact, edge: HorizontalEdge?, sizeClass: UserInterfaceSizeClass?
         ) -> Bool {
@@ -424,21 +424,27 @@ struct NowPlayingTests {
         let halfFold = NowPlayingForm.halfFold(
             HalfFoldInfo(creaseFrame: CGRect(x: 0, y: 437, width: 626, height: 16), orientation: .horizontal)
         )
+        // Duo 外屏（窄屏 + 竖向栏，两侧都算）。
         #expect(scrolls(edge: .trailing, sizeClass: .compact))
         #expect(scrolls(edge: .leading, sizeClass: .compact))
+        // Duo 内屏竖持：宽屏里的单栏播放页（没有竖向栏）。宽屏单栏有竖向栏时同样整页滚动。
+        #expect(scrolls(edge: nil, sizeClass: .regular))
+        #expect(scrolls(edge: .trailing, sizeClass: .regular))
+        // 普通 iPhone 竖屏、尺寸类别未知时照旧。
         #expect(!scrolls(edge: nil, sizeClass: .compact))
-        #expect(!scrolls(edge: .trailing, sizeClass: .regular))
-        #expect(!scrolls(edge: nil, sizeClass: .regular))
         #expect(!scrolls(edge: .trailing, sizeClass: nil))
+        #expect(!scrolls(edge: nil, sizeClass: nil))
+        // 非单栏形态与示例页照旧（内屏横持 / iPad 是 wide，半折是 halfFold）。
         #expect(!scrolls(form: .wide, edge: .trailing, sizeClass: .compact))
+        #expect(!scrolls(form: .wide, edge: nil, sizeClass: .regular))
         #expect(!scrolls(form: halfFold, edge: .trailing, sizeClass: .compact))
+        #expect(!scrolls(form: halfFold, edge: nil, sizeClass: .regular))
         #expect(!scrolls(isLive: false, edge: .trailing, sizeClass: .compact))
-        // 与边缘避让同一条件：避让认定有竖向栏那一边时才整页滚动。
+        #expect(!scrolls(isLive: false, edge: nil, sizeClass: .regular))
+        // 窄屏时与边缘避让同一条件：避让认定有竖向栏那一边时才整页滚动。
         for edge in [HorizontalEdge.leading, .trailing, nil] {
-            for sizeClass in [UserInterfaceSizeClass.compact, .regular, nil] {
-                let hasSideBar = ScreenEdgeAvoidance.sideBarEdge(verticalEdge: edge, horizontalSizeClass: sizeClass) != nil
-                #expect(scrolls(edge: edge, sizeClass: sizeClass) == hasSideBar)
-            }
+            let hasSideBar = ScreenEdgeAvoidance.sideBarEdge(verticalEdge: edge, horizontalSizeClass: .compact) != nil
+            #expect(scrolls(edge: edge, sizeClass: .compact) == hasSideBar)
         }
     }
 

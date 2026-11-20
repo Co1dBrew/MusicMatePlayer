@@ -112,14 +112,16 @@ nonisolated struct NowPlayingRegionPlan: Equatable, Sendable {
         }
     }
 
-    /// 是否整页滚动（F7）：实时模式的 compact 形态，且是 Duo 外屏这类窄屏（compact）有竖向栏——条件同
-    /// `ScreenEdgeAvoidance.sideBarEdge(verticalEdge:horizontalSizeClass:)`。普通 iPhone（没有竖向栏）、Duo 内屏横持
-    /// （regular，有常驻栏）、iPad、wide / halfFold 形态与主题预览的示例页照旧用队列按钮。
+    /// 是否整页滚动（往下滑接着就是队列、没有队列按钮）：实时模式的 compact（单栏）形态，且是
+    /// - Duo 外屏这类窄屏（compact）有竖向栏（F7）——条件同 `ScreenEdgeAvoidance.sideBarEdge(verticalEdge:horizontalSizeClass:)`；
+    /// - 或宽屏（regular）里的单栏播放页，即 Duo 内屏竖持（用户 11-19 要求展开竖持也一样）。
+    /// 普通 iPhone 竖屏（compact、没有竖向栏）、wide / halfFold 形态（内屏横持、iPad 等）与主题预览的示例页照旧用队列按钮。
     static func scrollsIntoQueue(
         isLive: Bool, form: NowPlayingForm, verticalEdge: HorizontalEdge?, horizontalSizeClass: UserInterfaceSizeClass?
     ) -> Bool {
-        isLive && form == .compact
-            && ScreenEdgeAvoidance.sideBarEdge(verticalEdge: verticalEdge, horizontalSizeClass: horizontalSizeClass) != nil
+        guard isLive, form == .compact else { return false }
+        return horizontalSizeClass == .regular
+            || ScreenEdgeAvoidance.sideBarEdge(verticalEdge: verticalEdge, horizontalSizeClass: horizontalSizeClass) != nil
     }
 }
 
