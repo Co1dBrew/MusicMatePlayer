@@ -11,7 +11,8 @@ import UIKit
 nonisolated enum NowPlayingCloseButtonPlacement: Equatable, Sendable {
     /// 顶栏右上（左侧等宽占位让标题居中）。
     case topBar
-    /// 竖向栏所在边的竖条里；`center` 为按钮中心，坐标是铺满窗口的容器本地坐标（按书写方向，x 从 leading 量起）。
+    /// 竖向栏所在边的竖条里；`center` 为按钮中心，坐标是铺满窗口的容器本地坐标（按书写方向，x 从 leading 量起），
+    /// x 在竖条中心线上（`SideBarStrip`，与系统的时钟、返回按钮、标签组对齐）。
     case sideBar(center: CGPoint)
 
     /// 按钮边长（`.themedIcon` 的最小触控区）；竖条至少这么宽才放进去，否则留在顶栏。
@@ -52,7 +53,8 @@ nonisolated enum NowPlayingCloseButtonPlacement: Equatable, Sendable {
         }
         // 竖条放不下（窗口太矮）时留在顶栏。
         guard centerY + buttonSide / 2 <= container.height else { return .topBar }
-        return .sideBar(center: CGPoint(x: strip.midX, y: centerY))
+        let centerX = SideBarStrip.centerX(windowWidth: container.width, edge: verticalEdge, edgeInset: edgeInset)
+        return .sideBar(center: CGPoint(x: centerX, y: centerY))
     }
 
     /// 状态栏矩形可信时返回它的下沿：非空、落在竖条里（容 1 pt 误差）、下沿不超过容器一半高——是竖条顶部的时钟与图标，

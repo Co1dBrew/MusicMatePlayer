@@ -415,7 +415,8 @@ struct NowPlayingTests {
 /// 收起按钮位置（UI7）：竖向栏时放进该边的竖条、状态栏内容下方，否则留在顶栏。
 struct NowPlayingCloseButtonPlacementTests {
     private typealias Placement = NowPlayingCloseButtonPlacement
-    /// Duo 外屏竖持量级的窗口（466×678），右侧竖条 62 pt。
+    /// Duo 外屏竖持量级的窗口（466×678）。62 pt 的竖条比系统竖条（72 pt）窄，按钮在竖条正中；外屏实测的 84 pt 竖条见
+    /// `wide…StripAlignsButtonWithSystemItems`。
     private let container = CGSize(width: 466, height: 678)
 
     @Test func staysInTopBarWithoutVerticalBar() {
@@ -465,5 +466,36 @@ struct NowPlayingCloseButtonPlacementTests {
     @Test func staysInTopBarWhenStripCannotFitButton() {
         let tiny = CGSize(width: 400, height: 140)
         #expect(Placement.resolve(verticalEdge: .trailing, edgeInset: 62, container: tiny, statusBarFrame: nil) == .topBar)
+    }
+
+    /// 外屏竖持实测：右侧竖条 84 pt。按钮与系统元素同在离内容区边界（382）36 pt 的中心线上，离屏幕边 48 pt，不在竖条正中（42 pt）。
+    @Test func wideTrailingStripAlignsButtonWithSystemItems() {
+        let statusBar = CGRect(x: 382, y: 0, width: 84, height: 90)
+        let placement = Placement.resolve(verticalEdge: .trailing, edgeInset: 84, container: container, statusBarFrame: statusBar)
+        #expect(placement == .sideBar(center: CGPoint(x: 418, y: 90 + Placement.statusBarGap + 22)))
+    }
+
+    /// 外屏横持：竖条在左侧（leading），偏移方向相反。
+    @Test func wideLeadingStripAlignsButtonWithSystemItems() {
+        let statusBar = CGRect(x: 0, y: 0, width: 84, height: 90)
+        let placement = Placement.resolve(verticalEdge: .leading, edgeInset: 84, container: container, statusBarFrame: statusBar)
+        #expect(placement == .sideBar(center: CGPoint(x: 48, y: 90 + Placement.statusBarGap + 22)))
+    }
+}
+
+/// 竖向栏竖条的中心线（F6）：系统竖条约 72 pt 宽、贴着内容区边界，中心离内容区边界 36 pt；竖条更窄时至少取正中。
+struct SideBarStripTests {
+    /// 外屏竖持（右侧竖条）与横持（左侧竖条）：窗口 466 pt、竖条 84 pt，中心离屏幕边 48 pt、离内容区边界 36 pt。
+    @Test func wideStripCenterIsHalfASystemStripFromTheContentEdge() {
+        #expect(SideBarStrip.centerX(windowWidth: 466, edge: .trailing, edgeInset: 84) == 418)
+        #expect(SideBarStrip.centerX(windowWidth: 466, edge: .leading, edgeInset: 84) == 48)
+        #expect(SideBarStrip.centerDistanceFromScreenEdge(edgeInset: 84) == 84 - SideBarStrip.systemHalfWidth)
+    }
+
+    /// 比系统竖条窄的竖条（62 pt）按正中摆，与原来一致；正好 72 pt 时两种算法重合。
+    @Test func narrowStripKeepsCenterHalfway() {
+        #expect(SideBarStrip.centerX(windowWidth: 466, edge: .trailing, edgeInset: 62) == 435)
+        #expect(SideBarStrip.centerX(windowWidth: 466, edge: .leading, edgeInset: 62) == 31)
+        #expect(SideBarStrip.centerDistanceFromScreenEdge(edgeInset: 72) == 36)
     }
 }

@@ -204,7 +204,8 @@ private struct MusicRecognitionButtonLayer: View {
         var insets: EdgeInsets
     }
 
-    /// 按钮中心（铺满窗口 / 内容区的容器本地坐标）。有竖向栏且那条竖条够宽时在竖条正中，否则贴着安全区的后缘。
+    /// 按钮中心（铺满窗口 / 内容区的容器本地坐标）。有竖向栏且那条竖条够宽时在竖条中心线上（`SideBarStrip`，与系统的
+    /// 时钟、返回按钮、标签组对齐），否则贴着安全区的后缘。
     /// 主界面只用其中的 x（y 由 `MusicRecognitionSideBarLayout` 给出）；全屏播放页的 y 取容器的三分之一，
     /// 且不高于顶部 100 pt（竖条顶部是时钟与状态图标）。
     static func center(container: CGSize, insets: EdgeInsets, verticalEdge: HorizontalEdge?) -> CGPoint {
@@ -213,7 +214,7 @@ private struct MusicRecognitionButtonLayer: View {
         if let verticalEdge {
             let inset = verticalEdge == .leading ? insets.leading : insets.trailing
             if inset >= side {
-                return CGPoint(x: verticalEdge == .leading ? inset / 2 : container.width - inset / 2, y: y)
+                return CGPoint(x: SideBarStrip.centerX(windowWidth: container.width, edge: verticalEdge, edgeInset: inset), y: y)
             }
         }
         return CGPoint(x: container.width - insets.trailing - side / 2 - 12, y: y)
