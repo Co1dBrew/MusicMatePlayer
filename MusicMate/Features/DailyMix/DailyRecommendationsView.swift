@@ -260,6 +260,16 @@ private struct DailyRecommendationsContent: View {
             }
             selectionToolbar
         }
+        // 竖向栏时竖条里的导航栏按钮数（F5，主界面的听歌识曲按钮据此避开）。
+        .sideBarToolbarItems(sideBarToolbarItemCount)
+    }
+
+    /// 竖条里的导航栏按钮数，与上面的 `toolbar` 一致：返回 + 更新中的进度圈 +“选择”（有可选的曲目时），
+    /// 选择模式下“选择”换成“全选 / 取消全选”“完成”。最多 4 个。
+    private var sideBarToolbarItemCount: Int {
+        let progress = DailyRecommendationsPresentation.showsToolbarProgress(phase: model.phase, isWorking: model.isWorking) ? 1 : 0
+        let selectionItems = selection.isSelecting ? 2 : (playableTracks.isEmpty ? 0 : 1)
+        return 1 + progress + selectionItems
     }
 
     /// 当前可播放（可选、可加入歌单）的曲目，按显示顺序；没有内容时为空。

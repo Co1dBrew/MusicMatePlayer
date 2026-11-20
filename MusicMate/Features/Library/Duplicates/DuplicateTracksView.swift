@@ -59,6 +59,8 @@ struct DuplicateTracksView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .themedBackground()
         .toolbar { toolbarContent }
+        // 竖向栏时竖条里的导航栏按钮：返回 +“选择”，选择模式下返回 +“全选”“完成”（F5，主界面的听歌识曲按钮据此避开）。
+        .sideBarToolbarItems(selection.isSelecting ? 3 : 2)
         .safeAreaBar(edge: .bottom) {
             if selection.isSelecting {
                 TrackSelectionBar(selection: selection, displayedTracks: displayedItems) { tracks in

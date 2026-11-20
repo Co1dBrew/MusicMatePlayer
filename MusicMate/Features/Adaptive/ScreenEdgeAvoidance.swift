@@ -54,14 +54,21 @@ nonisolated enum ScreenEdgeAvoidance {
     }
 
     /// 四个角被容器圆角占去的尺寸 → 角块矩形（尺寸为 0 的角在 `insets` 里自然忽略）。
+    /// - Parameter sideBarEdge: 外屏竖向栏所在的边（F5）：这一边的两个角在竖条里、安全区之外，内容本来就停在竖条旁边，不再避让
+    ///   （照算会把竖条宽度又让一遍：Duo 外屏竖持实测内容右侧多空出 84 pt，正好一条竖条宽）。nil 时四个角都算。
     static func cornerObstacles(
         in size: CGSize,
         topLeading: CGSize,
         topTrailing: CGSize,
         bottomLeading: CGSize,
-        bottomTrailing: CGSize
+        bottomTrailing: CGSize,
+        sideBarEdge: HorizontalEdge? = nil
     ) -> [CGRect] {
-        [
+        let topLeading = sideBarEdge == .leading ? .zero : topLeading
+        let bottomLeading = sideBarEdge == .leading ? .zero : bottomLeading
+        let topTrailing = sideBarEdge == .trailing ? .zero : topTrailing
+        let bottomTrailing = sideBarEdge == .trailing ? .zero : bottomTrailing
+        return [
             CGRect(origin: .zero, size: topLeading),
             CGRect(origin: CGPoint(x: size.width - topTrailing.width, y: 0), size: topTrailing),
             CGRect(origin: CGPoint(x: 0, y: size.height - bottomLeading.height), size: bottomLeading),
@@ -70,6 +77,12 @@ nonisolated enum ScreenEdgeAvoidance {
                 size: bottomTrailing
             ),
         ]
+    }
+
+    /// 哪一边的角不用避让（`cornerObstacles(sideBarEdge:)`）：只在外屏这类窄屏（compact）有竖向栏时是竖向栏那一边。
+    /// 宽屏（Duo 内屏横持，有常驻栏）、没有竖向栏（普通 iPhone、iPad）时为 nil，照旧四个角都算。
+    static func sideBarEdge(verticalEdge: HorizontalEdge?, horizontalSizeClass: UserInterfaceSizeClass?) -> HorizontalEdge? {
+        horizontalSizeClass == .compact ? verticalEdge : nil
     }
 }
 
@@ -87,21 +100,47 @@ extension View {
 private struct ScreenEdgeAvoidanceModifier: ViewModifier {
     let isEnabled: Bool
 
-    @Environment(\.layoutDirection) private var layoutDirection
-
     @ViewBuilder
     func body(content: Content) -> some View {
         if isEnabled {
-            GeometryReader { proxy in
-                content
-                    .safeAreaPadding(Self.insets(in: proxy, isRightToLeft: layoutDirection == .rightToLeft))
+            if #available(iOS 27.1, *) {
+                content.modifier(SideBarAware())
+            } else {
+                content.modifier(Avoidance(sideBarEdge: nil))
             }
         } else {
             content
         }
     }
 
-    private static func insets(in proxy: GeometryProxy, isRightToLeft: Bool) -> EdgeInsets {
+    /// 读竖向栏所在的边与水平尺寸类别（iOS 27.1+；更早的系统没有竖向栏），定下哪一边的角不用避让。
+    @available(iOS 27.1, *)
+    private struct SideBarAware: ViewModifier {
+        @Environment(\.toolbarVerticalEdge) private var verticalEdge
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+        func body(content: Content) -> some View {
+            content.modifier(Avoidance(
+                sideBarEdge: ScreenEdgeAvoidance.sideBarEdge(verticalEdge: verticalEdge, horizontalSizeClass: horizontalSizeClass)
+            ))
+        }
+    }
+}
+
+private struct Avoidance: ViewModifier {
+    /// 不用避让角的那一边（外屏竖向栏所在的边），见 `ScreenEdgeAvoidance.sideBarEdge(verticalEdge:horizontalSizeClass:)`。
+    let sideBarEdge: HorizontalEdge?
+
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    func body(content: Content) -> some View {
+        GeometryReader { proxy in
+            content
+                .safeAreaPadding(Self.insets(in: proxy, isRightToLeft: layoutDirection == .rightToLeft, sideBarEdge: sideBarEdge))
+        }
+    }
+
+    private static func insets(in proxy: GeometryProxy, isRightToLeft: Bool, sideBarEdge: HorizontalEdge?) -> EdgeInsets {
         let size = proxy.size
         let corners = proxy.containerCornerInsets
         var obstacles = ScreenEdgeAvoidance.cornerObstacles(
@@ -109,7 +148,8 @@ private struct ScreenEdgeAvoidanceModifier: ViewModifier {
             topLeading: corners.topLeading,
             topTrailing: corners.topTrailing,
             bottomLeading: corners.bottomLeading,
-            bottomTrailing: corners.bottomTrailing
+            bottomTrailing: corners.bottomTrailing,
+            sideBarEdge: sideBarEdge
         )
         if #available(iOS 27.1, *) {
             let gap = ScreenEdgeAvoidance.occlusionGap

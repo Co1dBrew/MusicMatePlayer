@@ -37,6 +37,8 @@ struct SmartRuleDetailView: View {
                     .disabled(model == nil || model?.isMissing == true)
             }
         }
+        // 竖向栏时竖条里的导航栏按钮：返回、编辑（F5，主界面的听歌识曲按钮据此避开）。
+        .sideBarToolbarItems(2)
         .sheet(isPresented: $isEditing) {
             if let model {
                 SmartRuleEditorView(rule: model.rule) { _ in

@@ -212,6 +212,8 @@ struct LocalPlaylistDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) { EditButton() }
             }
         }
+        // 竖向栏时竖条里的导航栏按钮：返回，有歌时再加编辑（F5，主界面的听歌识曲按钮据此避开）。
+        .sideBarToolbarItems(tracks.isEmpty ? 1 : 2)
         .onChange(of: playlist == nil) { _, isGone in
             if isGone { dismiss() }
         }

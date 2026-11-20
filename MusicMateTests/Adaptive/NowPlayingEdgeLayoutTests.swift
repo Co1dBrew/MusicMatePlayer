@@ -98,6 +98,41 @@ struct NowPlayingEdgeLayoutTests {
         #expect(insets == ScreenEdgeAvoidance.Insets(top: 14, leading: 0, bottom: 0, trailing: 8))
     }
 
+    /// F5：Duo 外屏竖持（安全区内 382×644，竖条在 trailing、84 pt 宽）：竖条那一边的角块不再避让，内容只让出安全区里的竖条，
+    /// 不再多空一条竖条宽；另一边的角照旧避让。
+    @Test func cornersOnTheSideBarEdgeAreNotAvoidedAgain() {
+        let size = CGSize(width: 382, height: 644)
+        let topLeading = CGSize(width: 20, height: 18)
+        let sideBarCorner = CGSize(width: 84, height: 200)
+        func insets(sideBarEdge: HorizontalEdge?, leadingBar: Bool = false) -> ScreenEdgeAvoidance.Insets {
+            let obstacles = ScreenEdgeAvoidance.cornerObstacles(
+                in: size,
+                topLeading: leadingBar ? sideBarCorner : topLeading,
+                topTrailing: leadingBar ? topLeading : sideBarCorner,
+                bottomLeading: leadingBar ? sideBarCorner : .zero,
+                bottomTrailing: leadingBar ? .zero : sideBarCorner,
+                sideBarEdge: sideBarEdge
+            )
+            return ScreenEdgeAvoidance.insets(container: size, obstacles: obstacles)
+        }
+        // 不传竖向栏（原来的算法）：竖条那一边又让出 84 pt。
+        #expect(insets(sideBarEdge: nil) == ScreenEdgeAvoidance.Insets(top: 18, leading: 0, bottom: 0, trailing: 84))
+        #expect(insets(sideBarEdge: .trailing) == ScreenEdgeAvoidance.Insets(top: 18, leading: 0, bottom: 0, trailing: 0))
+        // 竖条在 leading（如从右到左书写）：对称。
+        #expect(insets(sideBarEdge: .leading, leadingBar: true) == ScreenEdgeAvoidance.Insets(top: 18, leading: 0, bottom: 0, trailing: 0))
+        #expect(insets(sideBarEdge: nil, leadingBar: true) == ScreenEdgeAvoidance.Insets(top: 18, leading: 84, bottom: 0, trailing: 0))
+    }
+
+    /// F5 只改外屏（窄屏 + 竖向栏）：Duo 内屏横持（regular，有常驻栏）、没有竖向栏的普通 iPhone / iPad 照旧四个角都避让。
+    @Test func sideBarEdgeOnlyOnCompactWidthWithVerticalBar() {
+        #expect(ScreenEdgeAvoidance.sideBarEdge(verticalEdge: .trailing, horizontalSizeClass: .compact) == .trailing)
+        #expect(ScreenEdgeAvoidance.sideBarEdge(verticalEdge: .leading, horizontalSizeClass: .compact) == .leading)
+        #expect(ScreenEdgeAvoidance.sideBarEdge(verticalEdge: .trailing, horizontalSizeClass: .regular) == nil)
+        #expect(ScreenEdgeAvoidance.sideBarEdge(verticalEdge: .trailing, horizontalSizeClass: nil) == nil)
+        #expect(ScreenEdgeAvoidance.sideBarEdge(verticalEdge: nil, horizontalSizeClass: .compact) == nil)
+        #expect(ScreenEdgeAvoidance.sideBarEdge(verticalEdge: nil, horizontalSizeClass: .regular) == nil)
+    }
+
     @Test func obstaclesOutsideEmptyOrTooLargeAreIgnored() {
         let size = CGSize(width: 626, height: 890)
         // 在容器外（如安全区里的状态栏一侧）、空矩形、null

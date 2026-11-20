@@ -56,6 +56,8 @@ struct SmartRuleListView: View {
                     }
                 }
             }
+            // 竖向栏时竖条里的导航栏按钮：返回、新建规则（F5，主界面的听歌识曲按钮据此避开）。
+            .sideBarToolbarItems(2)
             .sheet(item: $editor) { request in
                 SmartRuleEditorView(rule: request.rule, template: request.template) { _ in
                     model?.reload()
