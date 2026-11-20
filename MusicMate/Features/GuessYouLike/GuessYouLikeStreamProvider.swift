@@ -20,6 +20,11 @@ import MusicMateCore
 /// - 情境（`scene` 不为 nil）：资料库与曲库候选的分数按候选自己的流派名加情境偏置（`sceneWeather`：
 ///   `WeatherMappingConfig.sceneStream` 上限 ±40%，带上用户在这个情境下的习惯，记录不少于 30 条时以习惯为主）后再进会话；每一轮曲库补充（含第 0 轮）加上还没搜过的情境搜索词
 ///   （`GuessYouLikeStreamPlanner`）；标题为情境名，没有更多时提示 `PlayerError.sceneStreamExhausted`，队列页说明带上天气情境。
+///   情境优先（F4b）：会话带上 `PersonalStreamScene`（同一份 `sceneWeather`，加上收听日志里这个情境下每首歌没跳过的播放次数；
+///   复用建画像与习惯的同一份记录，日志关着时为空），由 Core 按强 / 中 / 无 / 负分级挑：任意连续 4 首至少 3 首强 / 中、强优先，
+///   其余给不是负相关的喜好歌，第 1 首起就可以用曲库歌；情境搜索词搜来的曲库候选带 `sceneSearchTerm`（算强相关）。
+///   资料库候选里没有强相关时，第一首先等第 0 轮曲库补充（含情境搜索词）进池，最多 `sceneFirstTrackWait`（默认 5 秒）；
+///   超时、请求失败或已确认未订阅（不发请求）时照常先出资料库的歌。
 /// - 推荐参考天气（PRD FR-WX-02，只在 `scene` 为 nil 即“猜你喜欢”时）：会话开始时读一次 `Sources.recommendationScene`
 ///   （App 里为 `WeatherStore.recommendationScene`；关掉“推荐参考天气”或没有天气时为 nil，结果与 1.3 完全相同），整个会话
 ///   固定用这个情境：候选分数经 `RecommendationWeather` 按流派调整（上限 ±20%），受天气影响较大的理由换成“适合雨天 · 原理由”
@@ -48,6 +53,8 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
     nonisolated static let libraryCandidateLimit = 300
     /// 连续这么多轮一首也没补到就不再补。
     nonisolated static let maxEmptyRounds = 2
+    /// 情境连续播放：资料库候选里没有强相关时，第一首最多等第 0 轮曲库补充这么久（超时先出资料库的歌，这一轮照常在后台跑完）。
+    nonisolated static let defaultSceneFirstTrackWait: Duration = .seconds(5)
 
     /// 天气情境；nil 为“猜你喜欢”。
     let scene: WeatherScene?
@@ -102,8 +109,17 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
     private(set) var sceneWeather: RecommendationWeather?
     /// 选这个情境的哪一个天气搜索词：测试的固定种子，否则每次会话随机。
     private let weatherTermVariant: UInt64
-    /// 进了会话的候选（分数已含情境偏置或天气调整、理由已换上天气说法；键为 `TrackRef.preferredKey`）。测试用。
+    /// 进了会话的候选（分数已含情境偏置或天气调整、理由已换上天气说法、情境搜索词搜来的带 `sceneSearchTerm`；
+    /// 键为 `TrackRef.preferredKey`）。测试用。
     private(set) var preparedCandidates: [String: PersonalStreamCandidate] = [:]
+    /// 情境连续播放第一首最多等第 0 轮曲库补充多久（`defaultSceneFirstTrackWait`，测试可缩短）。
+    private let sceneFirstTrackWait: Duration
+    /// 第一首要不要等曲库只在第一次 `nextTrack()` 时看一次。
+    private var checkedFirstTrackWait = false
+    /// 第一首在等第 0 轮补充时挂起的那次 `nextTrack()`：补充结束或超时先到的那个让它继续，只继续一次。
+    private var firstTrackWait: CheckedContinuation<Void, Never>?
+    /// 情境连续播放的第一首等过第 0 轮曲库补充（不论是否超时）。测试用。
+    private(set) var firstTrackWaitedForCatalog = false
 
     init(
         sources: Sources,
@@ -111,6 +127,7 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
         scene: WeatherScene? = nil,
         memory: GuessYouLikeMemoryStore? = nil,
         seed: UInt64? = nil,
+        sceneFirstTrackWait: Duration = GuessYouLikeStreamProvider.defaultSceneFirstTrackWait,
         log: AppLog? = nil,
         now: @escaping @MainActor () -> Date = { .now }
     ) {
@@ -121,6 +138,7 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
         memoryStore = memory
         generator = seed.map(SeededRandomNumberGenerator.init(seed:))
         weatherTermVariant = seed ?? UInt64.random(in: .min ... .max)
+        self.sceneFirstTrackWait = sceneFirstTrackWait
         self.log = log
         self.now = now
         planner = GuessYouLikeStreamPlanner(
@@ -154,6 +172,9 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
     /// 候选池里还剩几首（日志、测试用）。
     var remainingCount: Int { session?.remainingCount ?? 0 }
 
+    /// 交给会话的情境（情境连续播放才有；“猜你喜欢”与会话还没建立时为 nil）。测试用。
+    var sessionScene: PersonalStreamScene? { session?.scene }
+
     /// 等进行中的一轮补充完成（测试用）；没有在跑时立即返回。
     func waitForRefill() async {
         await refill?.value
@@ -164,6 +185,7 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
     func nextTrack() async -> TrackItem? {
         if preparation == nil { preparation = Task { await self.prepare() } }
         await preparation?.value
+        await waitForSceneCatalogBeforeFirstTrack()
         while true {
             if let track = pickPlayable() {
                 if session?.needsMoreCandidates == true { startRefill() }
@@ -215,8 +237,15 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
         let signals = await sources.collect()
         // 情境从哪来（上面）与按情境建习惯分开：习惯用画像同一份收听记录与资料库（收听日志开启时才有记录），主线程外建；
         // 某情境的记录不少于 30 条时 Core 以习惯为主。情境连续播放用 `sceneStream`（±40%），推荐参考天气用默认（±20%）。
+        // 情境优先（F4b）：交给会话的情境用同一份 `sceneWeather`（决定层内先后），播放次数来自同一份收听记录
+        // （`signals.listeningEvents`，收听日志关着时为空，只按情境搜索词、歌名 / 专辑名、流派分级）。
+        var streamScene: PersonalStreamScene?
         if let scene {
-            sceneWeather = await DailyMixPreparation.weather(for: scene, signals: signals, config: .sceneStream)
+            let sceneWeather = await DailyMixPreparation.weather(for: scene, signals: signals, config: .sceneStream)
+            self.sceneWeather = sceneWeather
+            streamScene = PersonalStreamScene(
+                weather: sceneWeather, playCounts: WeatherScenePlayCounts(scene: scene, events: signals.listeningEvents)
+            )
         } else if let recommendationScene {
             let weather = await DailyMixPreparation.weather(for: recommendationScene, signals: signals)
             self.weather = weather
@@ -233,7 +262,9 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
         )
         // 记忆在建会话前一刻读（期间上一次会话可能刚存过）。
         memoryBase = memoryStore?.load() ?? PersonalStreamMemory()
-        var session = PersonalStreamSession(profile: prepared.profile, config: config, memory: memoryBase)
+        var session = PersonalStreamSession(
+            profile: prepared.profile, config: config, memory: memoryBase, scene: streamScene
+        )
         var candidates: [PersonalStreamCandidate] = []
         for item in prepared.local.items {
             guard let track = sources.libraryItem(item.track.ref), isPlayable(track) else { continue }
@@ -248,20 +279,60 @@ final class GuessYouLikeStreamProvider: PlaybackStreamProvider {
             .music,
             "guessStream prepared scene=\(scene?.rawValue ?? "none") weather=\(weather?.scene.rawValue ?? "none") "
                 + "library=\(signals.library.count) playable=\(playable.count) candidates=\(added) "
-                + "memoryFirsts=\(memoryBase.recentFirstTracks.count) memorySessions=\(memoryBase.recentSessions.count)"
+                + "memoryFirsts=\(memoryBase.recentFirstTracks.count) memorySessions=\(memoryBase.recentSessions.count) "
+                + "strong=\(session.remainingCount(of: .strong)) medium=\(session.remainingCount(of: .medium))"
         )
-        // 第 0 轮在会话一开始就发、不等：资料库有候选时直接交出第一首，没有时 nextTrack 会等这一轮；
-        // 回来后曲库候选进入会话，由 Core 保证从第 catalogStartPick（3）首起才参与抽样。
+        // 第 0 轮在会话一开始就发、不等：资料库有候选时直接交出第一首，没有时 nextTrack 会等这一轮（情境连续播放资料库候选里
+        // 没有强相关时也先等它，最多 sceneFirstTrackWait）；回来后曲库候选进入会话，由 Core 保证从第 catalogStartPick（3）首起
+        // 才参与抽样（情境会话第 1 首起就可以）。
         startRefill()
     }
 
-    /// 情境偏置或推荐参考天气：按候选自己的流派名（习惯够 30 条时还有艺人）调整分数。情境连续播放用 `sceneWeather`（上限 ±40%）；
+    /// 情境优先（F4b）的第一首：情境会话的资料库候选里没有强相关、第 0 轮曲库补充（含情境搜索词）还在跑时，先等它进池再挑，
+    /// 让第一首就有机会是情境搜索词搜来的歌。最多等 `sceneFirstTrackWait`：补充结束（含网络失败、单条超时）或超时先到的为准，
+    /// 超时后这一轮照常在后台跑完、进池。已确认未订阅（第 0 轮不发请求）、资料库里已有强相关、“猜你喜欢”都不等。只看一次。
+    private func waitForSceneCatalogBeforeFirstTrack() async {
+        guard !checkedFirstTrackWait else { return }
+        checkedFirstTrackWait = true
+        guard let session, session.scene != nil, session.history.isEmpty, let running = refill,
+              session.remainingCount(of: .strong, source: .library) == 0
+        else { return }
+        firstTrackWaitedForCatalog = true
+        let limit = sceneFirstTrackWait
+        await withCheckedContinuation { continuation in
+            firstTrackWait = continuation
+            let timer = Task { @MainActor in
+                do { try await Task.sleep(for: limit) } catch { return }
+                self.resumeFirstTrackWait()
+            }
+            Task { @MainActor in
+                await running.value
+                timer.cancel()
+                self.resumeFirstTrackWait()
+            }
+        }
+        log?.info(
+            .music,
+            "guessStream sceneFirst waited timedOut=\(refill != nil) strong=\(self.session?.remainingCount(of: .strong) ?? 0)"
+        )
+    }
+
+    private func resumeFirstTrackWait() {
+        firstTrackWait?.resume()
+        firstTrackWait = nil
+    }
+
+    /// 情境偏置或推荐参考天气：按候选自己的流派名（习惯够 30 条时还有艺人）调整分数。情境连续播放用 `sceneWeather`（上限 ±40%），
+    /// `source` 是这个情境的搜索词（`isWeatherSearch`）时再填 `sceneSearchTerm`，会话把它算作强相关（流派搜歌等别的搜索词不算）；
     /// “猜你喜欢”参考天气时用 `RecommendationWeather`（±20%），受天气影响较大的理由换成“适合雨天 · 原理由”（`source` 为
-    /// 天气搜索词时只写“适合雨天”）；两者都没有时原样返回。
+    /// 天气搜索词时只写“适合雨天”），不填 `sceneSearchTerm`；两者都没有时原样返回。
     private func biased(_ candidate: PersonalStreamCandidate, source: DailyMixSource? = nil) -> PersonalStreamCandidate {
         var candidate = candidate
         if let sceneWeather {
             candidate.baseScore = sceneWeather.adjustedScore(candidate.baseScore, for: candidate.track)
+            if let source, case let .searchTerm(term) = source, sceneWeather.isWeatherSearch(source) {
+                candidate.sceneSearchTerm = term
+            }
         } else if let weather {
             candidate.baseScore = weather.adjustedScore(candidate.baseScore, for: candidate.track)
             if let reason = weather.reason(for: candidate.track, source: source, baseReason: candidate.reason) {
@@ -396,8 +467,8 @@ struct GuessYouLikeStreamPlanner {
     nonisolated static let artistTopSongsLimit = 10
     nonisolated static let genreSearchLimit = 15
     nonisolated static let chartsStep = 25
-    /// 情境连续播放每轮加几个情境搜索词。
-    nonisolated static let sceneTermsPerRound = 2
+    /// 情境连续播放每轮加几个情境搜索词（每个情境 7 个：第 0、1 轮各 3 个，第 2 轮 1 个）。
+    nonisolated static let sceneTermsPerRound = 3
     /// 每个情境搜索词在曲库搜几首。
     nonisolated static let sceneSearchLimit = 25
 

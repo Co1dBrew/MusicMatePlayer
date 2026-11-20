@@ -19,7 +19,7 @@ struct WeatherMappingTests {
             #expect(Set(weights.map(\.genre)).count == weights.count, "\(scene)")
 
             let terms = WeatherMapping.searchTerms(for: scene)
-            #expect((3...5).contains(terms.count), "\(scene)")
+            #expect(terms.count == 7, "\(scene)")
             #expect(Set(terms.map(PreferenceProfile.nameKey)).count == terms.count, "\(scene)")
             #expect(terms.allSatisfy { !$0.isEmpty && $0.count <= 16 }, "\(scene)")
             // 中英都有。

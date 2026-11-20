@@ -149,20 +149,21 @@ public enum WeatherMapping {
         table(scene).map { WeatherGenreWeight(genre: $0.0, weight: $0.1) }
     }
 
-    /// 情境的曲库搜索词（中英都有，每个情境 3–5 个），用来向曲库补充候选。
+    /// 情境的曲库搜索词（中英都有，每个情境 7 个），用来向曲库补充候选：情境连续播放每轮曲库补充用 3 个（第 0、1 轮各 3 个、
+    /// 第 2 轮 1 个），推荐参考天气（FR-WX-02）每次取其中 1 个。前 4 个是最初的一组，后 3 个为情境优先（F4b）补充。
     public static func searchTerms(for scene: WeatherScene) -> [String] {
         switch scene {
-        case .rainy: ["雨天", "听雨", "rainy day", "lo-fi"]
-        case .snowy: ["雪天", "下雪", "snowy day", "winter piano"]
-        case .sunny: ["晴天", "阳光", "sunny day", "feel good"]
-        case .overcast: ["阴天", "慵懒", "cloudy day", "mellow"]
-        case .foggy: ["雾天", "朦胧", "dreamy", "ambient"]
-        case .windy: ["大风天", "起风", "windy day", "road trip"]
-        case .muggyNight: ["夏夜", "夏夜晚风", "summer night", "city pop"]
-        case .cold: ["冬天", "温暖", "cozy", "warm acoustic"]
-        case .earlyMorning: ["清晨", "早安", "morning", "morning coffee"]
-        case .sunset: ["日落", "黄昏", "sunset", "golden hour"]
-        case .night: ["深夜", "夜晚", "late night", "midnight"]
+        case .rainy: ["雨天", "听雨", "rainy day", "lo-fi", "下雨天", "rain", "雨夜"]
+        case .snowy: ["雪天", "下雪", "snowy day", "winter piano", "初雪", "雪花", "snow"]
+        case .sunny: ["晴天", "阳光", "sunny day", "feel good", "好天气", "晴朗", "sunshine"]
+        case .overcast: ["阴天", "慵懒", "cloudy day", "mellow", "多云", "cloudy", "grey sky"]
+        case .foggy: ["雾天", "朦胧", "dreamy", "ambient", "起雾", "迷雾", "fog"]
+        case .windy: ["大风天", "起风", "windy day", "road trip", "随风", "风中", "wind"]
+        case .muggyNight: ["夏夜", "夏夜晚风", "summer night", "city pop", "晚风", "仲夏夜", "summertime"]
+        case .cold: ["冬天", "温暖", "cozy", "warm acoustic", "寒冬", "取暖", "winter"]
+        case .earlyMorning: ["清晨", "早安", "morning", "morning coffee", "早晨", "晨光", "sunrise"]
+        case .sunset: ["日落", "黄昏", "sunset", "golden hour", "夕阳", "落日", "dusk"]
+        case .night: ["深夜", "夜晚", "late night", "midnight", "晚安", "月光", "night"]
         }
     }
 
