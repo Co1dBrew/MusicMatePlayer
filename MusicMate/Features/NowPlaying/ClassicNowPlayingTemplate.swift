@@ -7,6 +7,7 @@ import SwiftUI
 /// - halfFold：封面与信息在折痕一侧（上 / 左），控件在另一侧（下 / 右），两侧按 `HalfFoldLayout` 离折痕留出间隙；次区够高时控件下方内嵌队列。
 /// 队列按钮打开队列时，封面的位置（compact 的封面、wide 的左栏、halfFold 主区的封面）换成可滚动的 `NowPlayingQueuePanel`，
 /// 再点恢复封面（`NowPlayingRegionPlan`，开关状态在 `NowPlayingView`）。
+/// Duo 外屏（窄屏 + 竖向栏，F7）的 compact 不用队列按钮：同一列播放器撑满第一屏，往下滑接队列，整页一起滚动（`NowPlayingQueuePage`）。
 /// 封面尺寸按 `theme.shape.artworkScale`，圆角与阴影由 `ArtworkView` 取主题；放不下（如最大无障碍字号）时滚动。
 struct ClassicNowPlayingTemplate: NowPlayingTemplate {
     let context: NowPlayingLayoutContext
@@ -70,23 +71,34 @@ struct ClassicNowPlayingTemplate: NowPlayingTemplate {
         let size = context.size
         let side = artworkSide(width: size.width - margin * 2, height: size.height * (isAccessibilitySize ? 0.28 : 0.4))
         let regions = self.regions
-        return fitOrScroll(
-            VStack(spacing: spacing) {
-                NowPlayingTopBar(onClose: context.onClose)
-                // 队列与封面占同样高度，切换时下面的控件不跳动。
-                cover(regions, side: side)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: side)
-                NowPlayingTrackInfo(source: context.source, actions: context.actions)
-                NowPlayingProgressBar(source: context.source, actions: context.actions)
-                NowPlayingTransportControls(source: context.source, actions: context.actions)
-                Spacer(minLength: 0)
-                outputAndQueueToggle(regions)
+        return Group {
+            if regions.scrollsIntoQueue {
+                // Duo 外屏（F7）：播放器撑满第一屏，往下滑接队列，整页一起滚动；左右边距由 List 行给。
+                NowPlayingQueuePage(context: context, rowInset: margin, opensAtQueue: regions.opensAtQueue) {
+                    compactPlayer(regions, side: side)
+                }
+            } else {
+                fitOrScroll(compactPlayer(regions, side: side).padding(.horizontal, margin))
             }
-            .padding(.horizontal, margin)
-            .padding(.bottom, 4)
-        )
+        }
         .themedBackground(decoration: .topTrailing)
+    }
+
+    /// compact 的一列：顶栏 → 封面（或队列）→ 信息 → 进度 → 播放控制 → 音量 + AirPlay（→ 队列按钮）。
+    private func compactPlayer(_ regions: NowPlayingRegionPlan, side: CGFloat) -> some View {
+        VStack(spacing: spacing) {
+            NowPlayingTopBar(onClose: context.onClose)
+            // 队列与封面占同样高度，切换时下面的控件不跳动。
+            cover(regions, side: side)
+                .frame(maxWidth: .infinity)
+                .frame(height: side)
+            NowPlayingTrackInfo(source: context.source, actions: context.actions)
+            NowPlayingProgressBar(source: context.source, actions: context.actions)
+            NowPlayingTransportControls(source: context.source, actions: context.actions)
+            Spacer(minLength: 0)
+            outputAndQueueToggle(regions)
+        }
+        .padding(.bottom, 4)
     }
 
     // MARK: wide

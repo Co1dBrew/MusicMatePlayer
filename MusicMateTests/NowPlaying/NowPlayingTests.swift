@@ -410,6 +410,95 @@ struct NowPlayingTests {
         #expect(NowPlayingQueueToggle.title(isOn: true) == String(localized: "关闭播放队列"))
         #expect(NowPlayingQueueToggle.title(isOn: false) != NowPlayingQueueToggle.title(isOn: true))
     }
+
+    // MARK: 整页滚动（F7，Duo 外屏）
+
+    /// 只有实时模式的 compact 形态、窄屏（compact）且有竖向栏（Duo 外屏）时整页滚动；普通 iPhone（没有竖向栏）、
+    /// Duo 内屏横持（regular，有常驻栏）、iPad、wide / halfFold 形态与主题预览的示例页照旧用队列按钮。
+    @Test func scrollsIntoQueueOnlyOnCompactWidthWithVerticalBar() {
+        func scrolls(
+            isLive: Bool = true, form: NowPlayingForm = .compact, edge: HorizontalEdge?, sizeClass: UserInterfaceSizeClass?
+        ) -> Bool {
+            NowPlayingRegionPlan.scrollsIntoQueue(isLive: isLive, form: form, verticalEdge: edge, horizontalSizeClass: sizeClass)
+        }
+        let halfFold = NowPlayingForm.halfFold(
+            HalfFoldInfo(creaseFrame: CGRect(x: 0, y: 437, width: 626, height: 16), orientation: .horizontal)
+        )
+        #expect(scrolls(edge: .trailing, sizeClass: .compact))
+        #expect(scrolls(edge: .leading, sizeClass: .compact))
+        #expect(!scrolls(edge: nil, sizeClass: .compact))
+        #expect(!scrolls(edge: .trailing, sizeClass: .regular))
+        #expect(!scrolls(edge: nil, sizeClass: .regular))
+        #expect(!scrolls(edge: .trailing, sizeClass: nil))
+        #expect(!scrolls(form: .wide, edge: .trailing, sizeClass: .compact))
+        #expect(!scrolls(form: halfFold, edge: .trailing, sizeClass: .compact))
+        #expect(!scrolls(isLive: false, edge: .trailing, sizeClass: .compact))
+        // 与边缘避让同一条件：避让认定有竖向栏那一边时才整页滚动。
+        for edge in [HorizontalEdge.leading, .trailing, nil] {
+            for sizeClass in [UserInterfaceSizeClass.compact, .regular, nil] {
+                let hasSideBar = ScreenEdgeAvoidance.sideBarEdge(verticalEdge: edge, horizontalSizeClass: sizeClass) != nil
+                #expect(scrolls(edge: edge, sizeClass: sizeClass) == hasSideBar)
+            }
+        }
+    }
+
+    /// 整页滚动：没有队列按钮、不内嵌队列，封面区始终是封面 / 唱片；开关为打开时改成一打开就滚到队列（`opensAtQueue`）。
+    /// 原布局不变：开关打开时封面区换成队列，不滚动。
+    @Test(arguments: [ThemeLayoutID.classic, .vinyl])
+    func scrollingPageKeepsCoverAndOpensAtQueue(_ layout: ThemeLayoutID) {
+        let size = CGSize(width: 300, height: 640)
+        let cover: NowPlayingRegionPlan.Cover = layout == .classic ? .artwork : .vinylDisc
+        for isAccessibilitySize in [false, true] {
+            for isQueueShown in [false, true] {
+                let scrolling = NowPlayingRegionPlan(
+                    layout: layout, form: .compact, container: size, isAccessibilitySize: isAccessibilitySize,
+                    isQueueShown: isQueueShown, scrollsIntoQueue: true
+                )
+                #expect(scrolling.scrollsIntoQueue)
+                #expect(scrolling.cover == cover)
+                #expect(!scrolling.showsQueueToggle)
+                #expect(!scrolling.showsInlineQueue)
+                #expect(scrolling.opensAtQueue == isQueueShown)
+
+                let toggled = NowPlayingRegionPlan(
+                    layout: layout, form: .compact, container: size, isAccessibilitySize: isAccessibilitySize, isQueueShown: isQueueShown
+                )
+                #expect(!toggled.scrollsIntoQueue)
+                #expect(!toggled.opensAtQueue)
+                #expect(toggled.showsQueueToggle)
+                #expect(toggled.cover == (isQueueShown ? .queue : cover))
+            }
+        }
+    }
+
+    /// 截图钩子 `…:queue`（`opensNowPlayingQueue` 即队列开关的初始值）：整页滚动时一打开就滚到队列那一段、封面不换；
+    /// 原布局照旧是封面区换成队列。不带 `:queue` 时停在播放器。
+    @Test func queueHooksOpenScrollingPageAtQueue() throws {
+        let hooks: [(value: String, opensQueue: Bool)] = [
+            ("weatherScene:rainy:queue", true),
+            ("weatherScene:rainy", false),
+            ("nowPlaying:classic:compact:queue", true),
+            ("nowPlaying:vinyl:compact:queue", true),
+            ("nowPlaying:classic", false),
+            ("guessYouLikeStream:queue", true),
+        ]
+        for hook in hooks {
+            let isQueueShown = try #require(AppDemoScreen.parse(hook.value)).opensNowPlayingQueue
+            #expect(isQueueShown == hook.opensQueue, "\(hook.value)")
+            let size = CGSize(width: 300, height: 640)
+            let scrolling = NowPlayingRegionPlan(
+                layout: .classic, form: .compact, container: size, isAccessibilitySize: false, isQueueShown: isQueueShown,
+                scrollsIntoQueue: true
+            )
+            #expect(scrolling.opensAtQueue == hook.opensQueue, "\(hook.value)")
+            #expect(scrolling.cover == .artwork, "\(hook.value)")
+            let toggled = NowPlayingRegionPlan(
+                layout: .classic, form: .compact, container: size, isAccessibilitySize: false, isQueueShown: isQueueShown
+            )
+            #expect(toggled.cover == (hook.opensQueue ? .queue : .artwork), "\(hook.value)")
+            #expect(!toggled.opensAtQueue, "\(hook.value)")
+        }
+    }
 }
 
 /// 收起按钮位置（UI7）：竖向栏时放进该边的竖条、状态栏内容下方，否则留在顶栏。

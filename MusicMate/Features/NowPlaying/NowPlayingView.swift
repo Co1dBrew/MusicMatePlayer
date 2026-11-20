@@ -33,6 +33,9 @@ struct NowPlayingLayoutContext {
     var isQueueShown = false
     /// 切换队列开关（主题动效；Reduce Motion 时无动画）。
     var toggleQueue: () -> Void = {}
+    /// 整页滚动（F7，Duo 外屏）：播放器下面接队列、一起竖向滚动，没有队列按钮
+    /// （`NowPlayingRegionPlan.scrollsIntoQueue(isLive:form:verticalEdge:horizontalSizeClass:)`）。
+    var scrollsIntoQueue = false
 
     /// halfFold 时的分区（封面区 / 控件区，都避开折痕并留出间隙）。
     var halfFoldLayout: HalfFoldLayout? {
@@ -46,7 +49,8 @@ struct NowPlayingLayoutContext {
             form: form,
             container: size,
             isAccessibilitySize: isAccessibilitySize,
-            isQueueShown: isQueueShown
+            isQueueShown: isQueueShown,
+            scrollsIntoQueue: scrollsIntoQueue
         )
     }
 }
@@ -56,7 +60,8 @@ struct NowPlayingLayoutContext {
 ///   见 `NowPlayingForm.resolve(horizontalSizeClass:availableWidth:halfFold:)`；
 /// - 顶栏的收起按钮在右上（`NowPlayingTopBar`）；`.live` 且竖向栏（iOS 27.1+，iPhone Duo）时挪进状态栏所在的竖条、
 ///   时钟下方（UI7，`nowPlayingSideBarCloseButton(onClose:)`）。队列按钮切换队列显示（状态在本层，`NowPlayingRegionPlan`），
-///   换模板 / 形态时保留；
+///   换模板 / 形态时保留；Duo 外屏这类窄屏 + 竖向栏的 compact 形态不用队列按钮，整页滚动：播放器下面直接接队列（F7，
+///   `NowPlayingQueuePage`），开关为打开时一打开就滚到队列；
 /// - `.live` 时外层 `.screenEdgeAvoidance()`：安全区之外再避开屏幕圆角与 occlusion 遮挡区，模板拿到的尺寸已扣掉它们
 ///   （Duo 内屏横持时状态栏在 trailing 安全区的竖条里，模板内容在其左侧、不会压到）。
 /// - `.live`：数据全部来自 PlayerCoordinator，自带 `.appFeedbackHost()`（打开期间由它显示播放错误与订阅页）。
@@ -85,27 +90,33 @@ struct NowPlayingView: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            let animation = reduceMotion ? nil : theme.motion.animation
-            let context = NowPlayingLayoutContext(
-                form: form(in: proxy),
-                size: proxy.size,
-                source: NowPlayingSource(mode: mode, player: player),
-                actions: NowPlayingActions(mode: mode, sink: player),
-                onClose: onClose,
-                isQueueShown: isQueueShown,
-                toggleQueue: { withAnimation(animation) { isQueueShown.toggle() } }
-            )
-            template(context)
-                .modifier(NowPlayingArtworkColors(source: context.source))
-                .frame(width: proxy.size.width, height: proxy.size.height)
-                .overlay(alignment: .topLeading) { creaseOverlay(context.form) }
-                .accessibilityAction(.magicTap) {
-                    Task { await context.actions.togglePlayPause() }
-                }
-                .accessibilityAction(.escape) {
-                    onClose?()
-                }
+        ToolbarVerticalEdgeReader { verticalEdge in
+            GeometryReader { proxy in
+                let animation = reduceMotion ? nil : theme.motion.animation
+                let pageForm = form(in: proxy)
+                let context = NowPlayingLayoutContext(
+                    form: pageForm,
+                    size: proxy.size,
+                    source: NowPlayingSource(mode: mode, player: player),
+                    actions: NowPlayingActions(mode: mode, sink: player),
+                    onClose: onClose,
+                    isQueueShown: isQueueShown,
+                    toggleQueue: { withAnimation(animation) { isQueueShown.toggle() } },
+                    scrollsIntoQueue: NowPlayingRegionPlan.scrollsIntoQueue(
+                        isLive: mode.isLive, form: pageForm, verticalEdge: verticalEdge, horizontalSizeClass: horizontalSizeClass
+                    )
+                )
+                template(context)
+                    .modifier(NowPlayingArtworkColors(source: context.source))
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .overlay(alignment: .topLeading) { creaseOverlay(context.form) }
+                    .accessibilityAction(.magicTap) {
+                        Task { await context.actions.togglePlayPause() }
+                    }
+                    .accessibilityAction(.escape) {
+                        onClose?()
+                    }
+            }
         }
         // 安全区之外再避让屏幕圆角与 occlusion（Duo 内屏横持时顶部安全区为 0、前摄挖孔在上沿）；预览缩略页不需要。
         .screenEdgeAvoidance(isEnabled: mode.isLive)
@@ -157,7 +168,8 @@ struct NowPlayingView: View {
         return NowPlayingForm.resolve(horizontalSizeClass: horizontalSizeClass, availableWidth: proxy.size.width, halfFold: fold)
     }
 
-    /// 队列开关的初始值：关闭；DEBUG_PANEL 截图钩子 `nowPlaying:…:queue` / `guessYouLikeStream:queue` 时一打开就显示队列（只作用于实时模式）。
+    /// 队列开关的初始值：关闭；DEBUG_PANEL 截图钩子 `nowPlaying:…:queue` / `guessYouLikeStream:queue` / `weatherScene:<情境>:queue`
+    /// 时为打开（只作用于实时模式）：原布局一打开就显示队列，整页滚动（F7）时一打开就滚到队列那一段。
     private static func initiallyShowsQueue(mode: NowPlayingMode) -> Bool {
         #if DEBUG_PANEL
         return mode.isLive && AppDemoScreen.fromLaunchArguments()?.opensNowPlayingQueue == true
@@ -188,6 +200,30 @@ struct NowPlayingView: View {
         return (layout, form, showsQueue)
     }()
     #endif
+}
+
+/// 读 iOS 27.1+ 的 `toolbarVerticalEdge`（竖向栏所在的边）交给 `content`；更早的系统没有竖向栏，给 nil。
+/// 正在播放页用它判断是否整页滚动（`NowPlayingRegionPlan.scrollsIntoQueue`）。
+private struct ToolbarVerticalEdgeReader<Content: View>: View {
+    @ViewBuilder let content: (HorizontalEdge?) -> Content
+
+    var body: some View {
+        if #available(iOS 27.1, *) {
+            EdgeAware(content: content)
+        } else {
+            content(nil)
+        }
+    }
+
+    @available(iOS 27.1, *)
+    private struct EdgeAware: View {
+        let content: (HorizontalEdge?) -> Content
+        @Environment(\.toolbarVerticalEdge) private var verticalEdge
+
+        var body: some View {
+            content(verticalEdge)
+        }
+    }
 }
 
 /// 动态封面配色：主题开了 `dynamicArtworkColors` 时，按当前封面主色派生本页主题再注入（Core `DynamicArtworkPalette`：

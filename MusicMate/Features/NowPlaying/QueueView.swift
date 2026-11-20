@@ -14,8 +14,9 @@ import SwiftUI
 /// 编辑模式下、电台（`QueueEditingPolicy` 的 `.jump`）与示例内容不跳转。点按与左滑删除、拖动排序互不影响。
 /// 紧凑样式（`isCompact`，常驻栏用）：标题行更矮；“正在播放 / 接下来”改成同一分区里的矮标签行（小字、不吸顶，
 /// 省掉 plain List 分区标题上方的系统留白）；曲目行高不变（保证点按区域）。
-/// 带头部行（`init(source:actions:rowInset:leadingRow:)`，常驻栏单列用）：头部是同一个 List 的第一行（不可编辑、无分隔线、透明背景），
-/// 标题行、电台说明、空队列与曲目行都在这个 List 里，整个 List 一起滚动（队列没有自己的滚动区）；编辑模式只影响队列行。
+/// 带头部行（`init(source:actions:rowInset:leadingRow:)`，常驻栏单列与 Duo 外屏整页滚动的播放页 `NowPlayingQueuePage` 用）：
+/// 头部是同一个 List 的第一行（不可编辑、无分隔线、透明背景），标题行、电台说明、空队列与曲目行都在这个 List 里，
+/// 整个 List 一起滚动（队列没有自己的滚动区）；编辑模式只影响队列行。标题行带 `headerRowID`，可以滚到队列那一段。
 struct QueueView: View {
     let source: NowPlayingSource
     let actions: NowPlayingActions
@@ -51,6 +52,9 @@ struct QueueView: View {
         self.rowInset = rowInset
     }
 
+    /// 带头部行时标题行（“播放队列 / 编辑”）的 id：整页滚动的播放页一打开就滚到这里（截图钩子 `…:queue`，`NowPlayingQueuePage`）。
+    static let headerRowID = "queue.header"
+
     /// 标题行按钮（“编辑”“完成”）的高度：常规 44 pt；紧凑 32 pt（宽度仍至少 44）。
     nonisolated static func headerButtonHeight(isCompact: Bool) -> CGFloat {
         isCompact ? 32 : 44
@@ -85,6 +89,7 @@ struct QueueView: View {
                         header(canEdit: canEdit, policy: policy)
                             .listRowInsets(EdgeInsets(top: 4, leading: inset, bottom: 0, trailing: inset))
                             .staticQueueRow()
+                            .id(Self.headerRowID)
                         if let note = policy.queueNote {
                             noteText(note)
                                 .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 6, trailing: inset))

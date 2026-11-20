@@ -179,6 +179,7 @@ enum AppDemoScreen: Equatable {
     }
 
     /// 打开正在播放页时一开始就显示队列：`nowPlaying:…:queue` 、`guessYouLikeStream:queue` 与 `weatherScene:<情境>:queue`（`NowPlayingView` 读取）。
+    /// 原布局是封面区换成队列；Duo 外屏整页滚动的布局（F7，`NowPlayingRegionPlan.opensAtQueue`）是一打开就滚到队列那一段。
     var opensNowPlayingQueue: Bool {
         switch self {
         case let .nowPlaying(_, _, showsQueue), let .guessYouLikeStream(showsQueue), let .weatherScene(_, showsQueue):

@@ -60,7 +60,10 @@ nonisolated enum NowPlayingForm: Equatable, Sendable {
 ///   否则为封面（classic）或唱片（vinyl）；控件区（信息、进度、播放控制、音量 + AirPlay）始终可用；
 /// - halfFold 次区够高（非无障碍字号且 ≥ `halfFoldInlineQueueMinimumHeight`，按 `HalfFoldLayout` 算，主区与次区判断一致）时
 ///   保持原来的内嵌队列分区：队列常驻在控件下方、不显示队列按钮，封面区始终是封面（开关仍为打开也不会出现两份队列）；
-/// - 其余情况在控件区下方显示队列按钮（打开时高亮）。
+/// - 其余情况在控件区下方显示队列按钮（打开时高亮）；
+/// - 整页滚动（F7，Duo 外屏这类窄屏 + 竖向栏，`scrollsIntoQueue(isLive:form:verticalEdge:horizontalSizeClass:)`）时
+///   不用队列按钮：播放器下面直接接队列、整页竖向滚动（`NowPlayingQueuePage`），封面区始终是封面 / 唱片；
+///   开关为打开（截图钩子 `…:queue`）时改成一打开就滚到队列那一段（`opensAtQueue`）。
 nonisolated struct NowPlayingRegionPlan: Equatable, Sendable {
     nonisolated enum Cover: Equatable, Sendable {
         case artwork
@@ -77,17 +80,29 @@ nonisolated struct NowPlayingRegionPlan: Equatable, Sendable {
     let showsInlineQueue: Bool
     /// 控件区下方显示队列按钮。
     let showsQueueToggle: Bool
+    /// 整页滚动（F7）：播放器撑满第一屏，往下接队列，一起竖向滚动。
+    let scrollsIntoQueue: Bool
+    /// 整页滚动时一打开就滚到队列那一段：队列开关为打开（截图钩子 `nowPlaying:…:queue`、`weatherScene:<情境>:queue`，
+    /// 或换到这个布局之前已打开队列）。原布局里开关打开仍是把封面区换成队列，这里为 false。
+    let opensAtQueue: Bool
 
-    /// - Parameter container: 本页可用尺寸（halfFold 按 `HalfFoldLayout` 算次区高度）。
-    init(layout: ThemeLayoutID, form: NowPlayingForm, container: CGSize, isAccessibilitySize: Bool, isQueueShown: Bool) {
+    /// - Parameters:
+    ///   - container: 本页可用尺寸（halfFold 按 `HalfFoldLayout` 算次区高度）。
+    ///   - scrollsIntoQueue: 整页滚动，见 `scrollsIntoQueue(isLive:form:verticalEdge:horizontalSizeClass:)`。
+    init(
+        layout: ThemeLayoutID, form: NowPlayingForm, container: CGSize, isAccessibilitySize: Bool, isQueueShown: Bool,
+        scrollsIntoQueue: Bool = false
+    ) {
         var inlineQueue = false
-        if let fold = form.halfFoldInfo, !isAccessibilitySize {
+        if !scrollsIntoQueue, let fold = form.halfFoldInfo, !isAccessibilitySize {
             let controlsHeight = HalfFoldLayout(container: container, fold: fold).controlsRegion.height
             inlineQueue = controlsHeight >= Self.halfFoldInlineQueueMinimumHeight
         }
         showsInlineQueue = inlineQueue
-        showsQueueToggle = !inlineQueue
-        if isQueueShown && !inlineQueue {
+        showsQueueToggle = !inlineQueue && !scrollsIntoQueue
+        self.scrollsIntoQueue = scrollsIntoQueue
+        opensAtQueue = scrollsIntoQueue && isQueueShown
+        if isQueueShown && showsQueueToggle {
             cover = .queue
         } else {
             switch layout {
@@ -95,6 +110,16 @@ nonisolated struct NowPlayingRegionPlan: Equatable, Sendable {
             case .vinyl: cover = .vinylDisc
             }
         }
+    }
+
+    /// 是否整页滚动（F7）：实时模式的 compact 形态，且是 Duo 外屏这类窄屏（compact）有竖向栏——条件同
+    /// `ScreenEdgeAvoidance.sideBarEdge(verticalEdge:horizontalSizeClass:)`。普通 iPhone（没有竖向栏）、Duo 内屏横持
+    /// （regular，有常驻栏）、iPad、wide / halfFold 形态与主题预览的示例页照旧用队列按钮。
+    static func scrollsIntoQueue(
+        isLive: Bool, form: NowPlayingForm, verticalEdge: HorizontalEdge?, horizontalSizeClass: UserInterfaceSizeClass?
+    ) -> Bool {
+        isLive && form == .compact
+            && ScreenEdgeAvoidance.sideBarEdge(verticalEdge: verticalEdge, horizontalSizeClass: horizontalSizeClass) != nil
     }
 }
 
