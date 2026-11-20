@@ -73,6 +73,7 @@ private struct MusicRecognitionButtonPlacement: ViewModifier {
         let showsRecognition: Bool
         @Environment(\.toolbarVerticalEdge) private var verticalEdge
         @Environment(\.layoutDirection) private var layoutDirection
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
         @Environment(SideBarToolbarRegistry.self) private var sideBarToolbars: SideBarToolbarRegistry?
         @Environment(AppRouter.self) private var router: AppRouter?
         @Environment(PlayerCoordinator.self) private var player: PlayerCoordinator?
@@ -116,7 +117,10 @@ private struct MusicRecognitionButtonPlacement: ViewModifier {
             return MusicRecognitionSideBarLayout.resolve(
                 containerHeight: window.height,
                 statusBarInSideBar: window.statusBarInSideBar,
-                toolbarItems: sideBarToolbars?.visibleItemCount(in: router?.selectedTab),
+                // 宽屏（Duo 内屏横持、常驻栏旁）时各页面的导航栏都横在内容区顶部，竖条里只有标签组：推入页也按 0 个算，
+                // 不靠根页面登记的“在不在竖条”推断（设置这类没有按钮的根页面会记成在竖条里，推入后按 4 个估，撤掉按钮组）。
+                // 只有外屏这类窄屏（compact）导航栏按钮才挤进竖条，才按页面登记 / 推入页估计。
+                toolbarItems: horizontalSizeClass == .regular ? 0 : sideBarToolbars?.visibleItemCount(in: router?.selectedTab),
                 hasNowPlaying: player?.nowPlaying != nil
             )
         }
